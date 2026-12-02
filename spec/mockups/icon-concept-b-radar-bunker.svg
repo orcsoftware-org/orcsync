@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="drabCase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#536046"/>
+      <stop offset="50%" stop-color="#36402D"/>
+      <stop offset="100%" stop-color="#1D2318"/>
+    </linearGradient>
+    <radialGradient id="crtScreen" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2B1C06"/>
+      <stop offset="65%" stop-color="#140D03"/>
+      <stop offset="100%" stop-color="#060502"/>
+    </radialGradient>
+    <linearGradient id="steelBezel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9BA393"/>
+      <stop offset="25%" stop-color="#5D6557"/>
+      <stop offset="80%" stop-color="#2C3129"/>
+      <stop offset="100%" stop-color="#141712"/>
+    </linearGradient>
+    <filter id="phosphorGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <!-- Heavy Military Instrument Housing -->
+  <rect x="24" y="24" width="464" height="464" rx="56" fill="url(#drabCase)" stroke="#0E120B" stroke-width="10"/>
+  <rect x="38" y="38" width="436" height="436" rx="44" fill="none" stroke="#758465" stroke-width="3" opacity="0.8"/>
+
+  <!-- Corner Reinforcements & Rivets -->
+  <g fill="#262D20" stroke="#0F130C" stroke-width="3">
+    <circle cx="80" cy="80" r="18"/>
+    <circle cx="432" cy="80" r="18"/>
+    <circle cx="80" cy="432" r="18"/>
+    <circle cx="432" cy="432" r="18"/>
+  </g>
+  <g stroke="#6D7A60" stroke-width="4" stroke-linecap="round">
+    <line x1="72" y1="80" x2="88" y2="80"/>
+    <line x1="424" y1="80" x2="440" y2="80"/>
+    <line x1="72" y1="432" x2="88" y2="432"/>
+    <line x1="424" y1="432" x2="440" y2="432"/>
+  </g>
+
+  <!-- Top Stencil Plate & Pilot Lamp -->
+  <rect x="148" y="42" width="176" height="28" rx="3" fill="#171B13" stroke="#56614A" stroke-width="2"/>
+  <text x="236" y="62" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="16" fill="#C4CEB7" letter-spacing="3">M-49210 // TLS</text>
+  <!-- Emerald Active Jewel Lamp -->
+  <circle cx="352" cy="56" r="12" fill="#0B2912" stroke="#5A6351" stroke-width="3"/>
+  <circle cx="352" cy="56" r="7" fill="#32FF6A" filter="url(#phosphorGlow)"/>
+
+  <!-- Heavy Machined Steel Circular CRT Bezel -->
+  <circle cx="256" cy="264" r="174" fill="url(#steelBezel)" stroke="#0B0E0A" stroke-width="8"/>
+  <!-- Bezel Knurling Notches -->
+  <circle cx="256" cy="264" r="160" fill="none" stroke="#1C201A" stroke-width="10" stroke-dasharray="12 12"/>
+  <circle cx="256" cy="264" r="148" fill="url(#crtScreen)" stroke="#050604" stroke-width="10"/>
+
+  <!-- Phosphor Radar Grid & Orc-Fang Reticle -->
+  <g opacity="0.35" stroke="#FF9D00" stroke-width="1.5" fill="none">
+    <circle cx="256" cy="264" r="116"/>
+    <circle cx="256" cy="264" r="78"/>
+    <circle cx="256" cy="264" r="38"/>
+    <line x1="116" y1="264" x2="396" y2="264"/>
+    <line x1="256" y1="124" x2="256" y2="404"/>
+  </g>
+
+  <!-- Glowing Amber Cathode Sync Waveform & Twin Fang Arrows -->
+  <g filter="url(#phosphorGlow)">
+    <!-- Upper Outgoing Sync Fang Wave -->
+    <path d="M138,238 L192,174 L288,174 L288,144 L368,202 L288,256 L288,222 L212,222 L176,258 Z"
+          fill="#FFB01F" stroke="#FFF0C2" stroke-width="3" stroke-linejoin="round"/>
+    <!-- Lower Incoming Sync Fang Wave -->
+    <path d="M374,290 L320,354 L224,354 L224,384 L144,326 L224,272 L224,306 L300,306 L336,270 Z"
+          fill="#FF6B00" stroke="#FFD280" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+
+  <!-- CRT Glass Specular Glare -->
+  <path d="M146,184 A136,136 0 0,1 356,168 A142,120 0 0,0 146,184 Z" fill="#FFFFFF" opacity="0.12"/>
+
+  <!-- Bottom Guarded Toggle Switch Bar -->
+  <rect x="176" y="446" width="160" height="24" rx="4" fill="#171A14" stroke="#4D5743" stroke-width="2"/>
+  <text x="256" y="463" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="15" fill="#FFB01F" letter-spacing="4">SYNC ARMED</text>
+</svg>

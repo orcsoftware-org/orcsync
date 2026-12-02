@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Cast Iron & Olive Drab Gradients -->
+    <linearGradient id="chassisGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4A5442"/>
+      <stop offset="45%" stop-color="#31392C"/>
+      <stop offset="100%" stop-color="#1A1F17"/>
+    </linearGradient>
+    <linearGradient id="bevelBorder" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#76826B"/>
+      <stop offset="50%" stop-color="#374031"/>
+      <stop offset="100%" stop-color="#111510"/>
+    </linearGradient>
+    <radialGradient id="wellGrad" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#221D15"/>
+      <stop offset="70%" stop-color="#121411"/>
+      <stop offset="100%" stop-color="#080A07"/>
+    </radialGradient>
+    <linearGradient id="tuskSteelL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E4E7DF"/>
+      <stop offset="35%" stop-color="#A6AE9F"/>
+      <stop offset="75%" stop-color="#5E6659"/>
+      <stop offset="100%" stop-color="#2B3028"/>
+    </linearGradient>
+    <linearGradient id="tuskSteelR" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#D7DBD1"/>
+      <stop offset="40%" stop-color="#8F9788"/>
+      <stop offset="80%" stop-color="#4B5247"/>
+      <stop offset="100%" stop-color="#222620"/>
+    </linearGradient>
+    <radialGradient id="amberCore" cx="50%" cy="45%" r="50%">
+      <stop offset="0%" stop-color="#FFF3C4"/>
+      <stop offset="30%" stop-color="#FFAE19"/>
+      <stop offset="70%" stop-color="#D95300"/>
+      <stop offset="100%" stop-color="#4D1600"/>
+    </radialGradient>
+    <linearGradient id="boltGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8E9687"/>
+      <stop offset="50%" stop-color="#4A5244"/>
+      <stop offset="100%" stop-color="#1D211B"/>
+    </linearGradient>
+    <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#000000" flood-opacity="0.75"/>
+    </filter>
+    <filter id="amberGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Heavy Octagonal Armor Plate -->
+  <polygon points="112,24 400,24 488,112 488,400 400,488 112,488 24,400 24,112"
+           fill="url(#bevelBorder)" stroke="#0B0E0A" stroke-width="8"/>
+  <polygon points="120,40 392,40 472,120 472,392 392,472 120,472 40,392 40,120"
+           fill="url(#chassisGrad)" stroke="#626E58" stroke-width="3"/>
+
+  <!-- Hazard Stripes Top & Bottom Recess -->
+  <g opacity="0.85">
+    <rect x="176" y="46" width="160" height="14" rx="2" fill="#181C15" stroke="#0C0E0B" stroke-width="2"/>
+    <path d="M184,60 L196,46 M208,60 L220,46 M232,60 L244,46 M256,60 L268,46 M280,60 L292,46 M304,60 L316,46 M328,60 L336,50"
+          stroke="#D98A18" stroke-width="6"/>
+  </g>
+
+  <!-- 4 Corner Hex Bolts -->
+  <g stroke="#11140E" stroke-width="2.5">
+    <!-- Top Left -->
+    <circle cx="96" cy="96" r="20" fill="#1E241B"/>
+    <polygon points="96,80 110,88 110,104 96,112 82,104 82,88" fill="url(#boltGrad)"/>
+    <line x1="86" y1="96" x2="106" y2="96" stroke="#181B16" stroke-width="4"/>
+    <!-- Top Right -->
+    <circle cx="416" cy="96" r="20" fill="#1E241B"/>
+    <polygon points="416,80 430,88 430,104 416,112 402,104 402,88" fill="url(#boltGrad)"/>
+    <line x1="408" y1="88" x2="424" y2="104" stroke="#181B16" stroke-width="4"/>
+    <!-- Bottom Left -->
+    <circle cx="96" cy="416" r="20" fill="#1E241B"/>
+    <polygon points="96,400 110,408 110,424 96,432 82,424 82,408" fill="url(#boltGrad)"/>
+    <line x1="88" y1="424" x2="104" y2="408" stroke="#181B16" stroke-width="4"/>
+    <!-- Bottom Right -->
+    <circle cx="416" cy="416" r="20" fill="#1E241B"/>
+    <polygon points="416,400 430,408 430,424 416,432 402,424 402,408" fill="url(#boltGrad)"/>
+    <line x1="406" y1="416" x2="426" y2="416" stroke="#181B16" stroke-width="4"/>
+  </g>
+
+  <!-- Recessed Cast-Iron Circular Well -->
+  <circle cx="256" cy="252" r="172" fill="#121610" stroke="#535E4B" stroke-width="4"/>
+  <circle cx="256" cy="252" r="158" fill="url(#wellGrad)" stroke="#070906" stroke-width="8"/>
+
+  <!-- Internal Sync Gear Teeth Ring -->
+  <circle cx="256" cy="252" r="134" fill="none" stroke="#3B4335" stroke-width="14" stroke-dasharray="18 14"/>
+  <circle cx="256" cy="252" r="126" fill="none" stroke="#6B7562" stroke-width="2"/>
+
+  <!-- Glowing Nixie/Cathode Amber Sync Core -->
+  <circle cx="256" cy="242" r="72" fill="url(#amberCore)" filter="url(#amberGlow)" stroke="#2A1204" stroke-width="5"/>
+  <!-- Cathode Mesh Grid & Sync Arrows Inside Core -->
+  <path d="M216,226 L264,226 L264,208 L298,234 L264,260 L264,242 L216,242 Z" fill="#FFF7D6" opacity="0.95"/>
+  <path d="M296,262 L248,262 L248,280 L214,254 L248,228 L248,246 L296,246 Z" fill="#2A1000" opacity="0.85"/>
+
+  <!-- Brutalist Machined Steel Orc Jaw & Twin Sync Tusks -->
+  <g filter="url(#dropShadow)">
+    <!-- Left Mechanical Tusk (Upward Transfer Fang) -->
+    <path d="M108,284 L144,126 L194,174 L178,246 L224,284 L224,368 L142,348 Z"
+          fill="url(#tuskSteelL)" stroke="#141712" stroke-width="6" stroke-linejoin="bevel"/>
+    <!-- Left Tusk Bevel Highlight & Blood Groove -->
+    <path d="M122,278 L147,148 L178,178" fill="none" stroke="#FFFFFF" stroke-width="3" opacity="0.6"/>
+    <path d="M148,200 L138,274 L188,308" fill="none" stroke="#22271F" stroke-width="6" stroke-linecap="square"/>
+
+    <!-- Right Mechanical Tusk (Upward Transfer Fang) -->
+    <path d="M404,284 L368,126 L318,174 L334,246 L288,284 L288,368 L370,348 Z"
+          fill="url(#tuskSteelR)" stroke="#141712" stroke-width="6" stroke-linejoin="bevel"/>
+    <!-- Right Tusk Bevel Highlight & Blood Groove -->
+    <path d="M390,278 L365,148 L334,178" fill="none" stroke="#E5EAE0" stroke-width="3" opacity="0.5"/>
+    <path d="M364,200 L374,274 L324,308" fill="none" stroke="#1E221B" stroke-width="6" stroke-linecap="square"/>
+
+    <!-- Center Chin Clamp / Keystone Crusher Block -->
+    <polygon points="212,296 300,296 314,384 198,384"
+             fill="url(#tuskSteelL)" stroke="#11140F" stroke-width="6" stroke-linejoin="bevel"/>
+    <!-- Vertical Vent Slots on Chin Block -->
+    <rect x="230" y="316" width="10" height="48" rx="2" fill="#171A14"/>
+    <rect x="251" y="316" width="10" height="48" rx="2" fill="#171A14"/>
+    <rect x="272" y="316" width="10" height="48" rx="2" fill="#171A14"/>
+  </g>
+
+  <!-- Bottom Stamped Steel Nameplate -->
+  <rect x="156" y="428" width="200" height="32" rx="4" fill="#1A1E17" stroke="#5B6652" stroke-width="2"/>
+  <text x="256" y="451" text-anchor="middle" font-family="monospace" font-weight="900" font-size="22" fill="#E5A93B" letter-spacing="6">ORCSYNC</text>
+</svg>

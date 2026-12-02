@@ -1,0 +1,50 @@
+# Orcsync Gotchas & Hard-Won Lessons
+
+Compressed memory of real-world bugs already solved (do not regress them!) and the current development roadmap.
+
+---
+
+## 1. Critical Gotchas & Non-Regression Invariants
+
+### Flutter & Dart
+- **`material_ui` import**: Every UI file in `orcsync-app` imports `package:material_ui/material_ui.dart` (NOT `package:flutter/material.dart`). Project Dart SDK constraint is `^3.14.0`.
+- **Zero `"Archive"` in UI**: User-facing strings must say `Received`, `Destination Folder` / `Save to`, `Saved files`, and `Sync` / `Share`. Internal Rust/SQLite names (`archive_entries`, `archive_dir`, `list_archive_catalog`) intentionally remain `archive_*`.
+- **Linux dropped sync settings (Wave 2 fixes B1–B5)**:
+  - `PlatformIoService.pickFolder()` returns `null` when the user cancels the native picker and throws `FolderPickerUnavailableException` ONLY on OS/portal failure. Never silently overwrite a chosen destination on cancel.
+  - `AppController.refreshAll()` must coalesce non-silent refreshes while an in-flight silent poll is running so user edits aren't lost or stale-overwritten.
+  - Keep `ApproveContractScreen` / `PresetEditorScreen` state retention clean across picker trips and rebuilds.
+- **Folder deduplication & smart disambiguation (`folder_display_utils.dart` + `observation.rs`)**:
+  - Always canonicalize paths & Android SAF URIs (`/tree/X/document/X`, percent-encoding case, trailing slashes, `file://`) via `normalizeLocationKey`.
+  - When multiple folders share a basename (e.g., `Shared`), disambiguate with the immediate parent, or the first non-matching ancestor with ellipsis (`foo/.../Screenshots` vs `bar/.../Screenshots`). Never display duplicate paths in dropdowns or `Files`.
+  - When deleting a disabled contract, prune orphaned stale duplicate source collections and exclude expired/empty revoked syncs from `query_received_destination_summaries`.
+
+### Android Native & FFI
+- **Battery drain prevention**:
+  - `OrcsyncSyncService` must acquire `PARTIAL_WAKE_LOCK` + `WifiLock` **only** when `highPower == true` (active transfers) and release them immediately when idle.
+  - `MulticastLock` is acquired **only** during bounded (~1.8s) on-demand LAN discovery bursts (startup, Wi-Fi connect, manual scan, unreachable-peer recovery) — never left held continuously.
+  - `HomeShell` (`WidgetsBindingObserver`) notifies `AppController.setAppForeground(bool)`: backgrounding MUST pause `_pollTimer` and `_liveTransferTimer`; resuming restarts them.
+  - `AutoSync` uses exponential backoff on repeated failures (`45s`, `90s`, `180s`, `300s`, `600s`) and `run_remote_ingestion` skips TCP/mTLS connection entirely when there are 0 pending deliveries.
+- **Wi-Fi AP switch startup hang**:
+  - `AppController.initialize()` MUST stay strictly local-first — never block UI readiness on network discovery or unreachable peers.
+  - On `wifi_lost` from `com.orcsync.app/network_events`, immediately invoke `cancelActiveTransfers()` (high-priority FFI lane) and release `highPower` locks.
+  - `CancellationFlag` uses `tokio::sync::Notify` for instant wakeup (no polling sleep).
+- **Persistent Android FFI worker pool (`android_core_backend.dart`)**:
+  - Do NOT revert to per-call `Isolate.run` (previously caused ~145k isolate spawns / `dlopen` calls). `PersistentFfiWorkerPool` keeps up to `maxWorkers = 3` long-lived isolates with a `highPriority` queue so `cancel_active_transfers` never waits behind an active mTLS upload.
+  - In `ffi.rs`, `orcsync_core_init_android` is idempotent for the same canonical `data_dir` (reuses runtime & refreshes SAF bridge). Always drop/shutdown previous `EmbeddedNodeState` **outside** the `EMBEDDED_STATE` `Mutex` to avoid deadlocks.
+- **Android SAF, O(1) startup recovery & SAF-only policy**:
+  - `SafBridgeServer` supports both read-only source endpoints (`GET /check`, `/list`, `/stat`, `/read`) and authenticated read/write target endpoints (`/target/*`) powering `AndroidSafTargetAdapter` (ADR-0003). `findChildByName()` uses an O(1) direct `ExternalStorageProvider` document-ID probe before falling back to directory enumeration so folders with thousands of files never hit O(N²) Binder scans.
+  - Android embedded nodes (`ffi.rs`) run with `require_saf_targets_only = true`: new approvals, destination changes, presets, and default destinations MUST target `content://` SAF folders (never app-private POSIX storage), while legacy app-private entries remain readable for **Move to Shared Folder** migration.
+  - `ArchiveManager::recover_on_startup()` skips sidecar verification for `archive_entry_id`s already committed in SQLite, `set_android_saf_target_bridge()` runs missing-sidecar recovery asynchronously, and `ffi.rs` defers `resume_pending_migrations()` until after the SAF bridge attaches — keeping startup O(1) even with 8,000+ saved files.
+  - `AppController` keeps `OrcsyncSyncService` alive (`highPower: true`) during active Android migrations and releases locks immediately on completion or cancellation.
+  - `openFolderDetailed` refuses to fall back to `primary:` storage root for app-private `/data/user/...` paths, returning `app_private_inaccessible` so Flutter offers a one-tap **Move to Shared Folder** migration.
+  - `ObservationEngine` caches SAF directory enumerations (`reuse_cached_enumeration`) across partial batches to avoid re-walking huge folders per batch.
+  - Opening folders on Android requires the `<queries>` intent declarations in `AndroidManifest.xml` (`vnd.android.document/directory`, `vnd.android.document/root`, `resource/folder`, `ACTION_OPEN_DOCUMENT_TREE`).
+
+### Desktop Daemon & Transfers
+- **Stale daemon auto-replacement**: `orcsync-daemon` writes `pid` and `binary_mtime_ms` into `<data_dir>/daemon_info.json`. `DesktopIpcBackend` compares `binary_mtime_ms` against the resolved daemon binary and terminates/respawns outdated daemons automatically.
+- **Release daemon preference**: `DesktopIpcBackend` and `scripts/run-ubuntu-instance.sh` prefer `target/release/orcsync-daemon` for full streaming throughput (256 KiB raw binary `StreamDelivery`, zero base64 inflation).
+- **Linux GUI env**: Launchers set `GDK_BACKEND=${GDK_BACKEND:-x11}`.
+- **Target free space caveat**: `LocalFilesystemTargetAdapter::available_space_bytes()` currently returns a placeholder `10 GiB`; ADR-0002 Phase 1 replaces this with real OS `statvfs` / Windows free-space queries.
+
+
+

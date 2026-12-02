@@ -1,0 +1,205 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/orcsync_models.dart';
+import '../utils/folder_display_utils.dart';
+
+class PresetIconOption {
+  final String key;
+  final String label;
+  final IconData icon;
+
+  const PresetIconOption(this.key, this.label, this.icon);
+}
+
+const List<PresetIconOption> kPresetIconOptions = [
+  PresetIconOption('folder_copy', 'Folders', Icons.folder_copy_outlined),
+  PresetIconOption('calendar_month', 'Calendar', Icons.calendar_month_outlined),
+  PresetIconOption('perm_media', 'Media', Icons.perm_media_outlined),
+  PresetIconOption('group', 'People', Icons.group_outlined),
+  PresetIconOption('photo_camera', 'Camera', Icons.photo_camera_outlined),
+  PresetIconOption('movie', 'Video', Icons.movie_outlined),
+  PresetIconOption('audiotrack', 'Audio', Icons.audiotrack_outlined),
+  PresetIconOption('description', 'Documents', Icons.description_outlined),
+  PresetIconOption('inventory_2', 'Storage', Icons.inventory_2_outlined),
+  PresetIconOption('star', 'Favorite', Icons.star_outline),
+  PresetIconOption('home', 'Home', Icons.home_outlined),
+  PresetIconOption('work', 'Work', Icons.work_outline),
+  PresetIconOption('favorite', 'Family', Icons.favorite_outline),
+  PresetIconOption('sd_storage', 'Drive', Icons.sd_storage_outlined),
+];
+
+IconData iconForPresetKey(String key) {
+  for (final opt in kPresetIconOptions) {
+    if (opt.key == key) return opt.icon;
+  }
+  return Icons.folder_copy_outlined;
+}
+
+/// Visual icon card representing an Organization Preset (Mockup A + Mockup B hybrid).
+class PresetIconCard extends StatelessWidget {
+  final OrganizationPresetModel preset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const PresetIconCard({
+    super.key,
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
+
+  static String _shortFolderLabel(String rawPath) {
+    final segments = extractDisplaySegments(rawPath);
+    if (segments.isNotEmpty) return segments.last;
+    return rawPath.trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final borderColor = selected ? scheme.primary : scheme.outlineVariant;
+    final bgColor = selected
+        ? scheme.primaryContainer.withValues(alpha: 0.45)
+        : scheme.surface;
+    final defaultDest = preset.defaultDestinationRoot?.trim() ?? '';
+
+    return InkWell(
+      key: Key('preset_card_${preset.presetId}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        width: 148,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: borderColor,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? scheme.primary
+                        : scheme.primaryContainer.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    iconForPresetKey(preset.iconKey),
+                    size: 19,
+                    color: selected ? scheme.onPrimary : scheme.onPrimaryContainer,
+                  ),
+                ),
+                const Spacer(),
+                if (selected)
+                  Icon(Icons.check_circle, size: 18, color: scheme.primary),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              preset.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? scheme.primary : null,
+                  ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              preset.subtitle.isNotEmpty ? preset.subtitle : preset.template,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 11.5,
+                  ),
+            ),
+            if (defaultDest.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.folder_outlined,
+                    size: 12,
+                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      _shortFolderLabel(defaultDest),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                            fontSize: 10.5,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Quick-insert token pills for routing v2 templates (including peer & sync variables).
+class TemplateTokenPills extends StatelessWidget {
+  final ValueChanged<String> onInsertToken;
+
+  const TemplateTokenPills({
+    super.key,
+    required this.onInsertToken,
+  });
+
+  static const List<(String, String)> _groups = [
+    ('{category}', 'File type'),
+    ('{yyyy}', 'Year'),
+    ('{mm}', 'Month'),
+    ('{dd}', 'Day'),
+    ('{yyyy_mm}', 'YYYY-MM'),
+    ('{rel_dir}', 'Original folder'),
+    ('{filename}', 'Full filename'),
+    ('{stem}', 'Name without ext'),
+    ('{ext}', 'Extension'),
+    ('{peer_name}', 'Sender device'),
+    ('{peer_id}', 'Sender short ID'),
+    ('{sync_name}', 'Sync name'),
+    ('{sync_id}', 'Sync short ID'),
+    ('{digest8}', 'Hash suffix'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final item in _groups)
+          ActionChip(
+            tooltip: item.$2,
+            label: Text(
+              item.$1,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => onInsertToken(item.$1),
+          ),
+      ],
+    );
+  }
+}

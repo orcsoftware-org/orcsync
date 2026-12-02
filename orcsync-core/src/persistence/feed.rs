@@ -1,0 +1,407 @@
+use super::{parse_dt, PersistenceStore, SyncFeedEventRecord};
+use crate::domain::{
+    ContractId, ContractState, CoreError, DeviceId, ErrorCode, SyncFeedActionState,
+    SyncFeedDirection, SyncFeedFilter, SyncFeedSeverity,
+};
+use chrono::Utc;
+use sqlx::{QueryBuilder, Row, Sqlite};
+
+pub const DEFAULT_SYNC_FEED_RETENTION: usize = 2000;
+
+/// Builder payload for inserting or coalescing a Sync Feed event (ADR-0006 D5).
+#[derive(Debug, Clone)]
+pub struct NewSyncFeedEvent {
+    pub event_kind: String,
+    pub direction: SyncFeedDirection,
+    pub severity: SyncFeedSeverity,
+    pub action_state: SyncFeedActionState,
+    pub dedup_key: Option<String>,
+    pub peer_device_id: Option<DeviceId>,
+    pub contract_id: Option<ContractId>,
+    pub mapping_label: Option<String>,
+    pub title: String,
+    pub detail: Option<String>,
+    pub payload_json: String,
+}
+
+impl PersistenceStore {
+    /// Inserts a timeline event or upserts an open actionable event sharing `dedup_key`.
+    pub async fn record_sync_feed_event(
+        &self,
+        ev: &NewSyncFeedEvent,
+    ) -> Result<SyncFeedEventRecord, CoreError> {
+        let now = Utc::now();
+        let now_str = now.to_rfc3339();
+        let _guard = self.writer_lock.lock().await;
+        let mut tx = self.pool.begin().await?;
+
+        // Coalesce repeated open actionable events with the same dedup_key in place.
+        if ev.action_state == SyncFeedActionState::Open {
+            if let Some(ref dk) = ev.dedup_key {
+                let existing = sqlx::query(
+                    "SELECT event_id FROM sync_feed_events
+                     WHERE dedup_key = ? AND action_state = 'open'
+                     LIMIT 1",
+                )
+                .bind(dk)
+                .fetch_optional(&mut *tx)
+                .await?;
+                if let Some(row) = existing {
+                    let event_id: String = row.get("event_id");
+                    sqlx::query(
+                        "UPDATE sync_feed_events
+                         SET event_kind = ?,
+                             direction = ?,
+                             severity = ?,
+                             peer_device_id = COALESCE(?, peer_device_id),
+                             contract_id = COALESCE(?, contract_id),
+                             mapping_label = COALESCE(?, mapping_label),
+                             title = ?,
+                             detail = ?,
+                             payload_json = ?,
+                             updated_at = ?
+                         WHERE event_id = ?",
+                    )
+                    .bind(&ev.event_kind)
+                    .bind(ev.direction.as_str())
+                    .bind(ev.severity.as_str())
+                    .bind(ev.peer_device_id.as_ref().map(DeviceId::as_str))
+                    .bind(ev.contract_id.as_ref().map(ContractId::as_str))
+                    .bind(&ev.mapping_label)
+                    .bind(&ev.title)
+                    .bind(&ev.detail)
+                    .bind(&ev.payload_json)
+                    .bind(&now_str)
+                    .bind(&event_id)
+                    .execute(&mut *tx)
+                    .await?;
+                    let updated = sqlx::query("SELECT * FROM sync_feed_events WHERE event_id = ?")
+                        .bind(&event_id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    tx.commit().await?;
+                    return parse_sync_feed_row(&updated);
+                }
+            }
+        }
+
+        let event_id = format!("fev_{}", uuid::Uuid::new_v4().simple());
+        sqlx::query(
+            "INSERT INTO sync_feed_events (
+                event_id, event_kind, direction, severity, action_state, dedup_key,
+                peer_device_id, contract_id, mapping_label, title, detail, payload_json,
+                created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&event_id)
+        .bind(&ev.event_kind)
+        .bind(ev.direction.as_str())
+        .bind(ev.severity.as_str())
+        .bind(ev.action_state.as_str())
+        .bind(&ev.dedup_key)
+        .bind(ev.peer_device_id.as_ref().map(DeviceId::as_str))
+        .bind(ev.contract_id.as_ref().map(ContractId::as_str))
+        .bind(&ev.mapping_label)
+        .bind(&ev.title)
+        .bind(&ev.detail)
+        .bind(&ev.payload_json)
+        .bind(&now_str)
+        .bind(&now_str)
+        .execute(&mut *tx)
+        .await?;
+
+        let inserted = sqlx::query("SELECT * FROM sync_feed_events WHERE event_id = ?")
+            .bind(&event_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+        // Bounded retention for non-open events (never prune `action_state = 'open'`).
+        sqlx::query(
+            "DELETE FROM sync_feed_events
+             WHERE action_state != 'open'
+               AND seq_no NOT IN (
+                   SELECT seq_no FROM sync_feed_events
+                   WHERE action_state != 'open'
+                   ORDER BY seq_no DESC
+                   LIMIT ?
+               )",
+        )
+        .bind(DEFAULT_SYNC_FEED_RETENTION as i64)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        parse_sync_feed_row(&inserted)
+    }
+
+    pub async fn resolve_sync_feed_by_dedup_key(&self, dedup_key: &str) -> Result<u64, CoreError> {
+        let _guard = self.writer_lock.lock().await;
+        let now_str = Utc::now().to_rfc3339();
+        let res = sqlx::query(
+            "UPDATE sync_feed_events
+             SET action_state = 'resolved', updated_at = ?
+             WHERE dedup_key = ? AND action_state = 'open'",
+        )
+        .bind(&now_str)
+        .bind(dedup_key)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected())
+    }
+
+    pub async fn get_sync_feed_event(
+        &self,
+        event_id: &str,
+    ) -> Result<Option<SyncFeedEventRecord>, CoreError> {
+        let row = sqlx::query("SELECT * FROM sync_feed_events WHERE event_id = ?")
+            .bind(event_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(parse_sync_feed_row).transpose()
+    }
+
+    pub async fn update_sync_feed_action_state(
+        &self,
+        event_id: &str,
+        new_state: SyncFeedActionState,
+    ) -> Result<SyncFeedEventRecord, CoreError> {
+        let _guard = self.writer_lock.lock().await;
+        let now_str = Utc::now().to_rfc3339();
+        let res = sqlx::query(
+            "UPDATE sync_feed_events SET action_state = ?, updated_at = ? WHERE event_id = ?",
+        )
+        .bind(new_state.as_str())
+        .bind(&now_str)
+        .bind(event_id)
+        .execute(&self.pool)
+        .await?;
+        if res.rows_affected() == 0 {
+            return Err(CoreError::new(
+                ErrorCode::NotFound,
+                format!("Sync feed event '{event_id}' not found"),
+            ));
+        }
+        let row = sqlx::query("SELECT * FROM sync_feed_events WHERE event_id = ?")
+            .bind(event_id)
+            .fetch_one(&self.pool)
+            .await?;
+        parse_sync_feed_row(&row)
+    }
+
+    /// Cursor-paginated Sync Feed query (ADR-0006 D5.3).
+    /// Returns `(items, next_before_seq, has_more, open_attention_count)`.
+    pub async fn query_sync_feed(
+        &self,
+        before_seq: Option<i64>,
+        limit: usize,
+        filter: SyncFeedFilter,
+        peer_device_id: Option<&DeviceId>,
+        contract_id: Option<&ContractId>,
+    ) -> Result<(Vec<SyncFeedEventRecord>, Option<i64>, bool, u64), CoreError> {
+        let clamped_limit = limit.clamp(1, 100);
+        let mut qb: QueryBuilder<Sqlite> =
+            QueryBuilder::new("SELECT * FROM sync_feed_events WHERE 1=1");
+        if let Some(cursor) = before_seq {
+            qb.push(" AND seq_no < ").push_bind(cursor);
+        }
+        match filter {
+            SyncFeedFilter::All => {}
+            SyncFeedFilter::NeedsAttention => {
+                qb.push(" AND action_state = 'open'");
+            }
+            SyncFeedFilter::Incoming => {
+                qb.push(" AND direction = 'incoming'");
+            }
+            SyncFeedFilter::Outgoing => {
+                qb.push(" AND direction = 'outgoing'");
+            }
+        }
+        if let Some(pid) = peer_device_id {
+            qb.push(" AND peer_device_id = ").push_bind(pid.as_str());
+        }
+        if let Some(cid) = contract_id {
+            qb.push(" AND contract_id = ").push_bind(cid.as_str());
+        }
+        qb.push(" ORDER BY seq_no DESC LIMIT ")
+            .push_bind((clamped_limit + 1) as i64);
+
+        let rows = qb.build().fetch_all(&self.pool).await?;
+        let has_more = rows.len() > clamped_limit;
+        let mut items = Vec::with_capacity(clamped_limit.min(rows.len()));
+        for r in rows.iter().take(clamped_limit) {
+            items.push(parse_sync_feed_row(r)?);
+        }
+        let next_before_seq = if has_more {
+            items.last().map(|e| e.seq_no)
+        } else {
+            None
+        };
+
+        let open_attention_count: i64 = sqlx::query(
+            "SELECT COUNT(*) AS cnt FROM sync_feed_events WHERE action_state = 'open'",
+        )
+        .fetch_one(&self.pool)
+        .await?
+        .get("cnt");
+
+        Ok((
+            items,
+            next_before_seq,
+            has_more,
+            open_attention_count.max(0) as u64,
+        ))
+    }
+
+    /// Idempotent startup backfill ensuring existing pending proposals and unacknowledged missing
+    /// local files surface in `sync_feed_events` immediately after upgrading to Migration v10.
+    pub async fn backfill_open_sync_feed_items(
+        &self,
+        local_device_id: &DeviceId,
+    ) -> Result<u64, CoreError> {
+        let mut created = 0u64;
+        let all_revs = self.list_all_contract_revisions().await?;
+        let mut latest_by_contract: std::collections::BTreeMap<
+            ContractId,
+            super::StoredContractRevision,
+        > = std::collections::BTreeMap::new();
+        for rev in all_revs {
+            let replace = latest_by_contract
+                .get(&rev.contract_id)
+                .map(|cur| rev.revision > cur.revision)
+                .unwrap_or(true);
+            if replace {
+                latest_by_contract.insert(rev.contract_id.clone(), rev);
+            }
+        }
+
+        for (cid, rev) in latest_by_contract {
+            let mapping_label = crate::contracts::ContractManager::parse_stored_document(&rev)
+                .ok()
+                .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
+            if rev.state == ContractState::Proposed && rev.target_device_id == *local_device_id {
+                let dedup = format!("proposal:{}", cid.as_str());
+                let title = format!(
+                    "Invited to receive \"{}\"",
+                    mapping_label.as_deref().unwrap_or("Folder")
+                );
+                let _ = self
+                    .record_sync_feed_event(&NewSyncFeedEvent {
+                        event_kind: "proposal_incoming".to_string(),
+                        direction: SyncFeedDirection::Incoming,
+                        severity: SyncFeedSeverity::Warning,
+                        action_state: SyncFeedActionState::Open,
+                        dedup_key: Some(dedup),
+                        peer_device_id: Some(rev.source_device_id.clone()),
+                        contract_id: Some(cid.clone()),
+                        mapping_label: mapping_label.clone(),
+                        title,
+                        detail: Some("Pick a destination folder to start receiving.".to_string()),
+                        payload_json: serde_json::json!({
+                            "contract_id": cid.as_str(),
+                            "revision": rev.revision,
+                        })
+                        .to_string(),
+                    })
+                    .await?;
+                created += 1;
+            } else if rev.state == ContractState::NeedsConfirmation
+                && rev.source_device_id == *local_device_id
+            {
+                let dedup = format!("counter_proposal:{}", cid.as_str());
+                let title = format!(
+                    "\"{}\" needs confirmation",
+                    mapping_label.as_deref().unwrap_or("Folder")
+                );
+                let _ = self
+                    .record_sync_feed_event(&NewSyncFeedEvent {
+                        event_kind: "proposal_countered".to_string(),
+                        direction: SyncFeedDirection::Outgoing,
+                        severity: SyncFeedSeverity::Warning,
+                        action_state: SyncFeedActionState::Open,
+                        dedup_key: Some(dedup),
+                        peer_device_id: Some(rev.target_device_id.clone()),
+                        contract_id: Some(cid.clone()),
+                        mapping_label: mapping_label.clone(),
+                        title,
+                        detail: Some(
+                            "The receiving device accepted with narrower limits.".to_string(),
+                        ),
+                        payload_json: serde_json::json!({
+                            "contract_id": cid.as_str(),
+                            "revision": rev.revision,
+                        })
+                        .to_string(),
+                    })
+                    .await?;
+                created += 1;
+            }
+        }
+
+        let jobs = self.list_latest_migration_jobs_by_contract().await?;
+        for job in jobs {
+            if job.missing_count > 0 {
+                let dedup = format!("missing:{}", job.contract_id.as_str());
+                let _ = self
+                    .record_sync_feed_event(&NewSyncFeedEvent {
+                        event_kind: "missing_files_detected".to_string(),
+                        direction: SyncFeedDirection::Incoming,
+                        severity: SyncFeedSeverity::Warning,
+                        action_state: SyncFeedActionState::Open,
+                        dedup_key: Some(dedup),
+                        peer_device_id: None,
+                        contract_id: Some(job.contract_id.clone()),
+                        mapping_label: None,
+                        title: format!(
+                            "{} saved {} not found locally",
+                            job.missing_count,
+                            if job.missing_count == 1 { "file" } else { "files" }
+                        ),
+                        detail: Some(
+                            "Acknowledge to clear this notice if you deleted them intentionally."
+                                .to_string(),
+                        ),
+                        payload_json: serde_json::json!({
+                            "contract_id": job.contract_id.as_str(),
+                            "missing_count": job.missing_count,
+                            "moved_count": job.moved_count,
+                        })
+                        .to_string(),
+                    })
+                    .await?;
+                created += 1;
+            }
+        }
+
+        Ok(created)
+    }
+}
+
+fn parse_sync_feed_row(r: &sqlx::sqlite::SqliteRow) -> Result<SyncFeedEventRecord, CoreError> {
+    let peer_opt: Option<String> = r.get("peer_device_id");
+    let peer_device_id = match peer_opt {
+        Some(s) if !s.is_empty() => Some(DeviceId::new(s)?),
+        _ => None,
+    };
+    let cid_opt: Option<String> = r.get("contract_id");
+    let contract_id = match cid_opt {
+        Some(s) if !s.is_empty() => Some(ContractId::new(s)?),
+        _ => None,
+    };
+    Ok(SyncFeedEventRecord {
+        seq_no: r.get("seq_no"),
+        event_id: r.get("event_id"),
+        event_kind: r.get("event_kind"),
+        direction: SyncFeedDirection::parse(&r.get::<String, _>("direction"))?,
+        severity: SyncFeedSeverity::parse(&r.get::<String, _>("severity"))?,
+        action_state: SyncFeedActionState::parse(&r.get::<String, _>("action_state"))?,
+        dedup_key: r.get("dedup_key"),
+        peer_device_id,
+        contract_id,
+        mapping_label: r.get("mapping_label"),
+        title: r.get("title"),
+        detail: r.get("detail"),
+        payload_json: r.get("payload_json"),
+        created_at: parse_dt(&r.get::<String, _>("created_at"))?,
+        updated_at: parse_dt(&r.get::<String, _>("updated_at"))?,
+    })
+}

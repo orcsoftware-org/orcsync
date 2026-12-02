@@ -1,0 +1,6021 @@
+{
+  "$defs": {
+    "ActiveTransferSnapshot": {
+      "description": "Real-time in-memory progress snapshot for an active upload or download batch.",
+      "properties": {
+        "batch_bytes_total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "batch_bytes_transferred": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "batch_files_done": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "batch_files_total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_per_sec": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "contract_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_file_byte_len": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_file_bytes_transferred": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_file_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "direction": {
+          "description": "`\"uploading\"` (source sending) or `\"downloading\"` (target receiving).",
+          "type": "string"
+        },
+        "peer_device_id": {
+          "type": "string"
+        },
+        "phase": {
+          "description": "`\"offering\"`, `\"transferring\"`, or `\"finalizing\"`.",
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_id",
+        "contract_revision",
+        "peer_device_id",
+        "direction",
+        "phase",
+        "batch_files_total",
+        "batch_files_done",
+        "batch_bytes_total",
+        "batch_bytes_transferred",
+        "current_file_bytes_transferred",
+        "current_file_byte_len",
+        "bytes_per_sec",
+        "started_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "AgentDiagnosticsReport": {
+      "properties": {
+        "active_contracts_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "archive_entries_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "available_archive_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cert_fingerprint_blake3": {
+          "type": "string"
+        },
+        "core_version": {
+          "default": "0.3.2",
+          "type": "string"
+        },
+        "default_destination_is_app_private": {
+          "default": false,
+          "type": "boolean"
+        },
+        "default_destination_is_configured": {
+          "default": false,
+          "type": "boolean"
+        },
+        "default_destination_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "max_spool_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observation_limitation_notice": {
+          "type": "string"
+        },
+        "peer_listen_addr": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "platform": {
+          "$ref": "#/$defs/TargetPlatform"
+        },
+        "require_saf_targets_only": {
+          "default": false,
+          "type": "boolean"
+        },
+        "schedule_policy": {
+          "$ref": "#/$defs/SchedulePolicy"
+        },
+        "total_spool_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trusted_peers_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device_id",
+        "display_name",
+        "cert_fingerprint_blake3",
+        "platform",
+        "observation_limitation_notice",
+        "total_spool_bytes",
+        "max_spool_bytes",
+        "active_contracts_count",
+        "trusted_peers_count",
+        "archive_entries_count",
+        "schedule_policy"
+      ],
+      "type": "object"
+    },
+    "ArchiveEntryRecord": {
+      "properties": {
+        "archive_entry_id": {
+          "type": "string"
+        },
+        "byte_len": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "captured_version_id": {
+          "type": "string"
+        },
+        "committed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "content_digest": {
+          "$ref": "#/$defs/ContentDigest"
+        },
+        "contract_digest": {
+          "$ref": "#/$defs/ContentDigest"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "contract_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "delivery_id": {
+          "type": "string"
+        },
+        "entry_state": {
+          "$ref": "#/$defs/ArchiveEntryState",
+          "default": "active"
+        },
+        "mapping_id": {
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/ExtractedMetadata"
+        },
+        "migrated_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missing_acknowledged_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy_seq": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "provenance_hops": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recovery_record_ref": {
+          "type": "string"
+        },
+        "refreshed_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "routed_relative_path": {
+          "type": "string"
+        },
+        "source_device_id": {
+          "type": "string"
+        },
+        "source_relative_path": {
+          "type": "string"
+        },
+        "storage_root": {
+          "default": "",
+          "type": "string"
+        },
+        "superseded_by_entry_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "archive_entry_id",
+        "delivery_id",
+        "source_device_id",
+        "contract_id",
+        "contract_revision",
+        "contract_digest",
+        "mapping_id",
+        "source_relative_path",
+        "captured_version_id",
+        "routed_relative_path",
+        "byte_len",
+        "content_digest",
+        "metadata",
+        "recovery_record_ref",
+        "committed_at"
+      ],
+      "type": "object"
+    },
+    "ArchiveEntryState": {
+      "description": "Lifecycle state of an `archive_entries` ledger record (ADR-0006 D1/D2).",
+      "enum": [
+        "active",
+        "superseded",
+        "missing_acknowledged"
+      ],
+      "type": "string"
+    },
+    "AuditEventRecord": {
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "actor": {
+          "type": "string"
+        },
+        "audit_event_id": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "details_json": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "seq_no": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq_no",
+        "audit_event_id",
+        "category",
+        "action",
+        "actor",
+        "details_json",
+        "occurred_at"
+      ],
+      "type": "object"
+    },
+    "AuthenticatedManagementEnvelope": {
+      "properties": {
+        "auth_token": {
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/ManagementRequest"
+        }
+      },
+      "required": [
+        "auth_token",
+        "request"
+      ],
+      "type": "object"
+    },
+    "AvailabilityState": {
+      "enum": [
+        "available",
+        "unavailable",
+        "permission_denied",
+        "disappeared",
+        "missed"
+      ],
+      "type": "string"
+    },
+    "CaseSensitivity": {
+      "enum": [
+        "case_sensitive",
+        "case_insensitive_preserving",
+        "case_insensitive"
+      ],
+      "type": "string"
+    },
+    "CollisionPolicy": {
+      "description": "Receiver-local file collision & version update policy (ADR-0006 D1).",
+      "oneOf": [
+        {
+          "const": "add_timestamp",
+          "description": "Leave existing file untouched; save incoming file with sortable `_YYYYMMDDHHMMSS` suffix.",
+          "type": "string"
+        },
+        {
+          "const": "rename_and_replace",
+          "description": "Archive previous tracked file with `_YYYYMMDDHHMMSS` suffix and publish incoming file at canonical path.",
+          "type": "string"
+        },
+        {
+          "const": "replace",
+          "description": "Replace existing tracked file from the same contract in place (falls back to `AddTimestamp` for unrelated files).",
+          "type": "string"
+        }
+      ]
+    },
+    "ContentDigest": {
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/DigestAlgorithm"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ContractDocument": {
+      "description": "Immutable bilateral contract document exchanged between source and target (Section 12).\nPrivate source filesystem roots and private target directories are never included here.",
+      "properties": {
+        "contract_id": {
+          "type": "string"
+        },
+        "expires_at": {
+          "description": "Optional proposal expiry deadline (default 7 days on v2 proposals; ADR-0001 D3).",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source_device_id": {
+          "type": "string"
+        },
+        "source_mappings": {
+          "items": {
+            "$ref": "#/$defs/SourceMappingOffer"
+          },
+          "type": "array"
+        },
+        "target_device_id": {
+          "type": "string"
+        },
+        "target_terms": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TargetMappingTerms"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "schema_version",
+        "protocol_version",
+        "contract_id",
+        "revision",
+        "source_device_id",
+        "target_device_id",
+        "source_mappings",
+        "target_terms"
+      ],
+      "type": "object"
+    },
+    "ContractLocalRoutingPolicyRecord": {
+      "properties": {
+        "collision_policy": {
+          "$ref": "#/$defs/CollisionPolicy",
+          "default": "add_timestamp"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "mapping_id": {
+          "type": "string"
+        },
+        "preset_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "routing_rule": {
+          "$ref": "#/$defs/RoutingRule"
+        },
+        "share_layout_preview_with_sender": {
+          "type": "boolean"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_id",
+        "mapping_id",
+        "routing_rule",
+        "share_layout_preview_with_sender",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ContractMigrationStatusSummary": {
+      "properties": {
+        "contract_id": {
+          "type": "string"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MigrationJobSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sync_state": {
+          "description": "One of: `\"in_sync\"`, `\"validating\"`, `\"out_of_sync\"`, `\"migrating\"`,\n`\"completed_with_missing\"`, `\"failed\"`, `\"cancelled\"`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_id",
+        "sync_state"
+      ],
+      "type": "object"
+    },
+    "ContractProgressSummary": {
+      "properties": {
+        "committed_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "contiguous_acknowledged_watermark_seq": {
+          "description": "Highest contiguous `journal_seq_no` where all deliveries up to and including that sequence are committed.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "contract_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed_terminal_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "in_flight_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pending_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "suspended_user_action_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "contract_id",
+        "contract_revision",
+        "contiguous_acknowledged_watermark_seq",
+        "committed_count",
+        "pending_count",
+        "in_flight_count",
+        "suspended_user_action_count",
+        "failed_terminal_count"
+      ],
+      "type": "object"
+    },
+    "ContractRefreshItemRecord": {
+      "properties": {
+        "archive_entry_id": {
+          "type": "string"
+        },
+        "error_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expected_byte_len": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expected_content_digest": {
+          "$ref": "#/$defs/ContentDigest"
+        },
+        "mapping_id": {
+          "type": "string"
+        },
+        "original_delivery_id": {
+          "type": "string"
+        },
+        "refresh_delivery_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refresh_request_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RefreshItemState"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "refresh_request_id",
+        "archive_entry_id",
+        "original_delivery_id",
+        "mapping_id",
+        "expected_content_digest",
+        "expected_byte_len",
+        "state",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ContractRefreshRequestRecord": {
+      "properties": {
+        "available_on_sender": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completed_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "contract_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "direction": {
+          "type": "string"
+        },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modified_on_sender": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "peer_device_id": {
+          "type": "string"
+        },
+        "refresh_request_id": {
+          "type": "string"
+        },
+        "refreshed_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/RefreshRequestStatus"
+        },
+        "total_requested": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unavailable_on_sender": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "refresh_request_id",
+        "contract_id",
+        "contract_revision",
+        "peer_device_id",
+        "direction",
+        "status",
+        "total_requested",
+        "available_on_sender",
+        "refreshed_count",
+        "unavailable_on_sender",
+        "modified_on_sender",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ContractRefreshStatusSummary": {
+      "properties": {
+        "contract_id": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ContractRefreshItemRecord"
+          },
+          "type": "array"
+        },
+        "refresh_eligible": {
+          "type": "boolean"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractRefreshRequestRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contract_id",
+        "refresh_eligible"
+      ],
+      "type": "object"
+    },
+    "ContractState": {
+      "enum": [
+        "proposed",
+        "target_approved",
+        "needs_confirmation",
+        "active",
+        "rejected",
+        "expired",
+        "paused",
+        "revoked",
+        "suspended_capability_loss"
+      ],
+      "type": "string"
+    },
+    "CoreError": {
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "disposition": {
+          "$ref": "#/$defs/ErrorDisposition"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "disposition",
+        "message"
+      ],
+      "type": "object"
+    },
+    "DeliveryRecord": {
+      "properties": {
+        "attempt_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "byte_len": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_transferred": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "committed_archive_entry_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_digest": {
+          "$ref": "#/$defs/ContentDigest"
+        },
+        "contract_digest": {
+          "$ref": "#/$defs/ContentDigest"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "contract_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "delivery_id": {
+          "type": "string"
+        },
+        "journal_seq_no": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "last_error_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_error_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mapping_id": {
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/ExtractedMetadata"
+        },
+        "provenance_hops": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source_relative_path": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/DeliveryState"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "delivery_id",
+        "contract_id",
+        "contract_revision",
+        "contract_digest",
+        "mapping_id",
+        "version_id",
+        "source_relative_path",
+        "byte_len",
+        "content_digest",
+        "metadata",
+        "journal_seq_no",
+        "state",
+        "bytes_transferred",
+        "attempt_count",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "DeliveryState": {
+      "enum": [
+        "pending",
+        "offered",
+        "transferring",
+        "committed",
+        "deferred_metadata",
+        "suspended_user_action",
+        "failed_terminal"
+      ],
+      "type": "string"
+    },
+    "DigestAlgorithm": {
+      "enum": [
+        "blake3"
+      ],
+      "type": "string"
+    },
+    "DiscoveryRunSummary": {
+      "properties": {
+        "discovery_port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "peers_discovered": {
+          "items": {
+            "$ref": "#/$defs/PeerDiscoveryBeacon"
+          },
+          "type": "array"
+        },
+        "trusted_endpoints_updated": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "discovery_port",
+        "peers_discovered",
+        "trusted_endpoints_updated"
+      ],
+      "type": "object"
+    },
+    "DurabilityGuarantee": {
+      "oneOf": [
+        {
+          "const": "atomic_visibility",
+          "description": "No final path exposes partially received bytes.",
+          "type": "string"
+        },
+        {
+          "const": "power_loss_durable",
+          "description": "Content and recovery records are fsynced/durable across power loss before commit ack.",
+          "type": "string"
+        },
+        {
+          "const": "read_back_verified",
+          "description": "Target supports post-write read-back verification before commit.",
+          "type": "string"
+        }
+      ]
+    },
+    "EphemeralPeerEndpointEntry": {
+      "properties": {
+        "endpoint_addr": {
+          "type": "string"
+        },
+        "peer_device_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "peer_device_id",
+        "endpoint_addr"
+      ],
+      "type": "object"
+    },
+    "ErrorCode": {
+      "description": "Structured, stable error codes required by Section 16.",
+      "enum": [
+        "unauthorized",
+        "unsupported_capability",
+        "missing_permission",
+        "unavailable_source",
+        "invalid_metadata",
+        "source_changed",
+        "insufficient_space",
+        "contract_mismatch",
+        "peer_unavailable",
+        "integrity_failure",
+        "validation_error",
+        "not_found",
+        "conflict",
+        "revoked",
+        "cancelled",
+        "internal_failure"
+      ],
+      "type": "string"
+    },
+    "ErrorDisposition": {
+      "oneOf": [
+        {
+          "const": "retryable",
+          "description": "Transient failure eligible for bounded exponential backoff with jitter.",
+          "type": "string"
+        },
+        {
+          "const": "user_action_required",
+          "description": "User-action error; remains visible instead of retrying indefinitely.",
+          "type": "string"
+        },
+        {
+          "const": "terminal",
+          "description": "Permanent protocol or validation error for the attempted operation.",
+          "type": "string"
+        }
+      ]
+    },
+    "ExtractedMetadata": {
+      "properties": {
+        "container_format": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detected_mime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extraction_warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "extractor_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fields": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MetadataFieldValue"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "extractor_version",
+        "fields",
+        "extraction_warnings"
+      ],
+      "type": "object"
+    },
+    "FileTypeMappingRecord": {
+      "properties": {
+        "category_name": {
+          "type": "string"
+        },
+        "extensions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "is_system_fallback": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mime_types": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sort_order": {
+          "default": 0,
+          "format": "int32",
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category_name",
+        "extensions",
+        "mime_types",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "IndexedFileRecord": {
+      "properties": {
+        "availability_state": {
+          "$ref": "#/$defs/AvailabilityState"
+        },
+        "byte_len": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "change_indicator": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collection_id": {
+          "type": "string"
+        },
+        "content_digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentDigest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file_id": {
+          "type": "string"
+        },
+        "file_name": {
+          "type": "string"
+        },
+        "last_observed_generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "metadata": {
+          "$ref": "#/$defs/ExtractedMetadata"
+        },
+        "provider_identity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_ref": {
+          "type": "string"
+        },
+        "relative_path": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_id",
+        "collection_id",
+        "provider_ref",
+        "relative_path",
+        "file_name",
+        "byte_len",
+        "metadata",
+        "last_observed_generation",
+        "availability_state",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ManagementRequest": {
+      "oneOf": [
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_diagnostics",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_pairing_offer",
+              "type": "string"
+            },
+            "endpoint_addr": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "start_pairing_session_v2",
+              "type": "string"
+            },
+            "endpoint_addr": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ttl_secs": {
+              "default": null,
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "cancel_pairing_session_v2",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_pending_pairing_requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "approve_pending_pairing",
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "reject_pending_pairing",
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "initiate_qr_pairing_v2",
+              "type": "string"
+            },
+            "offer": {
+              "$ref": "#/$defs/PairingOfferV2"
+            }
+          },
+          "required": [
+            "cmd",
+            "offer"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "initiate_sas_pairing_v2",
+              "type": "string"
+            },
+            "endpoint_addr": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "endpoint_addr"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "auto_trust_on_approved": {
+              "default": false,
+              "type": "boolean"
+            },
+            "cmd": {
+              "const": "poll_outbound_pairing_v2",
+              "type": "string"
+            },
+            "endpoint_addr": {
+              "type": "string"
+            },
+            "expected_fingerprint_blake3": {
+              "type": "string"
+            },
+            "peer_cert_pem": {
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            },
+            "peer_display_name": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "endpoint_addr",
+            "expected_fingerprint_blake3",
+            "request_id",
+            "peer_device_id",
+            "peer_display_name",
+            "peer_cert_pem"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "approve_peer_pairing",
+              "type": "string"
+            },
+            "expected_fingerprint_blake3": {
+              "type": "string"
+            },
+            "offer": {
+              "$ref": "#/$defs/PairingOffer"
+            }
+          },
+          "required": [
+            "cmd",
+            "offer",
+            "expected_fingerprint_blake3"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "revoke_peer_trust",
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "delete_trusted_peer",
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_trusted_peers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "rotate_device_credentials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "revoke_management_token",
+              "type": "string"
+            },
+            "token_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "token_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "register_local_source_collection",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "label",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_source_collections",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_indexed_files",
+              "type": "string"
+            },
+            "collection_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "collection_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "query_peer_capabilities",
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_contracts",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "submit_proposal_to_peer",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "sync_and_confirm_contract_with_peer",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "preview_routing",
+              "type": "string"
+            },
+            "content_digest": {
+              "$ref": "#/$defs/ContentDigest"
+            },
+            "metadata": {
+              "$ref": "#/$defs/ExtractedMetadata"
+            },
+            "naming_policy": {
+              "$ref": "#/$defs/TargetNamingPolicy"
+            },
+            "peer_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "peer_name": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rule": {
+              "$ref": "#/$defs/RoutingRule"
+            },
+            "source_relative_path": {
+              "type": "string"
+            },
+            "sync_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sync_name": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd",
+            "rule",
+            "naming_policy",
+            "source_relative_path",
+            "content_digest",
+            "metadata"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_file_type_mappings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "category_name": {
+              "type": "string"
+            },
+            "cmd": {
+              "const": "upsert_file_type_mapping",
+              "type": "string"
+            },
+            "extensions": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "mime_types": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "original_category_name": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reassign_conflicts": {
+              "default": false,
+              "type": "boolean"
+            },
+            "sort_order": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd",
+            "category_name",
+            "extensions",
+            "mime_types"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "category_name": {
+              "type": "string"
+            },
+            "cmd": {
+              "const": "delete_file_type_mapping",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "category_name"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "restore_default_file_type_mappings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_organization_presets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "upsert_organization_preset",
+              "type": "string"
+            },
+            "default_destination_root": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "icon_key": {
+              "default": "",
+              "type": "string"
+            },
+            "max_accepted_file_bytes": {
+              "default": null,
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "preset_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "routing_rule": {
+              "$ref": "#/$defs/RoutingRule"
+            },
+            "sort_order": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "subtitle": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "name",
+            "routing_rule"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "delete_organization_preset",
+              "type": "string"
+            },
+            "preset_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "preset_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "restore_default_organization_presets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_contract_local_policy",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "update_contract_local_policy",
+              "type": "string"
+            },
+            "collision_policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CollisionPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "destination_root": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "preset_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "routing_rule": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RoutingRule"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "share_layout_preview_with_sender": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "propose_contract",
+              "type": "string"
+            },
+            "local_source_bindings": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "proposal": {
+              "$ref": "#/$defs/ContractDocument"
+            }
+          },
+          "required": [
+            "cmd",
+            "proposal",
+            "local_source_bindings"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "target_approve_contract",
+              "type": "string"
+            },
+            "collision_policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CollisionPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "local_routing_rules": {
+              "additionalProperties": {
+                "$ref": "#/$defs/RoutingRule"
+              },
+              "default": {},
+              "type": "object"
+            },
+            "local_target_endpoints": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "preset_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "proposal": {
+              "$ref": "#/$defs/ContractDocument"
+            },
+            "share_layout_preview_with_sender": {
+              "default": false,
+              "type": "boolean"
+            },
+            "target_terms": {
+              "additionalProperties": {
+                "$ref": "#/$defs/TargetMappingTerms"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "cmd",
+            "proposal",
+            "target_terms",
+            "local_target_endpoints"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "target_reject_contract",
+              "type": "string"
+            },
+            "proposal": {
+              "$ref": "#/$defs/ContractDocument"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "proposal",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "source_confirm_contract",
+              "type": "string"
+            },
+            "completed_doc": {
+              "$ref": "#/$defs/ContractDocument"
+            },
+            "expected_target_digest": {
+              "$ref": "#/$defs/ContentDigest"
+            }
+          },
+          "required": [
+            "cmd",
+            "completed_doc",
+            "expected_target_digest"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "target_activate_confirmed_contract",
+              "type": "string"
+            },
+            "confirmed_digest": {
+              "$ref": "#/$defs/ContentDigest"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision",
+            "confirmed_digest"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "pause_contract",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "resume_contract",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "revoke_contract",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "delete_contract",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "reconcile_peer_contracts",
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "discover_lan_peers",
+              "type": "string"
+            },
+            "discovery_port": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "timeout_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "set_lan_discovery_responder",
+              "type": "string"
+            },
+            "discovery_port": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "cmd",
+            "enabled"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_discovered_peers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_active_transfers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "cancel_active_transfers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "run_scan_and_capture",
+              "type": "string"
+            },
+            "collection_id": {
+              "type": "string"
+            },
+            "options": {
+              "$ref": "#/$defs/ScanAndCaptureOptions"
+            }
+          },
+          "required": [
+            "cmd",
+            "collection_id",
+            "options"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "run_local_ingestion",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "run_remote_ingestion",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "target_addr": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "target_addr",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_contract_progress",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_deliveries",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_archive_catalog",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "query_received_destination_summaries",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "archive_entry_id": {
+              "type": "string"
+            },
+            "cmd": {
+              "const": "export_archive_entry",
+              "type": "string"
+            },
+            "destination_path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "archive_entry_id",
+            "destination_path"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "evict_spool_object",
+              "type": "string"
+            },
+            "spool_object_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "spool_object_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "after_seq_no": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "cmd": {
+              "const": "query_audit_events",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "after_seq_no"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "after_seq_no": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "cmd": {
+              "const": "get_recent_logs",
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd",
+            "after_seq_no"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "update_display_name",
+              "type": "string"
+            },
+            "display_name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "display_name"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "update_peer_endpoint",
+              "type": "string"
+            },
+            "endpoint_addr": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "peer_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "alias": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "set_peer_alias",
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "archive_entry_ids": {
+              "default": null,
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "acknowledge_missing_entries",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "fetch_peer_contract_revision",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_contract_bindings",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "archive_root": {
+              "type": "string"
+            },
+            "cmd": {
+              "const": "update_contract_target_root",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "archive_root"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "auto_migrate": {
+              "default": true,
+              "type": "boolean"
+            },
+            "cmd": {
+              "const": "validate_contract_destination",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "deep_verify": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "cancel_contract_migration",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_contract_migration_status",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "include_items": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_migration_statuses",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "archive_entry_ids": {
+              "default": null,
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "request_contract_refresh",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_contract_refresh_status",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_default_destination_root",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "set_default_destination_root",
+              "type": "string"
+            },
+            "destination_root": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "destination_root"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "resolve_saf_subfolder",
+              "type": "string"
+            },
+            "root_uri": {
+              "type": "string"
+            },
+            "subfolder_name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "root_uri",
+            "subfolder_name"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "set_ephemeral_peer_endpoint",
+              "type": "string"
+            },
+            "endpoint_addr": {
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id",
+            "endpoint_addr"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "clear_ephemeral_peer_endpoints",
+              "type": "string"
+            },
+            "peer_device_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_ephemeral_peer_endpoints",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_or_create_direct_link_credentials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "rotate_direct_link_credentials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "save_peer_direct_credentials",
+              "type": "string"
+            },
+            "passphrase": {
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            },
+            "ssid": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id",
+            "ssid",
+            "passphrase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "get_peer_direct_credentials",
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "list_peer_direct_credential_ids",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "announce_direct_presence",
+              "type": "string"
+            },
+            "discovery_port": {
+              "default": null,
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "target_host_ip": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "target_host_ip"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "before_seq": {
+              "default": null,
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "query_sync_feed",
+              "type": "string"
+            },
+            "contract_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "filter": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SyncFeedFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "limit": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "peer_device_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "dismiss_feed_event",
+              "type": "string"
+            },
+            "event_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "event_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ManagementResponse": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AgentDiagnosticsReport",
+          "properties": {
+            "status": {
+              "const": "diagnostics",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/PairingOffer",
+          "properties": {
+            "status": {
+              "const": "pairing_offer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/PairingOfferV2",
+          "properties": {
+            "status": {
+              "const": "pairing_offer_v2",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "pairing_session_cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/PendingPairingRequest"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "pending_pairing_requests",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "request_id": {
+              "type": "string"
+            },
+            "status": {
+              "const": "pending_pairing_rejected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "already_trusted": {
+              "type": "boolean"
+            },
+            "endpoint_addr": {
+              "type": "string"
+            },
+            "peer_cert_fingerprint_blake3": {
+              "type": "string"
+            },
+            "peer_cert_pem": {
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            },
+            "peer_display_name": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "sas_code": {
+              "type": "string"
+            },
+            "status": {
+              "const": "outbound_pairing_initiated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "request_id",
+            "sas_code",
+            "peer_device_id",
+            "peer_display_name",
+            "peer_cert_pem",
+            "peer_cert_fingerprint_blake3",
+            "endpoint_addr",
+            "already_trusted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "paired_peer": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrustedPeerRecord"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "pairing_status": {
+              "$ref": "#/$defs/PendingPairingStatus"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "status": {
+              "const": "outbound_pairing_status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "request_id",
+            "pairing_status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/TrustedPeerRecord",
+          "properties": {
+            "status": {
+              "const": "peer_paired",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "peer_revoked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "peer_device_id": {
+              "type": "string"
+            },
+            "status": {
+              "const": "peer_deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TrustedPeerRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "trusted_peers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "key_generation": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "new_fingerprint_blake3": {
+              "type": "string"
+            },
+            "status": {
+              "const": "credentials_rotated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "new_fingerprint_blake3",
+            "key_generation"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "token_revoked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/SourceCollectionOverview",
+          "properties": {
+            "status": {
+              "const": "source_collection_registered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/SourceCollectionOverview"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "source_collections",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/IndexedFileRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "indexed_files",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "manifest": {
+              "$ref": "#/$defs/ReceivingCapabilityManifest"
+            },
+            "operational_status": {
+              "$ref": "#/$defs/TargetOperationalStatus"
+            },
+            "status": {
+              "const": "peer_capabilities",
+              "type": "string"
+            },
+            "target_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "target_device_id",
+            "manifest",
+            "operational_status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/StoredContractRevision"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "contracts",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/RoutingDecision",
+          "properties": {
+            "status": {
+              "const": "routing_preview",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/FileTypeMappingRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "file_type_mappings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/FileTypeMappingRecord",
+          "properties": {
+            "status": {
+              "const": "file_type_mapping",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "category_name": {
+              "type": "string"
+            },
+            "status": {
+              "const": "file_type_mapping_deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "category_name"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/OrganizationPresetRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "organization_presets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/OrganizationPresetRecord",
+          "properties": {
+            "status": {
+              "const": "organization_preset",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "preset_id": {
+              "type": "string"
+            },
+            "status": {
+              "const": "organization_preset_deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "preset_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
+            "destination_root": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "migration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ContractMigrationStatusSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "policies": {
+              "items": {
+                "$ref": "#/$defs/ContractLocalRoutingPolicyRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "contract_local_policy",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id",
+            "policies"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/StoredContractRevision",
+          "properties": {
+            "status": {
+              "const": "contract_revision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ScanSummary",
+          "properties": {
+            "status": {
+              "const": "scan_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/TransferRunSummary",
+          "properties": {
+            "status": {
+              "const": "transfer_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ContractProgressSummary",
+          "properties": {
+            "status": {
+              "const": "contract_progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/DeliveryRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "deliveries",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/ArchiveEntryRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "archive_catalog",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/ReceivedDestinationSummary"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "received_destination_summaries",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ArchiveEntryRecord",
+          "properties": {
+            "status": {
+              "const": "archive_entry_exported",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "removed_rel_path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "const": "spool_evicted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/AuditEventRecord"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "audit_events",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/RuntimeLogEntry"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "recent_logs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "display_name": {
+              "type": "string"
+            },
+            "status": {
+              "const": "display_name_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "display_name"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/TrustedPeerRecord",
+          "properties": {
+            "status": {
+              "const": "peer_endpoint_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "affected_contract_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "peer": {
+              "$ref": "#/$defs/TrustedPeerRecord"
+            },
+            "status": {
+              "const": "peer_alias_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "peer",
+            "affected_contract_ids"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
+            "digest": {
+              "$ref": "#/$defs/ContentDigest"
+            },
+            "document": {
+              "$ref": "#/$defs/ContractDocument"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "shared_layout_preview": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "$ref": "#/$defs/ContractState"
+            },
+            "status": {
+              "const": "peer_contract_revision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id",
+            "revision",
+            "state",
+            "document",
+            "digest"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
+            "source_bindings": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "status": {
+              "const": "contract_bindings",
+              "type": "string"
+            },
+            "target_endpoints": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id",
+            "source_bindings",
+            "target_endpoints"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "archive_root": {
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "migration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ContractMigrationStatusSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "const": "contract_target_root_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id",
+            "archive_root"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/MigrationItemSummary"
+              },
+              "type": "array"
+            },
+            "job": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MigrationJobSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "const": "migration_status",
+              "type": "string"
+            },
+            "sync_state": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id",
+            "sync_state"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/ContractMigrationStatusSummary"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "migration_statuses",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ContractRefreshStatusSummary",
+          "properties": {
+            "status": {
+              "const": "refresh_status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "available_bytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "destination_root": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "fallback_archive_dir": {
+              "type": "string"
+            },
+            "is_app_private_fallback": {
+              "type": "boolean"
+            },
+            "is_configured": {
+              "type": "boolean"
+            },
+            "overlapping_outbound_contract_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "default_destination_root",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "fallback_archive_dir",
+            "is_configured",
+            "is_app_private_fallback"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "document_uri": {
+              "type": "string"
+            },
+            "status": {
+              "const": "saf_subfolder_resolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "document_uri"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "contract_deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contracts_updated": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "peers_contacted": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "contracts_reconciled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "peers_contacted",
+            "contracts_updated"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/DiscoveryRunSummary",
+          "properties": {
+            "status": {
+              "const": "lan_peers_discovered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "status": {
+              "const": "lan_discovery_responder_state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "enabled"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/PeerDiscoveryBeacon"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "discovered_peers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/ActiveTransferSnapshot"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "active_transfers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cancelled_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "active_transfers_cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "cancelled_count"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "endpoint_addr": {
+              "type": "string"
+            },
+            "peer_device_id": {
+              "type": "string"
+            },
+            "status": {
+              "const": "ephemeral_peer_endpoint_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "peer_device_id",
+            "endpoint_addr"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cleared_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "ephemeral_peer_endpoints_cleared",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "cleared_count"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/EphemeralPeerEndpointEntry"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "ephemeral_peer_endpoints",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "passphrase": {
+              "type": "string"
+            },
+            "ssid": {
+              "type": "string"
+            },
+            "status": {
+              "const": "direct_link_credentials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "ssid",
+            "passphrase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "peer_device_id": {
+              "type": "string"
+            },
+            "status": {
+              "const": "peer_direct_credentials_saved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "credentials": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PeerDirectCredentialsSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "peer_device_id": {
+              "type": "string"
+            },
+            "status": {
+              "const": "peer_direct_credentials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "peer_device_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "peer_direct_credential_ids",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "direct_presence_announced",
+              "type": "string"
+            },
+            "target_addr": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "target_addr"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "has_more": {
+              "type": "boolean"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/SyncFeedEventRecord"
+              },
+              "type": "array"
+            },
+            "next_before_seq": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "open_attention_count": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "sync_feed_page",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "items",
+            "has_more",
+            "open_attention_count"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/SyncFeedEventRecord",
+          "properties": {
+            "status": {
+              "const": "sync_feed_event_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/CoreError",
+          "properties": {
+            "status": {
+              "const": "error",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MetadataFieldValue": {
+      "properties": {
+        "extractor_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "provenance": {
+          "$ref": "#/$defs/MetadataProvenance"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreservedTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "provenance",
+        "extractor_version"
+      ],
+      "type": "object"
+    },
+    "MetadataProvenance": {
+      "description": "Provenance of an extracted metadata value (Section 6, 7, 9).",
+      "enum": [
+        "filesystem_mtime",
+        "filesystem_created",
+        "exif_capture_time",
+        "exif_camera_model",
+        "media_container_creation_time",
+        "provider_supplied",
+        "configured_fallback"
+      ],
+      "type": "string"
+    },
+    "MigrationItemClassification": {
+      "description": "Classification assigned to a saved file entry during out-of-sync validation (ADR-0002 D2).",
+      "enum": [
+        "already_in_place",
+        "movable",
+        "missing",
+        "conflict",
+        "unroutable"
+      ],
+      "type": "string"
+    },
+    "MigrationItemState": {
+      "description": "Durable execution state of a single item in a migration job (ADR-0002 D3).",
+      "enum": [
+        "planned",
+        "copying",
+        "verified_at_target",
+        "ledger_updated",
+        "completed",
+        "skipped_missing",
+        "skipped_unroutable",
+        "failed",
+        "acknowledged"
+      ],
+      "type": "string"
+    },
+    "MigrationItemSummary": {
+      "properties": {
+        "archive_entry_id": {
+          "type": "string"
+        },
+        "byte_len": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "classification": {
+          "$ref": "#/$defs/MigrationItemClassification"
+        },
+        "error_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keep_source_copy": {
+          "type": "boolean"
+        },
+        "resolved_target_rel_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_rel_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/MigrationItemState"
+        },
+        "target_rel_path": {
+          "type": "string"
+        },
+        "target_root": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "archive_entry_id",
+        "classification",
+        "state",
+        "target_root",
+        "target_rel_path",
+        "byte_len",
+        "keep_source_copy",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "MigrationJobStatus": {
+      "description": "Lifecycle status of a receiver-local destination/structure migration job (ADR-0002).",
+      "enum": [
+        "validating",
+        "out_of_sync",
+        "migrating",
+        "completed",
+        "completed_with_missing",
+        "failed",
+        "cancelled",
+        "superseded"
+      ],
+      "type": "string"
+    },
+    "MigrationJobSummary": {
+      "properties": {
+        "acknowledged_count": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "already_in_place_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_migrated": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completed_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conflict_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "current_file_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failed_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job_id": {
+          "type": "string"
+        },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missing_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "movable_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "moved_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/MigrationJobStatus"
+        },
+        "target_destination_root": {
+          "type": "string"
+        },
+        "target_policy_seq": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "total_entries": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unroutable_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "contract_id",
+        "target_policy_seq",
+        "target_destination_root",
+        "status",
+        "total_entries",
+        "already_in_place_count",
+        "movable_count",
+        "moved_count",
+        "missing_count",
+        "conflict_count",
+        "unroutable_count",
+        "failed_count",
+        "bytes_total",
+        "bytes_migrated",
+        "started_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "MissingMetadataPolicy": {
+      "oneOf": [
+        {
+          "properties": {
+            "policy": {
+              "const": "use_fallback_field",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "policy": {
+              "const": "route_to_fallback_dir",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "policy": {
+              "const": "defer_with_reason",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "policy": {
+              "const": "reject_with_reason",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NaiveTimestampPolicy": {
+      "oneOf": [
+        {
+          "properties": {
+            "policy": {
+              "const": "assume_utc",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "policy": {
+              "const": "assume_timezone",
+              "type": "string"
+            },
+            "zone": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy",
+            "zone"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "policy": {
+              "const": "treat_as_missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrganizationPresetRecord": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "default_destination_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon_key": {
+          "type": "string"
+        },
+        "max_accepted_file_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "preset_id": {
+          "type": "string"
+        },
+        "routing_rule": {
+          "$ref": "#/$defs/RoutingRule"
+        },
+        "sort_order": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "preset_id",
+        "name",
+        "subtitle",
+        "icon_key",
+        "routing_rule",
+        "sort_order",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "PairingOffer": {
+      "properties": {
+        "cert_fingerprint_blake3": {
+          "type": "string"
+        },
+        "cert_pem": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "endpoint_addr": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "device_id",
+        "display_name",
+        "cert_pem",
+        "cert_fingerprint_blake3"
+      ],
+      "type": "object"
+    },
+    "PairingOfferV2": {
+      "description": "Compact PEM-less pairing v2 offer (ADR-0001 D2).",
+      "properties": {
+        "cert_fingerprint_blake3": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "endpoint_addr": {
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "pairing_token": {
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "device_id",
+        "display_name",
+        "endpoint_addr",
+        "cert_fingerprint_blake3",
+        "pairing_token",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "PeerDirectCredentialsSummary": {
+      "properties": {
+        "passphrase": {
+          "type": "string"
+        },
+        "peer_device_id": {
+          "type": "string"
+        },
+        "ssid": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "peer_device_id",
+        "ssid",
+        "passphrase",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "PeerDiscoveryBeacon": {
+      "description": "Minimal peer discovery advertisement containing only identification and protocol version (Section 10).\nNever exposes contracts, source selections, or private paths.",
+      "properties": {
+        "cert_fingerprint_blake3": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "endpoint_addr": {
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device_id",
+        "display_name",
+        "protocol_version",
+        "endpoint_addr",
+        "cert_fingerprint_blake3",
+        "observed_at"
+      ],
+      "type": "object"
+    },
+    "PendingPairingMode": {
+      "enum": [
+        "qr_token",
+        "lan_sas"
+      ],
+      "type": "string"
+    },
+    "PendingPairingRequest": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/PendingPairingMode"
+        },
+        "peer_cert_fingerprint_blake3": {
+          "type": "string"
+        },
+        "peer_cert_pem": {
+          "type": "string"
+        },
+        "peer_device_id": {
+          "type": "string"
+        },
+        "peer_display_name": {
+          "type": "string"
+        },
+        "peer_endpoint_addr": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "sas_code": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/PendingPairingStatus"
+        }
+      },
+      "required": [
+        "request_id",
+        "mode",
+        "peer_device_id",
+        "peer_display_name",
+        "peer_cert_pem",
+        "peer_cert_fingerprint_blake3",
+        "sas_code",
+        "status",
+        "created_at",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "PendingPairingStatus": {
+      "enum": [
+        "pending",
+        "approved",
+        "rejected",
+        "expired"
+      ],
+      "type": "string"
+    },
+    "PreservedTimestamp": {
+      "description": "Timestamp value preserving whether an explicit timezone offset was present (Section 9).",
+      "oneOf": [
+        {
+          "description": "RFC 3339 timestamp with explicit offset (e.g. `2026-11-15T19:33:25+01:00`).",
+          "properties": {
+            "kind": {
+              "const": "with_offset",
+              "type": "string"
+            },
+            "value": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Naive ISO 8601 local timestamp without offset (`YYYY-MM-DDTHH:MM:SS`).",
+          "properties": {
+            "kind": {
+              "const": "naive_iso",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReceivedDestinationSummary": {
+      "properties": {
+        "contract_id": {
+          "type": "string"
+        },
+        "contract_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "contract_state": {
+          "$ref": "#/$defs/ContractState"
+        },
+        "destination_root": {
+          "type": "string"
+        },
+        "last_sync_added_files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_sync_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "migration_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractMigrationStatusSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_device_id": {
+          "type": "string"
+        },
+        "source_device_name": {
+          "type": "string"
+        },
+        "sync_name": {
+          "type": "string"
+        },
+        "total_files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "contract_id",
+        "contract_revision",
+        "sync_name",
+        "source_device_id",
+        "source_device_name",
+        "contract_state",
+        "destination_root",
+        "total_files",
+        "last_sync_added_files"
+      ],
+      "type": "object"
+    },
+    "ReceivingCapabilityManifest": {
+      "description": "Receiving capabilities advertised to an authenticated peer (Section 11).",
+      "properties": {
+        "available_guarantees": {
+          "items": {
+            "$ref": "#/$defs/DurabilityGuarantee"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_concurrent_transfers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_transfer_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "naming_policy": {
+          "$ref": "#/$defs/TargetNamingPolicy"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "supported_metadata_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "supported_protocol_versions": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "supported_routing_template_versions": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "supports_resumable_staging": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "generation",
+        "supported_protocol_versions",
+        "supported_routing_template_versions",
+        "supported_metadata_fields",
+        "max_transfer_bytes",
+        "max_concurrent_transfers",
+        "supports_resumable_staging",
+        "naming_policy",
+        "available_guarantees"
+      ],
+      "type": "object"
+    },
+    "RefreshItemState": {
+      "description": "Per-item status within a contract Refresh request (ADR-0002 D5).",
+      "enum": [
+        "pending",
+        "available",
+        "transferring",
+        "refreshed",
+        "missing_on_sender",
+        "modified_on_sender",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "RefreshRequestStatus": {
+      "description": "Lifecycle status of an optional receiver-initiated Refresh request (ADR-0002 D5).",
+      "enum": [
+        "queued_for_peer",
+        "requested",
+        "in_progress",
+        "completed",
+        "completed_partial",
+        "failed",
+        "rejected"
+      ],
+      "type": "string"
+    },
+    "RenameHandlingPolicy": {
+      "description": "Configurable per-contract mapping behavior when a file is renamed/moved with unchanged content (Section 18).",
+      "oneOf": [
+        {
+          "const": "create_new_entry",
+          "description": "Creates a new logical archive entry (reusing stored content bytes where applicable).",
+          "type": "string"
+        },
+        {
+          "const": "provenance_event_only",
+          "description": "Records a provenance event only without creating a duplicate logical archive entry.",
+          "type": "string"
+        }
+      ]
+    },
+    "RoutingDecision": {
+      "oneOf": [
+        {
+          "properties": {
+            "explanation": {
+              "type": "string"
+            },
+            "outcome": {
+              "const": "routed",
+              "type": "string"
+            },
+            "routed_relative_path": {
+              "type": "string"
+            },
+            "selected_timestamp_field": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "used_fallback": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "outcome",
+            "routed_relative_path",
+            "used_fallback",
+            "explanation"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "outcome": {
+              "const": "deferred",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "outcome": {
+              "const": "rejected",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RoutingRule": {
+      "properties": {
+        "calendar_timezone": {
+          "description": "IANA timezone name for calendar component formatting, e.g. `\"UTC\"` or `\"Europe/Berlin\"`",
+          "type": "string"
+        },
+        "category_overrides": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Optional extension-to-category overrides (lowercase extension without dot -> category name)",
+          "type": "object"
+        },
+        "fallback_timestamp_fields": {
+          "description": "Secondary fallback timestamp fields in priority order, e.g. `[\"media.creation_time\", \"fs.mtime\"]`",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "missing_metadata_policy": {
+          "$ref": "#/$defs/MissingMetadataPolicy"
+        },
+        "naive_timestamp_policy": {
+          "$ref": "#/$defs/NaiveTimestampPolicy"
+        },
+        "primary_timestamp_field": {
+          "description": "Primary timestamp field name, e.g. `\"exif.capture_time\"`",
+          "type": "string"
+        },
+        "template": {
+          "description": "Example: `\"{category}/{yyyy}-{mm}/{filename}\"`",
+          "type": "string"
+        },
+        "template_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "template_version",
+        "template",
+        "primary_timestamp_field",
+        "fallback_timestamp_fields",
+        "naive_timestamp_policy",
+        "calendar_timezone",
+        "missing_metadata_policy",
+        "category_overrides"
+      ],
+      "type": "object"
+    },
+    "RuntimeLogEntry": {
+      "properties": {
+        "level": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "seq_no": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "target": {
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq_no",
+        "timestamp",
+        "level",
+        "target",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ScanAndCaptureOptions": {
+      "properties": {
+        "capture_enabled": {
+          "description": "Whether to capture new/modified versions into the local spool during this scan pass.",
+          "type": "boolean"
+        },
+        "direct_stream_no_spool": {
+          "default": false,
+          "description": "When true, hashes and extracts metadata directly from the source stream without duplicating\nbytes into the local spool (ideal for mobile devices with limited free storage).",
+          "type": "boolean"
+        },
+        "force_content_verification": {
+          "description": "Optional full content verification scan even when size/mtime heuristics match (Section 7).",
+          "type": "boolean"
+        },
+        "max_capture_bytes": {
+          "default": null,
+          "description": "Optional soft cap on captured bytes per scan pass (at least 1 file is always captured per pass).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_capture_entries": {
+          "default": null,
+          "description": "Optional cap on newly captured files per scan pass so large folders can stream in fast batches.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_spool_bytes": {
+          "description": "Maximum spool quota in bytes; if exceeded, capture pauses with `ErrorCode::InsufficientSpace` (Section 8).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pause_capture_when_spool_full": {
+          "default": false,
+          "description": "When true, reaching the spool quota ends the current batch cleanly as `ScanOutcome::Partial`\nso the caller can transfer & evict spooled files before resuming the next batch.",
+          "type": "boolean"
+        },
+        "rename_policy": {
+          "$ref": "#/$defs/RenameHandlingPolicy",
+          "description": "How to handle renames/moves when provider_identity or content digest indicates unchanged bytes (Section 18)."
+        },
+        "reuse_cached_enumeration": {
+          "default": false,
+          "description": "When true, reuses a recently cached directory enumeration from an immediately preceding\npartial batch pass instead of re-walking the entire source folder tree (major win on Android SAF).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "force_content_verification",
+        "max_spool_bytes",
+        "capture_enabled",
+        "rename_policy"
+      ],
+      "type": "object"
+    },
+    "ScanOutcome": {
+      "enum": [
+        "complete",
+        "partial",
+        "unavailable",
+        "permission_denied",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "ScanSummary": {
+      "properties": {
+        "captures_missed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "collection_id": {
+          "type": "string"
+        },
+        "disappeared_detected": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entries_enumerated": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modified_detected": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "newly_discovered": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ScanOutcome"
+        },
+        "renamed_detected": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scan_run_id": {
+          "type": "string"
+        },
+        "skipped_special_files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skipped_symlinks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "versions_captured": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scan_run_id",
+        "collection_id",
+        "generation",
+        "outcome",
+        "entries_enumerated",
+        "newly_discovered",
+        "modified_detected",
+        "renamed_detected",
+        "disappeared_detected",
+        "versions_captured",
+        "captures_missed",
+        "skipped_symlinks",
+        "skipped_special_files"
+      ],
+      "type": "object"
+    },
+    "SchedulePolicy": {
+      "properties": {
+        "capture_enabled": {
+          "type": "boolean"
+        },
+        "delivery_enabled": {
+          "type": "boolean"
+        },
+        "max_spool_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_archive_free_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scan_interval_secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scan_interval_secs",
+        "max_spool_bytes",
+        "min_archive_free_bytes",
+        "capture_enabled",
+        "delivery_enabled"
+      ],
+      "type": "object"
+    },
+    "SelectionStartMode": {
+      "description": "Explicit contract option for whether existing source files or only post-activation changes are included (Section 18).",
+      "enum": [
+        "include_existing",
+        "from_activation"
+      ],
+      "type": "string"
+    },
+    "SourceCollectionOverview": {
+      "properties": {
+        "adapter_kind": {
+          "type": "string"
+        },
+        "captured_versions_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "collection_id": {
+          "type": "string"
+        },
+        "indexed_files_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "latest_generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "local_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "collection_id",
+        "label",
+        "adapter_kind",
+        "latest_generation",
+        "indexed_files_count",
+        "captured_versions_count"
+      ],
+      "type": "object"
+    },
+    "SourceMappingOffer": {
+      "description": "Source-owned logical mapping offer inside a bilateral contract (Section 12).",
+      "properties": {
+        "include_extensions": {
+          "description": "Optional lowercase file extensions (without dot); empty means all files in collection.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        },
+        "mapping_id": {
+          "type": "string"
+        },
+        "max_file_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offered_metadata_fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rename_policy": {
+          "$ref": "#/$defs/RenameHandlingPolicy"
+        },
+        "selection_start_mode": {
+          "$ref": "#/$defs/SelectionStartMode"
+        }
+      },
+      "required": [
+        "mapping_id",
+        "label",
+        "selection_start_mode",
+        "rename_policy",
+        "include_extensions",
+        "offered_metadata_fields"
+      ],
+      "type": "object"
+    },
+    "StoredContractRevision": {
+      "properties": {
+        "activated_at_seq_no": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "document_digest": {
+          "$ref": "#/$defs/ContentDigest"
+        },
+        "document_json": {
+          "type": "string"
+        },
+        "revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source_approved_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_confirmed_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_device_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ContractState"
+        },
+        "target_approved_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_device_id": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_id",
+        "revision",
+        "source_device_id",
+        "target_device_id",
+        "document_json",
+        "document_digest",
+        "state",
+        "activated_at_seq_no",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "SyncFeedActionState": {
+      "description": "Action lifecycle state of a persistent Sync Feed event (ADR-0006 D5).",
+      "enum": [
+        "none",
+        "open",
+        "resolved",
+        "dismissed"
+      ],
+      "type": "string"
+    },
+    "SyncFeedDirection": {
+      "description": "Spatial direction of an item in the persistent Sync Feed (ADR-0006 D5).",
+      "enum": [
+        "incoming",
+        "outgoing",
+        "system"
+      ],
+      "type": "string"
+    },
+    "SyncFeedEventRecord": {
+      "properties": {
+        "action_state": {
+          "$ref": "#/$defs/SyncFeedActionState"
+        },
+        "contract_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "dedup_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "direction": {
+          "$ref": "#/$defs/SyncFeedDirection"
+        },
+        "event_id": {
+          "type": "string"
+        },
+        "event_kind": {
+          "type": "string"
+        },
+        "mapping_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payload_json": {
+          "type": "string"
+        },
+        "peer_device_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seq_no": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/SyncFeedSeverity"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq_no",
+        "event_id",
+        "event_kind",
+        "direction",
+        "severity",
+        "action_state",
+        "title",
+        "payload_json",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "SyncFeedFilter": {
+      "description": "Query filter for `QuerySyncFeed` (ADR-0006 D5).",
+      "enum": [
+        "all",
+        "needs_attention",
+        "incoming",
+        "outgoing"
+      ],
+      "type": "string"
+    },
+    "SyncFeedSeverity": {
+      "description": "Visual severity of a persistent Sync Feed event (ADR-0006 D5).",
+      "enum": [
+        "info",
+        "success",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "TargetMappingTerms": {
+      "description": "Target-owned acceptance limits and durability terms for a mapping (Section 12).\nReceiver-local routing rules are stored privately in `contract_local_routing_policies`\nand MUST NOT be serialized into the bilateral `ContractDocument` / `canonical_digest`.",
+      "properties": {
+        "mapping_id": {
+          "type": "string"
+        },
+        "max_accepted_file_bytes": {
+          "default": null,
+          "description": "Maximum accepted bytes per file (`None` = unlimited up to target `max_transfer_bytes` capability).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "naming_policy": {
+          "$ref": "#/$defs/TargetNamingPolicy"
+        },
+        "required_guarantees": {
+          "items": {
+            "$ref": "#/$defs/DurabilityGuarantee"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "routing_rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoutingRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Legacy/v1 optional input; always stripped to `None` before hashing v2 bilateral contracts."
+        }
+      },
+      "required": [
+        "mapping_id",
+        "naming_policy",
+        "required_guarantees"
+      ],
+      "type": "object"
+    },
+    "TargetNamingPolicy": {
+      "properties": {
+        "case_sensitivity": {
+          "$ref": "#/$defs/CaseSensitivity"
+        },
+        "max_component_bytes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_relative_path_bytes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reject_trailing_dots_and_spaces": {
+          "type": "boolean"
+        },
+        "reject_windows_reserved_names": {
+          "type": "boolean"
+        },
+        "unicode_normalization": {
+          "$ref": "#/$defs/UnicodeNormalizationPolicy"
+        }
+      },
+      "required": [
+        "case_sensitivity",
+        "unicode_normalization",
+        "max_component_bytes",
+        "max_relative_path_bytes",
+        "reject_windows_reserved_names",
+        "reject_trailing_dots_and_spaces"
+      ],
+      "type": "object"
+    },
+    "TargetOperationalStatus": {
+      "description": "Dynamic operational status kept distinct from implemented capability (Section 11).",
+      "properties": {
+        "available_capacity_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "temporarily_paused_background": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "temporarily_paused_background"
+      ],
+      "type": "object"
+    },
+    "TargetPlatform": {
+      "enum": [
+        "ubuntu",
+        "windows",
+        "mac_os",
+        "android"
+      ],
+      "type": "string"
+    },
+    "TransferRunSummary": {
+      "properties": {
+        "bytes_sent_in_session": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "contract_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deliveries_committed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deliveries_deferred": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deliveries_planned": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deliveries_rejected": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "contract_id",
+        "contract_revision",
+        "deliveries_planned",
+        "deliveries_committed",
+        "deliveries_deferred",
+        "deliveries_rejected",
+        "bytes_sent_in_session"
+      ],
+      "type": "object"
+    },
+    "TrustedPeerRecord": {
+      "properties": {
+        "capabilities_generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "capabilities_json": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cert_fingerprint_blake3": {
+          "type": "string"
+        },
+        "cert_pem": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "endpoint_addr": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "local_alias": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paired_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "revoked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "device_id",
+        "display_name",
+        "cert_pem",
+        "cert_fingerprint_blake3",
+        "paired_at",
+        "revoked",
+        "capabilities_generation"
+      ],
+      "type": "object"
+    },
+    "UnicodeNormalizationPolicy": {
+      "enum": [
+        "preserve",
+        "nfc",
+        "nfd"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "envelope": {
+      "$ref": "#/$defs/AuthenticatedManagementEnvelope"
+    },
+    "request": {
+      "$ref": "#/$defs/ManagementRequest"
+    },
+    "response": {
+      "$ref": "#/$defs/ManagementResponse"
+    }
+  },
+  "required": [
+    "envelope",
+    "request",
+    "response"
+  ],
+  "title": "ManagementContractBundle",
+  "type": "object"
+}

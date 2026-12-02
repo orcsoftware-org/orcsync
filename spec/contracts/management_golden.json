@@ -1,0 +1,2001 @@
+{
+  "command_response_map": {
+    "acknowledge_missing_entries": "migration_status",
+    "announce_direct_presence": "direct_presence_announced",
+    "approve_peer_pairing": "peer_paired",
+    "approve_pending_pairing": "peer_paired",
+    "cancel_active_transfers": "active_transfers_cancelled",
+    "cancel_contract_migration": "migration_status",
+    "cancel_pairing_session_v2": "pairing_session_cancelled",
+    "clear_ephemeral_peer_endpoints": "ephemeral_peer_endpoints_cleared",
+    "delete_contract": "contract_deleted",
+    "delete_file_type_mapping": "file_type_mapping_deleted",
+    "delete_organization_preset": "organization_preset_deleted",
+    "delete_trusted_peer": "peer_deleted",
+    "discover_lan_peers": "lan_peers_discovered",
+    "dismiss_feed_event": "sync_feed_event_updated",
+    "evict_spool_object": "spool_evicted",
+    "export_archive_entry": "archive_entry_exported",
+    "fetch_peer_contract_revision": "peer_contract_revision",
+    "get_active_transfers": "active_transfers",
+    "get_contract_bindings": "contract_bindings",
+    "get_contract_local_policy": "contract_local_policy",
+    "get_contract_migration_status": "migration_status",
+    "get_contract_progress": "contract_progress",
+    "get_contract_refresh_status": "refresh_status",
+    "get_default_destination_root": "default_destination_root",
+    "get_diagnostics": "diagnostics",
+    "get_or_create_direct_link_credentials": "direct_link_credentials",
+    "get_pairing_offer": "pairing_offer",
+    "get_peer_direct_credentials": "peer_direct_credentials",
+    "get_recent_logs": "recent_logs",
+    "initiate_qr_pairing_v2": "outbound_pairing_initiated",
+    "initiate_sas_pairing_v2": "outbound_pairing_initiated",
+    "list_archive_catalog": "archive_catalog",
+    "list_contracts": "contracts",
+    "list_deliveries": "deliveries",
+    "list_discovered_peers": "discovered_peers",
+    "list_ephemeral_peer_endpoints": "ephemeral_peer_endpoints",
+    "list_file_type_mappings": "file_type_mappings",
+    "list_indexed_files": "indexed_files",
+    "list_migration_statuses": "migration_statuses",
+    "list_organization_presets": "organization_presets",
+    "list_peer_direct_credential_ids": "peer_direct_credential_ids",
+    "list_pending_pairing_requests": "pending_pairing_requests",
+    "list_source_collections": "source_collections",
+    "list_trusted_peers": "trusted_peers",
+    "pause_contract": "contract_revision",
+    "poll_outbound_pairing_v2": "outbound_pairing_status",
+    "preview_routing": "routing_preview",
+    "propose_contract": "contract_revision",
+    "query_audit_events": "audit_events",
+    "query_peer_capabilities": "peer_capabilities",
+    "query_received_destination_summaries": "received_destination_summaries",
+    "query_sync_feed": "sync_feed_page",
+    "reconcile_peer_contracts": "contracts_reconciled",
+    "register_local_source_collection": "source_collection_registered",
+    "reject_pending_pairing": "pending_pairing_rejected",
+    "request_contract_refresh": "refresh_status",
+    "resolve_saf_subfolder": "saf_subfolder_resolved",
+    "restore_default_file_type_mappings": "file_type_mappings",
+    "restore_default_organization_presets": "organization_presets",
+    "resume_contract": "contract_revision",
+    "revoke_contract": "contract_revision",
+    "revoke_management_token": "token_revoked",
+    "revoke_peer_trust": "peer_revoked",
+    "rotate_device_credentials": "credentials_rotated",
+    "rotate_direct_link_credentials": "direct_link_credentials",
+    "run_local_ingestion": "transfer_completed",
+    "run_remote_ingestion": "transfer_completed",
+    "run_scan_and_capture": "scan_completed",
+    "save_peer_direct_credentials": "peer_direct_credentials_saved",
+    "set_default_destination_root": "default_destination_root",
+    "set_ephemeral_peer_endpoint": "ephemeral_peer_endpoint_updated",
+    "set_lan_discovery_responder": "lan_discovery_responder_state",
+    "set_peer_alias": "peer_alias_updated",
+    "source_confirm_contract": "contract_revision",
+    "start_pairing_session_v2": "pairing_offer_v2",
+    "submit_proposal_to_peer": "contract_revision",
+    "sync_and_confirm_contract_with_peer": "contract_revision",
+    "target_activate_confirmed_contract": "contract_revision",
+    "target_approve_contract": "contract_revision",
+    "target_reject_contract": "contract_revision",
+    "update_contract_local_policy": "contract_local_policy",
+    "update_contract_target_root": "contract_target_root_updated",
+    "update_display_name": "display_name_updated",
+    "update_peer_endpoint": "peer_endpoint_updated",
+    "upsert_file_type_mapping": "file_type_mapping",
+    "upsert_organization_preset": "organization_preset",
+    "validate_contract_destination": "migration_status"
+  },
+  "requests": [
+    {
+      "cmd": "get_diagnostics"
+    },
+    {
+      "cmd": "get_pairing_offer",
+      "endpoint_addr": "192.168.1.10:49210"
+    },
+    {
+      "cmd": "start_pairing_session_v2",
+      "endpoint_addr": "192.168.1.10:49210",
+      "ttl_secs": 300
+    },
+    {
+      "cmd": "cancel_pairing_session_v2"
+    },
+    {
+      "cmd": "list_pending_pairing_requests"
+    },
+    {
+      "cmd": "approve_pending_pairing",
+      "request_id": "prq_1"
+    },
+    {
+      "cmd": "reject_pending_pairing",
+      "request_id": "prq_1"
+    },
+    {
+      "cmd": "initiate_qr_pairing_v2",
+      "offer": {
+        "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "device_id": "dev_peer_1",
+        "display_name": "Ubuntu Desktop",
+        "endpoint_addr": "192.168.1.10:49210",
+        "expires_at": "2026-12-01T12:00:00Z",
+        "pairing_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "version": 2
+      }
+    },
+    {
+      "cmd": "initiate_sas_pairing_v2",
+      "endpoint_addr": "192.168.1.10:49210"
+    },
+    {
+      "auto_trust_on_approved": true,
+      "cmd": "poll_outbound_pairing_v2",
+      "endpoint_addr": "192.168.1.10:49210",
+      "expected_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "peer_cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+      "peer_device_id": "dev_peer_1",
+      "peer_display_name": "Ubuntu Desktop",
+      "request_id": "prq_1"
+    },
+    {
+      "cmd": "approve_peer_pairing",
+      "expected_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "offer": {
+        "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+        "device_id": "dev_peer_1",
+        "display_name": "Ubuntu Desktop",
+        "endpoint_addr": "192.168.1.10:49210"
+      }
+    },
+    {
+      "cmd": "revoke_peer_trust",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "delete_trusted_peer",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "list_trusted_peers"
+    },
+    {
+      "cmd": "rotate_device_credentials"
+    },
+    {
+      "cmd": "revoke_management_token",
+      "token_id": "tok_1"
+    },
+    {
+      "cmd": "register_local_source_collection",
+      "label": "Camera",
+      "path": "/home/user/DCIM"
+    },
+    {
+      "cmd": "list_source_collections"
+    },
+    {
+      "cmd": "list_indexed_files",
+      "collection_id": "col_1"
+    },
+    {
+      "cmd": "query_peer_capabilities",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "list_contracts"
+    },
+    {
+      "cmd": "submit_proposal_to_peer",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "sync_and_confirm_contract_with_peer",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "preview_routing",
+      "content_digest": {
+        "algorithm": "blake3",
+        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+      },
+      "metadata": {
+        "container_format": "jpeg",
+        "detected_mime": "image/jpeg",
+        "extraction_warnings": [],
+        "extractor_version": 1,
+        "fields": {
+          "exif.camera_model": {
+            "extractor_version": 1,
+            "provenance": "exif_camera_model",
+            "text": "Pixel 6",
+            "timestamp": null
+          },
+          "exif.capture_time": {
+            "extractor_version": 1,
+            "provenance": "exif_capture_time",
+            "text": null,
+            "timestamp": {
+              "kind": "with_offset",
+              "value": "2026-12-01T12:00:00Z"
+            }
+          }
+        }
+      },
+      "naming_policy": {
+        "case_sensitivity": "case_insensitive_preserving",
+        "max_component_bytes": 200,
+        "max_relative_path_bytes": 1024,
+        "reject_trailing_dots_and_spaces": true,
+        "reject_windows_reserved_names": true,
+        "unicode_normalization": "nfc"
+      },
+      "peer_id": "dev_source_1",
+      "peer_name": "Pixel 6",
+      "rule": {
+        "calendar_timezone": "UTC",
+        "category_overrides": {
+          "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+        },
+        "fallback_timestamp_fields": [
+          "fs.mtime",
+          "fs.created"
+        ],
+        "missing_metadata_policy": {
+          "policy": "route_to_fallback_dir",
+          "value": "{category}/UNSORTED/{filename}"
+        },
+        "naive_timestamp_policy": {
+          "policy": "assume_utc"
+        },
+        "primary_timestamp_field": "exif.capture_time",
+        "template": "{category}/{yyyy}-{mm}/{filename}",
+        "template_version": 2
+      },
+      "source_relative_path": "DCIM/IMG_0001.jpg",
+      "sync_id": "ctr_sample_1",
+      "sync_name": "Camera"
+    },
+    {
+      "cmd": "list_file_type_mappings"
+    },
+    {
+      "category_name": "PHOTO",
+      "cmd": "upsert_file_type_mapping",
+      "extensions": [
+        "jpg",
+        "png"
+      ],
+      "mime_types": [
+        "image/*"
+      ],
+      "original_category_name": "PHOTO",
+      "reassign_conflicts": false,
+      "sort_order": 10
+    },
+    {
+      "category_name": "RAW",
+      "cmd": "delete_file_type_mapping"
+    },
+    {
+      "cmd": "restore_default_file_type_mappings"
+    },
+    {
+      "cmd": "list_organization_presets"
+    },
+    {
+      "cmd": "upsert_organization_preset",
+      "default_destination_root": "/home/user/Pictures",
+      "icon_key": "photo_camera",
+      "max_accepted_file_bytes": 524288000,
+      "name": "Camera Roll",
+      "preset_id": "preset_custom_1",
+      "routing_rule": {
+        "calendar_timezone": "UTC",
+        "category_overrides": {
+          "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+        },
+        "fallback_timestamp_fields": [
+          "fs.mtime",
+          "fs.created"
+        ],
+        "missing_metadata_policy": {
+          "policy": "route_to_fallback_dir",
+          "value": "{category}/UNSORTED/{filename}"
+        },
+        "naive_timestamp_policy": {
+          "policy": "assume_utc"
+        },
+        "primary_timestamp_field": "exif.capture_time",
+        "template": "{category}/{yyyy}-{mm}/{filename}",
+        "template_version": 2
+      },
+      "sort_order": 20,
+      "subtitle": "By year and month"
+    },
+    {
+      "cmd": "delete_organization_preset",
+      "preset_id": "preset_custom_1"
+    },
+    {
+      "cmd": "restore_default_organization_presets"
+    },
+    {
+      "cmd": "get_contract_local_policy",
+      "contract_id": "ctr_sample_1"
+    },
+    {
+      "cmd": "update_contract_local_policy",
+      "collision_policy": "rename_and_replace",
+      "contract_id": "ctr_sample_1",
+      "destination_root": "/home/user/Pictures",
+      "preset_id": "preset_type_date",
+      "routing_rule": {
+        "calendar_timezone": "UTC",
+        "category_overrides": {
+          "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+        },
+        "fallback_timestamp_fields": [
+          "fs.mtime",
+          "fs.created"
+        ],
+        "missing_metadata_policy": {
+          "policy": "route_to_fallback_dir",
+          "value": "{category}/UNSORTED/{filename}"
+        },
+        "naive_timestamp_policy": {
+          "policy": "assume_utc"
+        },
+        "primary_timestamp_field": "exif.capture_time",
+        "template": "{category}/{yyyy}-{mm}/{filename}",
+        "template_version": 2
+      },
+      "share_layout_preview_with_sender": true
+    },
+    {
+      "cmd": "propose_contract",
+      "local_source_bindings": {
+        "map_1": "col_1"
+      },
+      "proposal": {
+        "contract_id": "ctr_sample_1",
+        "expires_at": "2026-12-01T12:00:00Z",
+        "protocol_version": 1,
+        "revision": 1,
+        "schema_version": 2,
+        "source_device_id": "dev_source_1",
+        "source_mappings": [
+          {
+            "include_extensions": [
+              "jpg",
+              "mp4"
+            ],
+            "label": "Camera",
+            "mapping_id": "map_1",
+            "max_file_bytes": 524288000,
+            "offered_metadata_fields": [
+              "exif.capture_time",
+              "fs.mtime"
+            ],
+            "rename_policy": "create_new_entry",
+            "selection_start_mode": "include_existing"
+          }
+        ],
+        "target_device_id": "dev_target_1",
+        "target_terms": {
+          "map_1": {
+            "mapping_id": "map_1",
+            "max_accepted_file_bytes": 524288000,
+            "naming_policy": {
+              "case_sensitivity": "case_insensitive_preserving",
+              "max_component_bytes": 200,
+              "max_relative_path_bytes": 1024,
+              "reject_trailing_dots_and_spaces": true,
+              "reject_windows_reserved_names": true,
+              "unicode_normalization": "nfc"
+            },
+            "required_guarantees": [
+              "atomic_visibility"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "cmd": "target_approve_contract",
+      "collision_policy": "add_timestamp",
+      "local_routing_rules": {
+        "map_1": {
+          "calendar_timezone": "UTC",
+          "category_overrides": {
+            "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+          },
+          "fallback_timestamp_fields": [
+            "fs.mtime",
+            "fs.created"
+          ],
+          "missing_metadata_policy": {
+            "policy": "route_to_fallback_dir",
+            "value": "{category}/UNSORTED/{filename}"
+          },
+          "naive_timestamp_policy": {
+            "policy": "assume_utc"
+          },
+          "primary_timestamp_field": "exif.capture_time",
+          "template": "{category}/{yyyy}-{mm}/{filename}",
+          "template_version": 2
+        }
+      },
+      "local_target_endpoints": {
+        "map_1": "/home/user/Pictures"
+      },
+      "preset_id": "preset_type_date",
+      "proposal": {
+        "contract_id": "ctr_sample_1",
+        "expires_at": "2026-12-01T12:00:00Z",
+        "protocol_version": 1,
+        "revision": 1,
+        "schema_version": 2,
+        "source_device_id": "dev_source_1",
+        "source_mappings": [
+          {
+            "include_extensions": [
+              "jpg",
+              "mp4"
+            ],
+            "label": "Camera",
+            "mapping_id": "map_1",
+            "max_file_bytes": 524288000,
+            "offered_metadata_fields": [
+              "exif.capture_time",
+              "fs.mtime"
+            ],
+            "rename_policy": "create_new_entry",
+            "selection_start_mode": "include_existing"
+          }
+        ],
+        "target_device_id": "dev_target_1",
+        "target_terms": {
+          "map_1": {
+            "mapping_id": "map_1",
+            "max_accepted_file_bytes": 524288000,
+            "naming_policy": {
+              "case_sensitivity": "case_insensitive_preserving",
+              "max_component_bytes": 200,
+              "max_relative_path_bytes": 1024,
+              "reject_trailing_dots_and_spaces": true,
+              "reject_windows_reserved_names": true,
+              "unicode_normalization": "nfc"
+            },
+            "required_guarantees": [
+              "atomic_visibility"
+            ]
+          }
+        }
+      },
+      "share_layout_preview_with_sender": true,
+      "target_terms": {
+        "map_1": {
+          "mapping_id": "map_1",
+          "max_accepted_file_bytes": 524288000,
+          "naming_policy": {
+            "case_sensitivity": "case_insensitive_preserving",
+            "max_component_bytes": 200,
+            "max_relative_path_bytes": 1024,
+            "reject_trailing_dots_and_spaces": true,
+            "reject_windows_reserved_names": true,
+            "unicode_normalization": "nfc"
+          },
+          "required_guarantees": [
+            "atomic_visibility"
+          ]
+        }
+      }
+    },
+    {
+      "cmd": "target_reject_contract",
+      "proposal": {
+        "contract_id": "ctr_sample_1",
+        "expires_at": "2026-12-01T12:00:00Z",
+        "protocol_version": 1,
+        "revision": 1,
+        "schema_version": 2,
+        "source_device_id": "dev_source_1",
+        "source_mappings": [
+          {
+            "include_extensions": [
+              "jpg",
+              "mp4"
+            ],
+            "label": "Camera",
+            "mapping_id": "map_1",
+            "max_file_bytes": 524288000,
+            "offered_metadata_fields": [
+              "exif.capture_time",
+              "fs.mtime"
+            ],
+            "rename_policy": "create_new_entry",
+            "selection_start_mode": "include_existing"
+          }
+        ],
+        "target_device_id": "dev_target_1",
+        "target_terms": {
+          "map_1": {
+            "mapping_id": "map_1",
+            "max_accepted_file_bytes": 524288000,
+            "naming_policy": {
+              "case_sensitivity": "case_insensitive_preserving",
+              "max_component_bytes": 200,
+              "max_relative_path_bytes": 1024,
+              "reject_trailing_dots_and_spaces": true,
+              "reject_windows_reserved_names": true,
+              "unicode_normalization": "nfc"
+            },
+            "required_guarantees": [
+              "atomic_visibility"
+            ]
+          }
+        }
+      },
+      "reason": "Not needed"
+    },
+    {
+      "cmd": "source_confirm_contract",
+      "completed_doc": {
+        "contract_id": "ctr_sample_1",
+        "expires_at": "2026-12-01T12:00:00Z",
+        "protocol_version": 1,
+        "revision": 1,
+        "schema_version": 2,
+        "source_device_id": "dev_source_1",
+        "source_mappings": [
+          {
+            "include_extensions": [
+              "jpg",
+              "mp4"
+            ],
+            "label": "Camera",
+            "mapping_id": "map_1",
+            "max_file_bytes": 524288000,
+            "offered_metadata_fields": [
+              "exif.capture_time",
+              "fs.mtime"
+            ],
+            "rename_policy": "create_new_entry",
+            "selection_start_mode": "include_existing"
+          }
+        ],
+        "target_device_id": "dev_target_1",
+        "target_terms": {
+          "map_1": {
+            "mapping_id": "map_1",
+            "max_accepted_file_bytes": 524288000,
+            "naming_policy": {
+              "case_sensitivity": "case_insensitive_preserving",
+              "max_component_bytes": 200,
+              "max_relative_path_bytes": 1024,
+              "reject_trailing_dots_and_spaces": true,
+              "reject_windows_reserved_names": true,
+              "unicode_normalization": "nfc"
+            },
+            "required_guarantees": [
+              "atomic_visibility"
+            ]
+          }
+        }
+      },
+      "expected_target_digest": {
+        "algorithm": "blake3",
+        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+      }
+    },
+    {
+      "cmd": "target_activate_confirmed_contract",
+      "confirmed_digest": {
+        "algorithm": "blake3",
+        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+      },
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "pause_contract",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "resume_contract",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "revoke_contract",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "delete_contract",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "reconcile_peer_contracts",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "discover_lan_peers",
+      "discovery_port": 42024,
+      "timeout_ms": 1800
+    },
+    {
+      "cmd": "set_lan_discovery_responder",
+      "discovery_port": 42024,
+      "enabled": true
+    },
+    {
+      "cmd": "list_discovered_peers"
+    },
+    {
+      "cmd": "get_active_transfers"
+    },
+    {
+      "cmd": "cancel_active_transfers"
+    },
+    {
+      "cmd": "run_scan_and_capture",
+      "collection_id": "col_1",
+      "options": {
+        "capture_enabled": true,
+        "direct_stream_no_spool": false,
+        "force_content_verification": false,
+        "max_capture_bytes": 268435456,
+        "max_capture_entries": 250,
+        "max_spool_bytes": 536870912,
+        "pause_capture_when_spool_full": true,
+        "rename_policy": "create_new_entry",
+        "reuse_cached_enumeration": true
+      }
+    },
+    {
+      "cmd": "run_local_ingestion",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "run_remote_ingestion",
+      "contract_id": "ctr_sample_1",
+      "revision": 1,
+      "target_addr": "192.168.1.10:49210"
+    },
+    {
+      "cmd": "get_contract_progress",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "list_deliveries",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "list_archive_catalog"
+    },
+    {
+      "cmd": "query_received_destination_summaries"
+    },
+    {
+      "archive_entry_id": "arc_1",
+      "cmd": "export_archive_entry",
+      "destination_path": "/tmp/export/IMG_0001.jpg"
+    },
+    {
+      "cmd": "evict_spool_object",
+      "spool_object_id": "spl_1"
+    },
+    {
+      "after_seq_no": 0,
+      "cmd": "query_audit_events"
+    },
+    {
+      "after_seq_no": 0,
+      "cmd": "get_recent_logs",
+      "limit": 100
+    },
+    {
+      "cmd": "update_display_name",
+      "display_name": "Pixel 6"
+    },
+    {
+      "cmd": "update_peer_endpoint",
+      "endpoint_addr": "192.168.1.10:49210",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "alias": "Workstation",
+      "cmd": "set_peer_alias",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "archive_entry_ids": [
+        "arc_1"
+      ],
+      "cmd": "acknowledge_missing_entries",
+      "contract_id": "ctr_sample_1"
+    },
+    {
+      "cmd": "fetch_peer_contract_revision",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "get_contract_bindings",
+      "contract_id": "ctr_sample_1"
+    },
+    {
+      "archive_root": "/home/user/Pictures",
+      "cmd": "update_contract_target_root",
+      "contract_id": "ctr_sample_1"
+    },
+    {
+      "auto_migrate": true,
+      "cmd": "validate_contract_destination",
+      "contract_id": "ctr_sample_1",
+      "deep_verify": false
+    },
+    {
+      "cmd": "cancel_contract_migration",
+      "contract_id": "ctr_sample_1"
+    },
+    {
+      "cmd": "get_contract_migration_status",
+      "contract_id": "ctr_sample_1",
+      "include_items": true
+    },
+    {
+      "cmd": "list_migration_statuses"
+    },
+    {
+      "archive_entry_ids": [
+        "arc_1"
+      ],
+      "cmd": "request_contract_refresh",
+      "contract_id": "ctr_sample_1"
+    },
+    {
+      "cmd": "get_contract_refresh_status",
+      "contract_id": "ctr_sample_1"
+    },
+    {
+      "cmd": "get_default_destination_root"
+    },
+    {
+      "cmd": "set_default_destination_root",
+      "destination_root": "/home/user/ORCSync"
+    },
+    {
+      "cmd": "resolve_saf_subfolder",
+      "root_uri": "content://com.android.externalstorage.documents/tree/primary%3ADocuments",
+      "subfolder_name": "Camera"
+    },
+    {
+      "cmd": "set_ephemeral_peer_endpoint",
+      "endpoint_addr": "192.168.49.1:49210",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "clear_ephemeral_peer_endpoints",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "list_ephemeral_peer_endpoints"
+    },
+    {
+      "cmd": "get_or_create_direct_link_credentials"
+    },
+    {
+      "cmd": "rotate_direct_link_credentials"
+    },
+    {
+      "cmd": "save_peer_direct_credentials",
+      "passphrase": "SamplePassphrase1234",
+      "peer_device_id": "dev_peer_1",
+      "ssid": "DIRECT-OR-A1B2C3D4"
+    },
+    {
+      "cmd": "get_peer_direct_credentials",
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "list_peer_direct_credential_ids"
+    },
+    {
+      "cmd": "announce_direct_presence",
+      "discovery_port": 42024,
+      "target_host_ip": "192.168.49.1"
+    },
+    {
+      "before_seq": 100,
+      "cmd": "query_sync_feed",
+      "contract_id": "ctr_sample_1",
+      "filter": "all",
+      "limit": 30,
+      "peer_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "dismiss_feed_event",
+      "event_id": "fev_1"
+    }
+  ],
+  "responses": [
+    {
+      "active_contracts_count": 2,
+      "archive_entries_count": 42,
+      "available_archive_bytes": 10737418240,
+      "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "core_version": "0.3.2",
+      "default_destination_is_app_private": false,
+      "default_destination_is_configured": true,
+      "default_destination_root": "/home/user/ORCSync",
+      "device_id": "dev_local_1",
+      "display_name": "Ubuntu Desktop",
+      "max_spool_bytes": 536870912,
+      "observation_limitation_notice": "Captures observed versions only.",
+      "peer_listen_addr": "192.168.1.10:49210",
+      "platform": "ubuntu",
+      "require_saf_targets_only": false,
+      "schedule_policy": {
+        "capture_enabled": true,
+        "delivery_enabled": true,
+        "max_spool_bytes": 2147483648,
+        "min_archive_free_bytes": 536870912,
+        "scan_interval_secs": 300
+      },
+      "status": "diagnostics",
+      "total_spool_bytes": 1024,
+      "trusted_peers_count": 1
+    },
+    {
+      "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+      "device_id": "dev_peer_1",
+      "display_name": "Ubuntu Desktop",
+      "endpoint_addr": "192.168.1.10:49210",
+      "status": "pairing_offer"
+    },
+    {
+      "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "device_id": "dev_peer_1",
+      "display_name": "Ubuntu Desktop",
+      "endpoint_addr": "192.168.1.10:49210",
+      "expires_at": "2026-12-01T12:00:00Z",
+      "pairing_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "pairing_offer_v2",
+      "version": 2
+    },
+    {
+      "status": "pairing_session_cancelled"
+    },
+    {
+      "items": [
+        {
+          "created_at": "2026-12-01T12:00:00Z",
+          "expires_at": "2026-12-01T12:00:00Z",
+          "mode": "qr_token",
+          "peer_cert_fingerprint_blake3": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "peer_cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+          "peer_device_id": "dev_peer_1",
+          "peer_display_name": "Pixel 6",
+          "peer_endpoint_addr": "192.168.1.25:49210",
+          "request_id": "prq_1",
+          "sas_code": "123456",
+          "status": "pending"
+        }
+      ],
+      "status": "pending_pairing_requests"
+    },
+    {
+      "request_id": "prq_1",
+      "status": "pending_pairing_rejected"
+    },
+    {
+      "already_trusted": false,
+      "endpoint_addr": "192.168.1.10:49210",
+      "peer_cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "peer_cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+      "peer_device_id": "dev_peer_1",
+      "peer_display_name": "Ubuntu Desktop",
+      "request_id": "prq_1",
+      "sas_code": "123456",
+      "status": "outbound_pairing_initiated"
+    },
+    {
+      "paired_peer": {
+        "capabilities_generation": 1,
+        "capabilities_json": "{}",
+        "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+        "device_id": "dev_peer_1",
+        "display_name": "Ubuntu Desktop",
+        "endpoint_addr": "192.168.1.10:49210",
+        "local_alias": "Workstation",
+        "paired_at": "2026-12-01T12:00:00Z",
+        "revoked": false
+      },
+      "pairing_status": "approved",
+      "request_id": "prq_1",
+      "status": "outbound_pairing_status"
+    },
+    {
+      "capabilities_generation": 1,
+      "capabilities_json": "{}",
+      "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+      "device_id": "dev_peer_1",
+      "display_name": "Ubuntu Desktop",
+      "endpoint_addr": "192.168.1.10:49210",
+      "local_alias": "Workstation",
+      "paired_at": "2026-12-01T12:00:00Z",
+      "revoked": false,
+      "status": "peer_paired"
+    },
+    {
+      "status": "peer_revoked"
+    },
+    {
+      "peer_device_id": "dev_peer_1",
+      "status": "peer_deleted"
+    },
+    {
+      "items": [
+        {
+          "capabilities_generation": 1,
+          "capabilities_json": "{}",
+          "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+          "device_id": "dev_peer_1",
+          "display_name": "Ubuntu Desktop",
+          "endpoint_addr": "192.168.1.10:49210",
+          "local_alias": "Workstation",
+          "paired_at": "2026-12-01T12:00:00Z",
+          "revoked": false
+        }
+      ],
+      "status": "trusted_peers"
+    },
+    {
+      "key_generation": 2,
+      "new_fingerprint_blake3": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "status": "credentials_rotated"
+    },
+    {
+      "status": "token_revoked"
+    },
+    {
+      "adapter_kind": "local_fs",
+      "captured_versions_count": 42,
+      "collection_id": "col_1",
+      "indexed_files_count": 42,
+      "label": "Camera",
+      "latest_generation": 3,
+      "local_path": "/home/user/DCIM",
+      "status": "source_collection_registered"
+    },
+    {
+      "items": [
+        {
+          "adapter_kind": "local_fs",
+          "captured_versions_count": 42,
+          "collection_id": "col_1",
+          "indexed_files_count": 42,
+          "label": "Camera",
+          "latest_generation": 3,
+          "local_path": "/home/user/DCIM"
+        }
+      ],
+      "status": "source_collections"
+    },
+    {
+      "items": [
+        {
+          "availability_state": "available",
+          "byte_len": 4096,
+          "change_indicator": "4096:1700000000",
+          "collection_id": "col_1",
+          "content_digest": {
+            "algorithm": "blake3",
+            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+          },
+          "file_id": "fil_1",
+          "file_name": "IMG_0001.jpg",
+          "last_observed_generation": 3,
+          "metadata": {
+            "container_format": "jpeg",
+            "detected_mime": "image/jpeg",
+            "extraction_warnings": [],
+            "extractor_version": 1,
+            "fields": {
+              "exif.camera_model": {
+                "extractor_version": 1,
+                "provenance": "exif_camera_model",
+                "text": "Pixel 6",
+                "timestamp": null
+              },
+              "exif.capture_time": {
+                "extractor_version": 1,
+                "provenance": "exif_capture_time",
+                "text": null,
+                "timestamp": {
+                  "kind": "with_offset",
+                  "value": "2026-12-01T12:00:00Z"
+                }
+              }
+            }
+          },
+          "provider_identity": "ino:12345",
+          "provider_ref": "DCIM/IMG_0001.jpg",
+          "relative_path": "DCIM/IMG_0001.jpg",
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "status": "indexed_files"
+    },
+    {
+      "manifest": {
+        "available_guarantees": [
+          "atomic_visibility"
+        ],
+        "generation": 1,
+        "max_concurrent_transfers": 4,
+        "max_transfer_bytes": 10737418240,
+        "naming_policy": {
+          "case_sensitivity": "case_insensitive_preserving",
+          "max_component_bytes": 200,
+          "max_relative_path_bytes": 1024,
+          "reject_trailing_dots_and_spaces": true,
+          "reject_windows_reserved_names": true,
+          "unicode_normalization": "nfc"
+        },
+        "schema_version": 1,
+        "supported_metadata_fields": [
+          "exif.capture_time"
+        ],
+        "supported_protocol_versions": [
+          1
+        ],
+        "supported_routing_template_versions": [
+          1,
+          2
+        ],
+        "supports_resumable_staging": true
+      },
+      "operational_status": {
+        "available_capacity_bytes": 10737418240,
+        "temporarily_paused_background": false
+      },
+      "status": "peer_capabilities",
+      "target_device_id": "dev_peer_1"
+    },
+    {
+      "items": [
+        {
+          "activated_at_seq_no": 42,
+          "contract_id": "ctr_sample_1",
+          "document_digest": {
+            "algorithm": "blake3",
+            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+          },
+          "document_json": "{\"schema_version\":2,\"protocol_version\":1,\"contract_id\":\"ctr_sample_1\",\"revision\":1,\"source_device_id\":\"dev_source_1\",\"target_device_id\":\"dev_target_1\",\"expires_at\":\"2026-12-01T12:00:00Z\",\"source_mappings\":[{\"mapping_id\":\"map_1\",\"label\":\"Camera\",\"selection_start_mode\":\"include_existing\",\"rename_policy\":\"create_new_entry\",\"include_extensions\":[\"jpg\",\"mp4\"],\"max_file_bytes\":524288000,\"offered_metadata_fields\":[\"exif.capture_time\",\"fs.mtime\"]}],\"target_terms\":{\"map_1\":{\"mapping_id\":\"map_1\",\"naming_policy\":{\"case_sensitivity\":\"case_insensitive_preserving\",\"unicode_normalization\":\"nfc\",\"max_component_bytes\":200,\"max_relative_path_bytes\":1024,\"reject_windows_reserved_names\":true,\"reject_trailing_dots_and_spaces\":true},\"required_guarantees\":[\"atomic_visibility\"],\"max_accepted_file_bytes\":524288000}}}",
+          "revision": 1,
+          "source_approved_at": "2026-12-01T12:00:00Z",
+          "source_confirmed_at": "2026-12-01T12:00:00Z",
+          "source_device_id": "dev_source_1",
+          "state": "active",
+          "target_approved_at": "2026-12-01T12:00:00Z",
+          "target_device_id": "dev_target_1",
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "status": "contracts"
+    },
+    {
+      "explanation": "Evaluated with EXIF capture time",
+      "outcome": "routed",
+      "routed_relative_path": "PHOTO/2026-12/IMG_0001.jpg",
+      "selected_timestamp_field": "exif.capture_time",
+      "status": "routing_preview",
+      "used_fallback": false
+    },
+    {
+      "items": [
+        {
+          "category_name": "PHOTO",
+          "extensions": [
+            "jpg",
+            "png"
+          ],
+          "is_system_fallback": false,
+          "mime_types": [
+            "image/*"
+          ],
+          "sort_order": 10,
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "status": "file_type_mappings"
+    },
+    {
+      "category_name": "PHOTO",
+      "extensions": [
+        "jpg",
+        "png"
+      ],
+      "is_system_fallback": false,
+      "mime_types": [
+        "image/*"
+      ],
+      "sort_order": 10,
+      "status": "file_type_mapping",
+      "updated_at": "2026-12-01T12:00:00Z"
+    },
+    {
+      "category_name": "RAW",
+      "status": "file_type_mapping_deleted"
+    },
+    {
+      "items": [
+        {
+          "created_at": "2026-12-01T12:00:00Z",
+          "default_destination_root": "/home/user/Pictures",
+          "icon_key": "perm_media",
+          "max_accepted_file_bytes": 524288000,
+          "name": "Type & Date",
+          "preset_id": "preset_type_date",
+          "routing_rule": {
+            "calendar_timezone": "UTC",
+            "category_overrides": {
+              "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+            },
+            "fallback_timestamp_fields": [
+              "fs.mtime",
+              "fs.created"
+            ],
+            "missing_metadata_policy": {
+              "policy": "route_to_fallback_dir",
+              "value": "{category}/UNSORTED/{filename}"
+            },
+            "naive_timestamp_policy": {
+              "policy": "assume_utc"
+            },
+            "primary_timestamp_field": "exif.capture_time",
+            "template": "{category}/{yyyy}-{mm}/{filename}",
+            "template_version": 2
+          },
+          "sort_order": 30,
+          "subtitle": "PHOTO / 2026-12",
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "status": "organization_presets"
+    },
+    {
+      "created_at": "2026-12-01T12:00:00Z",
+      "default_destination_root": "/home/user/Pictures",
+      "icon_key": "perm_media",
+      "max_accepted_file_bytes": 524288000,
+      "name": "Type & Date",
+      "preset_id": "preset_type_date",
+      "routing_rule": {
+        "calendar_timezone": "UTC",
+        "category_overrides": {
+          "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+        },
+        "fallback_timestamp_fields": [
+          "fs.mtime",
+          "fs.created"
+        ],
+        "missing_metadata_policy": {
+          "policy": "route_to_fallback_dir",
+          "value": "{category}/UNSORTED/{filename}"
+        },
+        "naive_timestamp_policy": {
+          "policy": "assume_utc"
+        },
+        "primary_timestamp_field": "exif.capture_time",
+        "template": "{category}/{yyyy}-{mm}/{filename}",
+        "template_version": 2
+      },
+      "sort_order": 30,
+      "status": "organization_preset",
+      "subtitle": "PHOTO / 2026-12",
+      "updated_at": "2026-12-01T12:00:00Z"
+    },
+    {
+      "preset_id": "preset_custom_1",
+      "status": "organization_preset_deleted"
+    },
+    {
+      "contract_id": "ctr_sample_1",
+      "destination_root": "/home/user/Pictures",
+      "migration": {
+        "contract_id": "ctr_sample_1",
+        "job": {
+          "acknowledged_count": 0,
+          "already_in_place_count": 10,
+          "bytes_migrated": 26214400,
+          "bytes_total": 52428800,
+          "completed_at": null,
+          "conflict_count": 1,
+          "contract_id": "ctr_sample_1",
+          "current_file_name": "IMG_0001.jpg",
+          "failed_count": 0,
+          "job_id": "mig_1",
+          "last_error": null,
+          "missing_count": 0,
+          "movable_count": 90,
+          "moved_count": 45,
+          "started_at": "2026-12-01T12:00:00Z",
+          "status": "migrating",
+          "target_destination_root": "/home/user/Pictures",
+          "target_policy_seq": 2,
+          "total_entries": 100,
+          "unroutable_count": 0,
+          "updated_at": "2026-12-01T12:00:00Z"
+        },
+        "sync_state": "migrating"
+      },
+      "policies": [
+        {
+          "collision_policy": "add_timestamp",
+          "contract_id": "ctr_sample_1",
+          "mapping_id": "map_1",
+          "preset_id": "preset_type_date",
+          "routing_rule": {
+            "calendar_timezone": "UTC",
+            "category_overrides": {
+              "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+            },
+            "fallback_timestamp_fields": [
+              "fs.mtime",
+              "fs.created"
+            ],
+            "missing_metadata_policy": {
+              "policy": "route_to_fallback_dir",
+              "value": "{category}/UNSORTED/{filename}"
+            },
+            "naive_timestamp_policy": {
+              "policy": "assume_utc"
+            },
+            "primary_timestamp_field": "exif.capture_time",
+            "template": "{category}/{yyyy}-{mm}/{filename}",
+            "template_version": 2
+          },
+          "share_layout_preview_with_sender": true,
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "status": "contract_local_policy"
+    },
+    {
+      "activated_at_seq_no": 42,
+      "contract_id": "ctr_sample_1",
+      "document_digest": {
+        "algorithm": "blake3",
+        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+      },
+      "document_json": "{\"schema_version\":2,\"protocol_version\":1,\"contract_id\":\"ctr_sample_1\",\"revision\":1,\"source_device_id\":\"dev_source_1\",\"target_device_id\":\"dev_target_1\",\"expires_at\":\"2026-12-01T12:00:00Z\",\"source_mappings\":[{\"mapping_id\":\"map_1\",\"label\":\"Camera\",\"selection_start_mode\":\"include_existing\",\"rename_policy\":\"create_new_entry\",\"include_extensions\":[\"jpg\",\"mp4\"],\"max_file_bytes\":524288000,\"offered_metadata_fields\":[\"exif.capture_time\",\"fs.mtime\"]}],\"target_terms\":{\"map_1\":{\"mapping_id\":\"map_1\",\"naming_policy\":{\"case_sensitivity\":\"case_insensitive_preserving\",\"unicode_normalization\":\"nfc\",\"max_component_bytes\":200,\"max_relative_path_bytes\":1024,\"reject_windows_reserved_names\":true,\"reject_trailing_dots_and_spaces\":true},\"required_guarantees\":[\"atomic_visibility\"],\"max_accepted_file_bytes\":524288000}}}",
+      "revision": 1,
+      "source_approved_at": "2026-12-01T12:00:00Z",
+      "source_confirmed_at": "2026-12-01T12:00:00Z",
+      "source_device_id": "dev_source_1",
+      "state": "active",
+      "status": "contract_revision",
+      "target_approved_at": "2026-12-01T12:00:00Z",
+      "target_device_id": "dev_target_1",
+      "updated_at": "2026-12-01T12:00:00Z"
+    },
+    {
+      "captures_missed": 0,
+      "collection_id": "col_1",
+      "disappeared_detected": 0,
+      "entries_enumerated": 42,
+      "generation": 3,
+      "modified_detected": 1,
+      "newly_discovered": 2,
+      "outcome": "complete",
+      "renamed_detected": 0,
+      "scan_run_id": "scn_1",
+      "skipped_special_files": 0,
+      "skipped_symlinks": 0,
+      "status": "scan_completed",
+      "versions_captured": 3
+    },
+    {
+      "bytes_sent_in_session": 12288,
+      "contract_id": "ctr_sample_1",
+      "contract_revision": 1,
+      "deliveries_committed": 3,
+      "deliveries_deferred": 0,
+      "deliveries_planned": 3,
+      "deliveries_rejected": 0,
+      "status": "transfer_completed"
+    },
+    {
+      "committed_count": 42,
+      "contiguous_acknowledged_watermark_seq": 42,
+      "contract_id": "ctr_sample_1",
+      "contract_revision": 1,
+      "failed_terminal_count": 0,
+      "in_flight_count": 0,
+      "pending_count": 0,
+      "status": "contract_progress",
+      "suspended_user_action_count": 0
+    },
+    {
+      "items": [
+        {
+          "attempt_count": 1,
+          "byte_len": 4096,
+          "bytes_transferred": 4096,
+          "committed_archive_entry_id": "arc_1",
+          "content_digest": {
+            "algorithm": "blake3",
+            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+          },
+          "contract_digest": {
+            "algorithm": "blake3",
+            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+          },
+          "contract_id": "ctr_sample_1",
+          "contract_revision": 1,
+          "created_at": "2026-12-01T12:00:00Z",
+          "delivery_id": "dlv_1",
+          "journal_seq_no": 42,
+          "last_error_code": null,
+          "last_error_message": null,
+          "mapping_id": "map_1",
+          "metadata": {
+            "container_format": "jpeg",
+            "detected_mime": "image/jpeg",
+            "extraction_warnings": [],
+            "extractor_version": 1,
+            "fields": {
+              "exif.camera_model": {
+                "extractor_version": 1,
+                "provenance": "exif_camera_model",
+                "text": "Pixel 6",
+                "timestamp": null
+              },
+              "exif.capture_time": {
+                "extractor_version": 1,
+                "provenance": "exif_capture_time",
+                "text": null,
+                "timestamp": {
+                  "kind": "with_offset",
+                  "value": "2026-12-01T12:00:00Z"
+                }
+              }
+            }
+          },
+          "provenance_hops": [
+            "dev_source_1"
+          ],
+          "source_relative_path": "DCIM/IMG_0001.jpg",
+          "state": "committed",
+          "updated_at": "2026-12-01T12:00:00Z",
+          "version_id": "ver_1"
+        }
+      ],
+      "status": "deliveries"
+    },
+    {
+      "items": [
+        {
+          "archive_entry_id": "arc_1",
+          "byte_len": 4096,
+          "captured_version_id": "ver_1",
+          "committed_at": "2026-12-01T12:00:00Z",
+          "content_digest": {
+            "algorithm": "blake3",
+            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+          },
+          "contract_digest": {
+            "algorithm": "blake3",
+            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+          },
+          "contract_id": "ctr_sample_1",
+          "contract_revision": 1,
+          "delivery_id": "dlv_1",
+          "entry_state": "active",
+          "mapping_id": "map_1",
+          "metadata": {
+            "container_format": "jpeg",
+            "detected_mime": "image/jpeg",
+            "extraction_warnings": [],
+            "extractor_version": 1,
+            "fields": {
+              "exif.camera_model": {
+                "extractor_version": 1,
+                "provenance": "exif_camera_model",
+                "text": "Pixel 6",
+                "timestamp": null
+              },
+              "exif.capture_time": {
+                "extractor_version": 1,
+                "provenance": "exif_capture_time",
+                "text": null,
+                "timestamp": {
+                  "kind": "with_offset",
+                  "value": "2026-12-01T12:00:00Z"
+                }
+              }
+            }
+          },
+          "policy_seq": 1,
+          "provenance_hops": [
+            "dev_source_1"
+          ],
+          "recovery_record_ref": "arc_1.json",
+          "routed_relative_path": "PHOTO/2026-12/IMG_0001.jpg",
+          "source_device_id": "dev_source_1",
+          "source_relative_path": "DCIM/IMG_0001.jpg",
+          "storage_root": "/home/user/Pictures"
+        }
+      ],
+      "status": "archive_catalog"
+    },
+    {
+      "items": [
+        {
+          "contract_id": "ctr_sample_1",
+          "contract_revision": 1,
+          "contract_state": "active",
+          "destination_root": "/home/user/Pictures",
+          "last_sync_added_files": 3,
+          "last_sync_at": "2026-12-01T12:00:00Z",
+          "migration_status": {
+            "contract_id": "ctr_sample_1",
+            "job": {
+              "acknowledged_count": 0,
+              "already_in_place_count": 10,
+              "bytes_migrated": 26214400,
+              "bytes_total": 52428800,
+              "completed_at": null,
+              "conflict_count": 1,
+              "contract_id": "ctr_sample_1",
+              "current_file_name": "IMG_0001.jpg",
+              "failed_count": 0,
+              "job_id": "mig_1",
+              "last_error": null,
+              "missing_count": 0,
+              "movable_count": 90,
+              "moved_count": 45,
+              "started_at": "2026-12-01T12:00:00Z",
+              "status": "migrating",
+              "target_destination_root": "/home/user/Pictures",
+              "target_policy_seq": 2,
+              "total_entries": 100,
+              "unroutable_count": 0,
+              "updated_at": "2026-12-01T12:00:00Z"
+            },
+            "sync_state": "migrating"
+          },
+          "source_device_id": "dev_source_1",
+          "source_device_name": "Pixel 6",
+          "sync_name": "Camera",
+          "total_files": 42
+        }
+      ],
+      "status": "received_destination_summaries"
+    },
+    {
+      "archive_entry_id": "arc_1",
+      "byte_len": 4096,
+      "captured_version_id": "ver_1",
+      "committed_at": "2026-12-01T12:00:00Z",
+      "content_digest": {
+        "algorithm": "blake3",
+        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+      },
+      "contract_digest": {
+        "algorithm": "blake3",
+        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+      },
+      "contract_id": "ctr_sample_1",
+      "contract_revision": 1,
+      "delivery_id": "dlv_1",
+      "entry_state": "active",
+      "mapping_id": "map_1",
+      "metadata": {
+        "container_format": "jpeg",
+        "detected_mime": "image/jpeg",
+        "extraction_warnings": [],
+        "extractor_version": 1,
+        "fields": {
+          "exif.camera_model": {
+            "extractor_version": 1,
+            "provenance": "exif_camera_model",
+            "text": "Pixel 6",
+            "timestamp": null
+          },
+          "exif.capture_time": {
+            "extractor_version": 1,
+            "provenance": "exif_capture_time",
+            "text": null,
+            "timestamp": {
+              "kind": "with_offset",
+              "value": "2026-12-01T12:00:00Z"
+            }
+          }
+        }
+      },
+      "policy_seq": 1,
+      "provenance_hops": [
+        "dev_source_1"
+      ],
+      "recovery_record_ref": "arc_1.json",
+      "routed_relative_path": "PHOTO/2026-12/IMG_0001.jpg",
+      "source_device_id": "dev_source_1",
+      "source_relative_path": "DCIM/IMG_0001.jpg",
+      "status": "archive_entry_exported",
+      "storage_root": "/home/user/Pictures"
+    },
+    {
+      "removed_rel_path": "objects/spl_1.bin",
+      "status": "spool_evicted"
+    },
+    {
+      "items": [
+        {
+          "action": "approve_peer_pairing",
+          "actor": "token:tok_1",
+          "audit_event_id": "aud_1",
+          "category": "pairing",
+          "details_json": "{}",
+          "occurred_at": "2026-12-01T12:00:00Z",
+          "seq_no": 1
+        }
+      ],
+      "status": "audit_events"
+    },
+    {
+      "items": [
+        {
+          "level": "INFO",
+          "message": "Daemon ready",
+          "seq_no": 1,
+          "target": "orcsync::management",
+          "timestamp": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "status": "recent_logs"
+    },
+    {
+      "display_name": "Pixel 6",
+      "status": "display_name_updated"
+    },
+    {
+      "capabilities_generation": 1,
+      "capabilities_json": "{}",
+      "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+      "device_id": "dev_peer_1",
+      "display_name": "Ubuntu Desktop",
+      "endpoint_addr": "192.168.1.10:49210",
+      "local_alias": "Workstation",
+      "paired_at": "2026-12-01T12:00:00Z",
+      "revoked": false,
+      "status": "peer_endpoint_updated"
+    },
+    {
+      "affected_contract_ids": [
+        "ctr_sample_1"
+      ],
+      "peer": {
+        "capabilities_generation": 1,
+        "capabilities_json": "{}",
+        "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "cert_pem": "-----BEGIN CERTIFICATE-----\nSAMPLE\n-----END CERTIFICATE-----",
+        "device_id": "dev_peer_1",
+        "display_name": "Ubuntu Desktop",
+        "endpoint_addr": "192.168.1.10:49210",
+        "local_alias": "Workstation",
+        "paired_at": "2026-12-01T12:00:00Z",
+        "revoked": false
+      },
+      "status": "peer_alias_updated"
+    },
+    {
+      "contract_id": "ctr_sample_1",
+      "digest": {
+        "algorithm": "blake3",
+        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+      },
+      "document": {
+        "contract_id": "ctr_sample_1",
+        "expires_at": "2026-12-01T12:00:00Z",
+        "protocol_version": 1,
+        "revision": 1,
+        "schema_version": 2,
+        "source_device_id": "dev_source_1",
+        "source_mappings": [
+          {
+            "include_extensions": [
+              "jpg",
+              "mp4"
+            ],
+            "label": "Camera",
+            "mapping_id": "map_1",
+            "max_file_bytes": 524288000,
+            "offered_metadata_fields": [
+              "exif.capture_time",
+              "fs.mtime"
+            ],
+            "rename_policy": "create_new_entry",
+            "selection_start_mode": "include_existing"
+          }
+        ],
+        "target_device_id": "dev_target_1",
+        "target_terms": {
+          "map_1": {
+            "mapping_id": "map_1",
+            "max_accepted_file_bytes": 524288000,
+            "naming_policy": {
+              "case_sensitivity": "case_insensitive_preserving",
+              "max_component_bytes": 200,
+              "max_relative_path_bytes": 1024,
+              "reject_trailing_dots_and_spaces": true,
+              "reject_windows_reserved_names": true,
+              "unicode_normalization": "nfc"
+            },
+            "required_guarantees": [
+              "atomic_visibility"
+            ]
+          }
+        }
+      },
+      "revision": 1,
+      "shared_layout_preview": "PHOTO/2026-12/IMG_0001.jpg",
+      "state": "active",
+      "status": "peer_contract_revision"
+    },
+    {
+      "contract_id": "ctr_sample_1",
+      "source_bindings": {
+        "map_1": "col_1"
+      },
+      "status": "contract_bindings",
+      "target_endpoints": {
+        "map_1": "/home/user/Pictures"
+      }
+    },
+    {
+      "archive_root": "/home/user/Pictures",
+      "contract_id": "ctr_sample_1",
+      "migration": {
+        "contract_id": "ctr_sample_1",
+        "job": {
+          "acknowledged_count": 0,
+          "already_in_place_count": 10,
+          "bytes_migrated": 26214400,
+          "bytes_total": 52428800,
+          "completed_at": null,
+          "conflict_count": 1,
+          "contract_id": "ctr_sample_1",
+          "current_file_name": "IMG_0001.jpg",
+          "failed_count": 0,
+          "job_id": "mig_1",
+          "last_error": null,
+          "missing_count": 0,
+          "movable_count": 90,
+          "moved_count": 45,
+          "started_at": "2026-12-01T12:00:00Z",
+          "status": "migrating",
+          "target_destination_root": "/home/user/Pictures",
+          "target_policy_seq": 2,
+          "total_entries": 100,
+          "unroutable_count": 0,
+          "updated_at": "2026-12-01T12:00:00Z"
+        },
+        "sync_state": "migrating"
+      },
+      "status": "contract_target_root_updated"
+    },
+    {
+      "contract_id": "ctr_sample_1",
+      "items": [
+        {
+          "archive_entry_id": "arc_1",
+          "byte_len": 4096,
+          "classification": "movable",
+          "error_message": null,
+          "keep_source_copy": false,
+          "resolved_target_rel_path": "PHOTO/2026-12/IMG_0001.jpg",
+          "source_rel_path": "IMG_0001.jpg",
+          "source_root": "/home/user/Old",
+          "state": "completed",
+          "target_rel_path": "PHOTO/2026-12/IMG_0001.jpg",
+          "target_root": "/home/user/Pictures",
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "job": {
+        "acknowledged_count": 0,
+        "already_in_place_count": 10,
+        "bytes_migrated": 26214400,
+        "bytes_total": 52428800,
+        "completed_at": null,
+        "conflict_count": 1,
+        "contract_id": "ctr_sample_1",
+        "current_file_name": "IMG_0001.jpg",
+        "failed_count": 0,
+        "job_id": "mig_1",
+        "last_error": null,
+        "missing_count": 0,
+        "movable_count": 90,
+        "moved_count": 45,
+        "started_at": "2026-12-01T12:00:00Z",
+        "status": "migrating",
+        "target_destination_root": "/home/user/Pictures",
+        "target_policy_seq": 2,
+        "total_entries": 100,
+        "unroutable_count": 0,
+        "updated_at": "2026-12-01T12:00:00Z"
+      },
+      "status": "migration_status",
+      "sync_state": "migrating"
+    },
+    {
+      "items": [
+        {
+          "contract_id": "ctr_sample_1",
+          "job": {
+            "acknowledged_count": 0,
+            "already_in_place_count": 10,
+            "bytes_migrated": 26214400,
+            "bytes_total": 52428800,
+            "completed_at": null,
+            "conflict_count": 1,
+            "contract_id": "ctr_sample_1",
+            "current_file_name": "IMG_0001.jpg",
+            "failed_count": 0,
+            "job_id": "mig_1",
+            "last_error": null,
+            "missing_count": 0,
+            "movable_count": 90,
+            "moved_count": 45,
+            "started_at": "2026-12-01T12:00:00Z",
+            "status": "migrating",
+            "target_destination_root": "/home/user/Pictures",
+            "target_policy_seq": 2,
+            "total_entries": 100,
+            "unroutable_count": 0,
+            "updated_at": "2026-12-01T12:00:00Z"
+          },
+          "sync_state": "migrating"
+        }
+      ],
+      "status": "migration_statuses"
+    },
+    {
+      "contract_id": "ctr_sample_1",
+      "items": [
+        {
+          "archive_entry_id": "arc_1",
+          "error_message": null,
+          "expected_byte_len": 4096,
+          "expected_content_digest": {
+            "algorithm": "blake3",
+            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
+          },
+          "mapping_id": "map_1",
+          "original_delivery_id": "dlv_1",
+          "refresh_delivery_id": "dlv_rfr_1",
+          "refresh_request_id": "rfr_1",
+          "state": "refreshed",
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "refresh_eligible": true,
+      "request": {
+        "available_on_sender": 1,
+        "completed_at": null,
+        "contract_id": "ctr_sample_1",
+        "contract_revision": 1,
+        "created_at": "2026-12-01T12:00:00Z",
+        "direction": "receiver_requested",
+        "last_error": null,
+        "modified_on_sender": 1,
+        "peer_device_id": "dev_source_1",
+        "refresh_request_id": "rfr_1",
+        "refreshed_count": 1,
+        "status": "in_progress",
+        "total_requested": 2,
+        "unavailable_on_sender": 0,
+        "updated_at": "2026-12-01T12:00:00Z"
+      },
+      "status": "refresh_status"
+    },
+    {
+      "available_bytes": 10737418240,
+      "destination_root": "/home/user/ORCSync",
+      "fallback_archive_dir": "/home/user/.local/share/orcsync/archive",
+      "is_app_private_fallback": false,
+      "is_configured": true,
+      "overlapping_outbound_contract_ids": [],
+      "status": "default_destination_root"
+    },
+    {
+      "document_uri": "content://com.android.externalstorage.documents/tree/primary%3ADocuments/document/primary%3ADocuments%2FCamera",
+      "status": "saf_subfolder_resolved"
+    },
+    {
+      "contract_id": "ctr_sample_1",
+      "revision": 1,
+      "status": "contract_deleted"
+    },
+    {
+      "contracts_updated": 1,
+      "peers_contacted": 1,
+      "status": "contracts_reconciled"
+    },
+    {
+      "discovery_port": 42024,
+      "peers_discovered": [
+        {
+          "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "device_id": "dev_peer_1",
+          "display_name": "Ubuntu Desktop",
+          "endpoint_addr": "192.168.1.10:49210",
+          "observed_at": "2026-12-01T12:00:00Z",
+          "protocol_version": 1
+        }
+      ],
+      "status": "lan_peers_discovered",
+      "trusted_endpoints_updated": 1
+    },
+    {
+      "enabled": true,
+      "status": "lan_discovery_responder_state"
+    },
+    {
+      "items": [
+        {
+          "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "device_id": "dev_peer_1",
+          "display_name": "Ubuntu Desktop",
+          "endpoint_addr": "192.168.1.10:49210",
+          "observed_at": "2026-12-01T12:00:00Z",
+          "protocol_version": 1
+        }
+      ],
+      "status": "discovered_peers"
+    },
+    {
+      "items": [
+        {
+          "batch_bytes_total": 40960,
+          "batch_bytes_transferred": 16384,
+          "batch_files_done": 4,
+          "batch_files_total": 10,
+          "bytes_per_sec": 1048576,
+          "contract_id": "ctr_sample_1",
+          "contract_revision": 1,
+          "current_file_byte_len": 4096,
+          "current_file_bytes_transferred": 2048,
+          "current_file_name": "IMG_0001.jpg",
+          "direction": "uploading",
+          "peer_device_id": "dev_peer_1",
+          "phase": "transferring",
+          "started_at": "2026-12-01T12:00:00Z",
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "status": "active_transfers"
+    },
+    {
+      "cancelled_count": 1,
+      "status": "active_transfers_cancelled"
+    },
+    {
+      "endpoint_addr": "192.168.49.1:49210",
+      "peer_device_id": "dev_peer_1",
+      "status": "ephemeral_peer_endpoint_updated"
+    },
+    {
+      "cleared_count": 1,
+      "status": "ephemeral_peer_endpoints_cleared"
+    },
+    {
+      "items": [
+        {
+          "endpoint_addr": "192.168.49.42:49210",
+          "peer_device_id": "dev_peer_1"
+        }
+      ],
+      "status": "ephemeral_peer_endpoints"
+    },
+    {
+      "passphrase": "SamplePassphrase1234",
+      "ssid": "DIRECT-OR-A1B2C3D4",
+      "status": "direct_link_credentials"
+    },
+    {
+      "peer_device_id": "dev_peer_1",
+      "status": "peer_direct_credentials_saved"
+    },
+    {
+      "credentials": {
+        "passphrase": "SamplePassphrase1234",
+        "peer_device_id": "dev_peer_1",
+        "ssid": "DIRECT-OR-A1B2C3D4",
+        "updated_at": "2026-12-01T12:00:00Z"
+      },
+      "peer_device_id": "dev_peer_1",
+      "status": "peer_direct_credentials"
+    },
+    {
+      "items": [
+        "dev_peer_1"
+      ],
+      "status": "peer_direct_credential_ids"
+    },
+    {
+      "status": "direct_presence_announced",
+      "target_addr": "192.168.49.1:42024"
+    },
+    {
+      "has_more": false,
+      "items": [
+        {
+          "action_state": "none",
+          "contract_id": "ctr_sample_1",
+          "created_at": "2026-12-01T12:00:00Z",
+          "detail": "Saved cleanly • BLAKE3 verified",
+          "direction": "incoming",
+          "event_id": "fev_1",
+          "event_kind": "transfer_batch_received",
+          "mapping_label": "Camera",
+          "payload_json": "{\"files_count\":4,\"total_bytes\":16384}",
+          "peer_device_id": "dev_peer_1",
+          "seq_no": 1,
+          "severity": "success",
+          "title": "Received 4 files",
+          "updated_at": "2026-12-01T12:00:00Z"
+        }
+      ],
+      "next_before_seq": 1,
+      "open_attention_count": 0,
+      "status": "sync_feed_page"
+    },
+    {
+      "action_state": "none",
+      "contract_id": "ctr_sample_1",
+      "created_at": "2026-12-01T12:00:00Z",
+      "detail": "Saved cleanly • BLAKE3 verified",
+      "direction": "incoming",
+      "event_id": "fev_1",
+      "event_kind": "transfer_batch_received",
+      "mapping_label": "Camera",
+      "payload_json": "{\"files_count\":4,\"total_bytes\":16384}",
+      "peer_device_id": "dev_peer_1",
+      "seq_no": 1,
+      "severity": "success",
+      "status": "sync_feed_event_updated",
+      "title": "Received 4 files",
+      "updated_at": "2026-12-01T12:00:00Z"
+    },
+    {
+      "code": "validation_error",
+      "disposition": "terminal",
+      "message": "Sample validation error",
+      "status": "error"
+    }
+  ],
+  "schema_version": 1
+}

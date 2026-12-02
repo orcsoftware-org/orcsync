@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="gunmetalRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4A5344"/>
+      <stop offset="50%" stop-color="#282E25"/>
+      <stop offset="100%" stop-color="#10130E"/>
+    </linearGradient>
+    <linearGradient id="armorOlive" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#768761"/>
+      <stop offset="45%" stop-color="#4D5A3D"/>
+      <stop offset="100%" stop-color="#28301E"/>
+    </linearGradient>
+    <radialGradient id="ironPit" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#22271F"/>
+      <stop offset="70%" stop-color="#131611"/>
+      <stop offset="100%" stop-color="#090B08"/>
+    </radialGradient>
+    <linearGradient id="forgedSteel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F5F7F2"/>
+      <stop offset="35%" stop-color="#C0C8B8"/>
+      <stop offset="75%" stop-color="#757E6E"/>
+      <stop offset="100%" stop-color="#3A4036"/>
+    </linearGradient>
+    <linearGradient id="amberSteel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE08A"/>
+      <stop offset="35%" stop-color="#FFAA1C"/>
+      <stop offset="75%" stop-color="#C75C00"/>
+      <stop offset="100%" stop-color="#612600"/>
+    </linearGradient>
+    <filter id="heavyShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="12" stdDeviation="8" flood-color="#000000" flood-opacity="0.85"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Heavy Chiseled War-Shield Rim -->
+  <polygon points="68,20 444,20 492,92 492,356 256,494 20,356 20,92"
+           fill="url(#gunmetalRim)" stroke="#080A07" stroke-width="12" stroke-linejoin="bevel"/>
+
+  <!-- Thick Olive-Drab Beveled Armor Frame -->
+  <polygon points="84,44 428,44 468,104 468,342 256,466 44,342 44,104"
+           fill="url(#armorOlive)" stroke="#98AA82" stroke-width="4" stroke-linejoin="bevel"/>
+
+  <!-- Deep Recessed Cast-Iron Shield Pit -->
+  <polygon points="108,76 404,76 436,124 436,324 256,430 76,324 76,124"
+           fill="url(#ironPit)" stroke="#070906" stroke-width="12" stroke-linejoin="bevel"/>
+
+  <!-- Bold Interlocked Brutalist 'O' Sync Tusks / Twin Arrows (No small parts) -->
+  <g filter="url(#heavyShadow)">
+    <!-- Upper / Left Forged Steel Sync Fang -->
+    <polygon points="116,304 116,128 272,128 272,88 380,164 272,240 272,198 188,198 188,266 232,292 176,340"
+             fill="url(#forgedSteel)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+    <!-- Specular Chisel Edge on Upper Fang -->
+    <polyline points="126,296 126,138 280,138 280,106 364,164"
+              fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round" opacity="0.65"/>
+
+    <!-- Lower / Right Forged Amber-Bronze Sync Fang -->
+    <polygon points="396,174 396,350 240,350 240,390 132,314 240,238 240,280 324,280 324,212 280,186 336,138"
+             fill="url(#amberSteel)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+    <!-- Specular Chisel Edge on Lower Fang -->
+    <polyline points="148,314 230,256 230,290 334,290 334,206 296,184 336,150 386,180"
+              fill="none" stroke="#FFF2C2" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity="0.7"/>
+  </g>
+</svg>

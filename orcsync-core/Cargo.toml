@@ -1,0 +1,58 @@
+[package]
+name = "orcsync-core"
+version = "0.3.2"
+edition = "2024"
+rust-version = "1.85"
+description = "Autonomous cross-platform file-archiving core agent for Ubuntu, Windows, macOS, and Android"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "orcsync_core"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "orcsync-daemon"
+path = "src/bin/orcsync_daemon.rs"
+
+[[bin]]
+name = "export_contracts"
+path = "src/bin/export_contracts.rs"
+required-features = ["contract-schema"]
+
+[features]
+default = []
+contract-schema = ["dep:schemars"]
+
+[dependencies]
+async-trait = "=0.1.88"
+base64 = "=0.22.1"
+blake3 = "=1.8.1"
+bytes = "=1.10.1"
+chrono = { version = "=0.4.40", default-features = false, features = ["clock", "std", "serde"] }
+chrono-tz = "=0.10.3"
+futures = "=0.3.31"
+hex = "=0.4.3"
+rand = "=0.8.5"
+rcgen = { version = "=0.13.2", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
+ring = "=0.17.14"
+rustls = { version = "=0.23.25", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "=2.2.0"
+rustls-pki-types = "=1.11.0"
+schemars = { version = "=1.2.3", optional = true, features = ["chrono04", "uuid1"] }
+serde = { version = "=1.0.219", features = ["derive"] }
+serde_json = "=1.0.140"
+socket2 = { version = "=0.5.10", features = ["all"] }
+sqlx = { version = "=0.8.3", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "chrono", "uuid"] }
+thiserror = "=2.0.12"
+tokio = { version = "=1.44.1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs", "signal"] }
+tokio-rustls = { version = "=0.26.2", default-features = false, features = ["ring", "tls12"] }
+tracing = "=0.1.41"
+tracing-subscriber = { version = "=0.3.19", features = ["fmt", "env-filter"] }
+unicode-normalization = "=0.1.24"
+uuid = { version = "=1.16.0", features = ["v4", "v5", "serde"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
+[dev-dependencies]
+tempfile = "=3.19.1"

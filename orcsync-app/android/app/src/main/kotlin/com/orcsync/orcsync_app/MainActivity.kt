@@ -1,0 +1,769 @@
+package com.orcsync.orcsync_app
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.DocumentsContract
+import android.provider.Settings
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val CHANNEL = "com.orcsync.app/platform"
+        private const val NETWORK_EVENTS_CHANNEL = "com.orcsync.app/network_events"
+        private const val WIFI_DIRECT_CHANNEL = "com.orcsync.app/wifi_direct"
+        private const val WIFI_DIRECT_EVENTS_CHANNEL = "com.orcsync.app/wifi_direct_events"
+        private const val REQ_PICK_SAF_FOLDER = 4101
+        private const val REQ_CREATE_LOG_DOC = 4102
+        private const val REQ_POST_NOTIFICATIONS = 4103
+
+        @Volatile
+        private var sharedSafBridge: SafBridgeServer? = null
+
+        private fun getOrStartSafBridge(appContext: Context): SafBridgeServer {
+            return sharedSafBridge ?: synchronized(this) {
+                sharedSafBridge ?: SafBridgeServer(appContext.applicationContext).also {
+                    sharedSafBridge = it
+                }
+            }
+        }
+    }
+
+    private var pendingSafResult: MethodChannel.Result? = null
+    private var pendingSafWritable: Boolean = false
+    private var pendingExportResult: MethodChannel.Result? = null
+    private var pendingExportContent: String? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var wifiDirectManager: WifiDirectManager? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        getOrStartSafBridge(applicationContext)
+        val directMgr = wifiDirectManager ?: WifiDirectManager(this).also {
+            wifiDirectManager = it
+        }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, WIFI_DIRECT_EVENTS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    directMgr.setEventSink(events)
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    directMgr.setEventSink(null)
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WIFI_DIRECT_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermissions" -> result.success(directMgr.hasPermissions())
+                    "requestPermissions" -> directMgr.requestPermissions(result)
+                    "startDirectHost" -> {
+                        val ssid = call.argument<String>("ssid") ?: ""
+                        val passphrase = call.argument<String>("passphrase") ?: ""
+                        if (ssid.isBlank() || passphrase.length < 8) {
+                            result.error("INVALID_ARGS", "Valid Direct Link SSID and passphrase required.", null)
+                        } else {
+                            directMgr.startDirectHost(ssid, passphrase, result)
+                        }
+                    }
+                    "stopDirectHost" -> directMgr.stopDirectHost(result)
+                    "joinDirectGroup" -> {
+                        val ssid = call.argument<String>("ssid") ?: ""
+                        val passphrase = call.argument<String>("passphrase") ?: ""
+                        if (ssid.isBlank() || passphrase.length < 8) {
+                            result.error("INVALID_ARGS", "Valid Direct Link SSID and passphrase required.", null)
+                        } else {
+                            directMgr.joinDirectGroup(ssid, passphrase, result)
+                        }
+                    }
+                    "leaveDirectGroup" -> directMgr.leaveDirectGroup(result)
+                    "stopAll" -> directMgr.stopAll(result)
+                    "getState" -> result.success(directMgr.getStateMap())
+                    else -> result.notImplemented()
+                }
+            }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_EVENTS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    unregisterWifiCallback()
+                    if (events == null) return
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                        ?: return
+                    val sawInitialCallback = AtomicBoolean(false)
+                    val currentlyOnWifi = isCurrentlyOnWifi(cm)
+                    val cb = object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            // Avoid double-triggering on app launch when already on Wi-Fi;
+                            // startup discovery already runs once on initialize().
+                            if (currentlyOnWifi && sawInitialCallback.compareAndSet(false, true)) {
+                                return
+                            }
+                            sawInitialCallback.set(true)
+                            mainHandler.post {
+                                try {
+                                    events.success("wifi_connected")
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+
+                        override fun onLost(network: Network) {
+                            sawInitialCallback.set(true)
+                            // Suppress regular Wi-Fi loss cancellation while Direct Link is active (ADR-0005 D2).
+                            if (wifiDirectManager?.isActive == true) {
+                                return
+                            }
+                            mainHandler.post {
+                                try {
+                                    events.success("wifi_lost")
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                    }
+                    val req = NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                        .build()
+                    try {
+                        cm.registerNetworkCallback(req, cb)
+                        wifiCallback = cb
+                    } catch (_: Exception) {
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    unregisterWifiCallback()
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAppEnvironment" -> {
+                        val dataDir = File(filesDir, "orcsync").apply { mkdirs() }.absolutePath
+                        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+                            .ifEmpty { "Android Device" }
+                        val saf = getOrStartSafBridge(applicationContext)
+                        result.success(
+                            mapOf(
+                                "data_dir" to dataDir,
+                                "device_name" to deviceName,
+                                "saf_bridge_addr" to saf.address,
+                                "saf_bridge_token" to saf.token,
+                            )
+                        )
+                    }
+
+                    "pickSafFolder" -> {
+                        val writable = call.argument<Boolean>("writable") ?: false
+                        pendingSafResult = result
+                        pendingSafWritable = writable
+                        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or
+                            if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                            addFlags(flags)
+                        }
+                        startActivityForResult(intent, REQ_PICK_SAF_FOLDER)
+                    }
+
+                    "exportTextFile" -> {
+                        val filename = call.argument<String>("filename") ?: "orcsync-logs.log"
+                        val content = call.argument<String>("content") ?: ""
+                        pendingExportResult = result
+                        pendingExportContent = content
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TITLE, filename)
+                        }
+                        startActivityForResult(intent, REQ_CREATE_LOG_DOC)
+                    }
+
+                    "shareFile" -> {
+                        val path = call.argument<String>("path")
+                        val mime = call.argument<String>("mime_type") ?: "*/*"
+                        if (path.isNullOrEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = mime
+                            putExtra(Intent.EXTRA_TEXT, "Exported file: $path")
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "Share exported file"))
+                        result.success(null)
+                    }
+
+                    "scanQrCode" -> {
+                        val options = GmsBarcodeScannerOptions.Builder()
+                            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                            .enableAutoZoom()
+                            .build()
+                        val scanner = GmsBarcodeScanning.getClient(this, options)
+                        scanner.startScan()
+                            .addOnSuccessListener { barcode ->
+                                result.success(barcode.rawValue)
+                            }
+                            .addOnCanceledListener {
+                                result.success(null)
+                            }
+                            .addOnFailureListener { e ->
+                                result.error(
+                                    "QR_SCAN_FAILED",
+                                    e.message ?: "QR scanner is unavailable on this device",
+                                    null
+                                )
+                            }
+                    }
+
+                    "setBackgroundSyncService" -> {
+                        val active = call.argument<Boolean>("active") ?: false
+                        val highPower = call.argument<Boolean>("high_power") ?: false
+                        val statusText = call.argument<String>("status_text")
+                            ?: "Background sync active on Wi-Fi"
+                        if (active) {
+                            OrcsyncSyncService.startOrUpdate(applicationContext, statusText, highPower)
+                        } else {
+                            OrcsyncSyncService.stop(applicationContext)
+                        }
+                        result.success(null)
+                    }
+
+                    "setMulticastLock" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        setMulticastLock(enabled)
+                        result.success(null)
+                    }
+
+                    "isIgnoringBatteryOptimizations" -> {
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+                            pm.isIgnoringBatteryOptimizations(packageName)
+                        } else {
+                            true
+                        }
+                        result.success(ignoring)
+                    }
+
+                    "requestBackgroundPermissions" -> {
+                        requestAndroidBackgroundPermissions()
+                        result.success(null)
+                    }
+
+                    "openFolder" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        result.success(openFolderExternallyDetailed(path).first)
+                    }
+
+                    "openFolderDetailed" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val (opened, reason) = openFolderExternallyDetailed(path)
+                        result.success(mapOf("opened" to opened, "reason" to reason))
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun isAppPrivatePath(rawPath: String): Boolean {
+        val cleaned = if (rawPath.startsWith("file://", ignoreCase = true)) {
+            Uri.parse(rawPath).path ?: rawPath
+        } else {
+            rawPath
+        }.replace('\\', '/').trimEnd('/')
+        val appFilesRoot = try {
+            filesDir.absolutePath.replace('\\', '/').trimEnd('/')
+        } catch (_: Exception) {
+            ""
+        }
+        return cleaned.startsWith("/data/user/") ||
+            cleaned.startsWith("/data/data/") ||
+            (appFilesRoot.isNotEmpty() && (cleaned == appFilesRoot || cleaned.startsWith("$appFilesRoot/")))
+    }
+
+    private fun openFolderExternallyDetailed(pathOrUri: String): Pair<Boolean, String> {
+        val trimmed = pathOrUri.trim()
+        if (trimmed.isEmpty()) return Pair(false, "no_handler")
+        return try {
+            if (trimmed.startsWith("content://", ignoreCase = true)) {
+                openSafFolderUriDetailed(Uri.parse(trimmed))
+            } else if (isAppPrivatePath(trimmed)) {
+                // Never fall back to opening Internal Storage root for app-private storage (ADR-0003 D4).
+                Pair(false, "app_private_inaccessible")
+            } else {
+                openLocalFolderPathDetailed(trimmed)
+            }
+        } catch (_: SecurityException) {
+            Pair(false, "permission_denied")
+        } catch (_: Exception) {
+            Pair(false, "no_handler")
+        }
+    }
+
+    private fun isDocumentsUiScreenshotsShortcutTrap(authority: String, docId: String?): Boolean {
+        return authority.equals("com.android.externalstorage.documents", ignoreCase = true) &&
+            docId.equals("primary:Pictures/Screenshots", ignoreCase = true)
+    }
+
+    private fun openSafFolderUriDetailed(uri: Uri): Pair<Boolean, String> {
+        val authority = uri.authority ?: "com.android.externalstorage.documents"
+        // Prefer getDocumentId first so `/tree/<root>/document/<subfolder>` URIs open the
+        // exact subfolder rather than its parent tree root.
+        val docId = try {
+            DocumentsContract.getDocumentId(uri)
+        } catch (_: Exception) {
+            try {
+                DocumentsContract.getTreeDocumentId(uri)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        val treeDocUri = if (docId != null) {
+            try {
+                DocumentsContract.buildDocumentUriUsingTree(uri, docId)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        val standaloneDocUri = if (docId != null) {
+            try {
+                DocumentsContract.buildDocumentUri(authority, docId)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+
+        val candidates = mutableListOf<Intent>()
+        // DocumentsUIGoogle intercepts the exact standalone URI
+        // `.../document/primary%3APictures%2FScreenshots` via `launchToScreenshots` ->
+        // `loadShortcut()` which returns null and falls back to Downloads. Using a `/tree/.../document/...`
+        // URI bypasses `launchToScreenshots` and goes straight to `LoadDocStackTask`.
+        val bypassScreenshotsTrap = isDocumentsUiScreenshotsShortcutTrap(authority, docId)
+        val screenshotsSafeTreeUri = if (bypassScreenshotsTrap && docId != null) {
+            treeDocUri ?: try {
+                DocumentsContract.buildDocumentUriUsingTree(
+                    DocumentsContract.buildTreeDocumentUri(authority, docId),
+                    docId
+                )
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        val primaryDocumentsUiUri = screenshotsSafeTreeUri ?: standaloneDocUri
+        // 1. Prefer AOSP / Google DocumentsUI directly because it reliably honors subfolder
+        //    `vnd.android.document/directory` URIs instead of dropping the user at storage root.
+        if (primaryDocumentsUiUri != null) {
+            for (pkg in listOf("com.google.android.documentsui", "com.android.documentsui")) {
+                candidates.add(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setPackage(pkg)
+                        setDataAndType(primaryDocumentsUiUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            putExtra(
+                                DocumentsContract.EXTRA_INITIAL_URI,
+                                treeDocUri ?: primaryDocumentsUiUri
+                            )
+                        }
+                        addFlags(
+                            (if (screenshotsSafeTreeUri != null) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                                Intent.FLAG_ACTIVITY_NEW_TASK
+                        )
+                    }
+                )
+            }
+        }
+        if (treeDocUri != null) {
+            candidates.add(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(treeDocUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        putExtra(DocumentsContract.EXTRA_INITIAL_URI, treeDocUri)
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+        if (standaloneDocUri != null) {
+            candidates.add(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(standaloneDocUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        putExtra(DocumentsContract.EXTRA_INITIAL_URI, standaloneDocUri)
+                    }
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+        candidates.add(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        if (treeDocUri != null) {
+            candidates.add(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(treeDocUri, "resource/folder")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+        if (standaloneDocUri != null) {
+            candidates.add(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(standaloneDocUri, "resource/folder")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+
+        return if (tryStartFirstFolderIntent(candidates)) {
+            Pair(true, "opened")
+        } else {
+            Pair(false, "no_handler")
+        }
+    }
+
+    private fun openLocalFolderPathDetailed(localPath: String): Pair<Boolean, String> {
+        val rawPath = if (localPath.startsWith("file://", ignoreCase = true)) {
+            Uri.parse(localPath).path ?: localPath
+        } else {
+            localPath
+        }
+        val normalized = rawPath.replace('\\', '/').trimEnd('/')
+        val candidates = mutableListOf<Intent>()
+
+        val externalRoots = buildList {
+            try {
+                add(Environment.getExternalStorageDirectory().absolutePath.trimEnd('/'))
+            } catch (_: Exception) {
+            }
+            add("/storage/emulated/0")
+            add("/sdcard")
+        }.distinct()
+
+        var matchedExternal = false
+        for (extRoot in externalRoots) {
+            if (normalized == extRoot || normalized.startsWith("$extRoot/")) {
+                val rel = normalized.removePrefix(extRoot).trimStart('/')
+                val docId = "primary:$rel"
+                val docUri = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    docId
+                )
+                val preferredDocUri = if (
+                    isDocumentsUiScreenshotsShortcutTrap("com.android.externalstorage.documents", docId)
+                ) {
+                    try {
+                        DocumentsContract.buildDocumentUriUsingTree(
+                            DocumentsContract.buildTreeDocumentUri(
+                                "com.android.externalstorage.documents",
+                                docId
+                            ),
+                            docId
+                        )
+                    } catch (_: Exception) {
+                        docUri
+                    }
+                } else {
+                    docUri
+                }
+                for (pkg in listOf("com.google.android.documentsui", "com.android.documentsui")) {
+                    candidates.add(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            setPackage(pkg)
+                            setDataAndType(preferredDocUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                putExtra(DocumentsContract.EXTRA_INITIAL_URI, preferredDocUri)
+                            }
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                }
+                candidates.add(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                candidates.add(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(docUri, "resource/folder")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                matchedExternal = true
+                break
+            }
+        }
+
+        // Also support removable SD card paths such as `/storage/XXXX-XXXX/Folder`
+        if (!matchedExternal && normalized.startsWith("/storage/")) {
+            val rest = normalized.removePrefix("/storage/")
+            val volumeId = rest.substringBefore('/')
+            if (volumeId.isNotEmpty() && volumeId != "emulated" && volumeId != "self") {
+                val rel = if (rest.contains('/')) rest.substringAfter('/').trimStart('/') else ""
+                val docUri = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "$volumeId:$rel"
+                )
+                for (pkg in listOf("com.google.android.documentsui", "com.android.documentsui")) {
+                    candidates.add(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            setPackage(pkg)
+                            setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+                            }
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                }
+                candidates.add(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                candidates.add(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(docUri, "resource/folder")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+        }
+
+        return if (candidates.isNotEmpty() && tryStartFirstFolderIntent(candidates)) {
+            Pair(true, "opened")
+        } else {
+            Pair(false, "no_handler")
+        }
+    }
+
+    private fun tryStartFirstFolderIntent(candidates: List<Intent>): Boolean {
+        for (intent in candidates) {
+            try {
+                startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // Try next handler / MIME fallback
+            } catch (_: SecurityException) {
+                // Provider rejected grant or URI variant; try next variant
+            } catch (_: Exception) {
+                // Try next candidate
+            }
+        }
+        return false
+    }
+
+    private fun isCurrentlyOnWifi(cm: ConnectivityManager): Boolean {
+        return try {
+            val active = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(active) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun unregisterWifiCallback() {
+        val cb = wifiCallback
+        wifiCallback = null
+        if (cb != null) {
+            try {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun setMulticastLock(enabled: Boolean) {
+        try {
+            if (enabled) {
+                if (multicastLock == null) {
+                    val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    multicastLock = wm?.createMulticastLock("Orcsync::LanDiscovery")?.apply {
+                        setReferenceCounted(false)
+                    }
+                }
+                if (multicastLock?.isHeld == false) {
+                    multicastLock?.acquire()
+                }
+            } else {
+                if (multicastLock?.isHeld == true) {
+                    multicastLock?.release()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestAndroidBackgroundPermissions() {
+        // 1. Request notification permission on Android 13+ so background sync service can run visibly
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                try {
+                    requestPermissions(
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        REQ_POST_NOTIFICATIONS
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+        // 2. Request exemption from battery optimizations so Wi-Fi connect & background sync aren't killed
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onPause() {
+        setMulticastLock(false)
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (wifiDirectManager?.onRequestPermissionsResult(requestCode, grantResults) == true) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onDestroy() {
+        wifiDirectManager?.dispose()
+        wifiDirectManager = null
+        unregisterWifiCallback()
+        setMulticastLock(false)
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == REQ_PICK_SAF_FOLDER) {
+            val cb = pendingSafResult
+            val wantWritable = pendingSafWritable
+            pendingSafResult = null
+            pendingSafWritable = false
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val uri: Uri = data.data!!
+                val grantFlags = if (wantWritable) {
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                } else {
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                }
+                try {
+                    contentResolver.takePersistableUriPermission(uri, grantFlags)
+                } catch (_: SecurityException) {
+                    if (wantWritable) {
+                        cb?.error(
+                            "SAF_WRITE_PERMISSION_DENIED",
+                            "Selected folder does not grant write permission. Please pick a subfolder under Documents, Pictures, Download, or SD card.",
+                            null
+                        )
+                        return
+                    }
+                }
+                if (wantWritable) {
+                    val hasWrite = contentResolver.persistedUriPermissions.any {
+                        it.uri == uri && it.isReadPermission && it.isWritePermission
+                    }
+                    if (!hasWrite) {
+                        cb?.error(
+                            "SAF_WRITE_PERMISSION_DENIED",
+                            "Selected folder does not grant write permission. Please pick a subfolder under Documents, Pictures, Download, or SD card.",
+                            null
+                        )
+                        return
+                    }
+                }
+                val docId = DocumentsContract.getTreeDocumentId(uri)
+                val label = docId.substringAfterLast(':').substringAfterLast('/').ifEmpty { "Folder" }
+                cb?.success(mapOf("uri" to uri.toString(), "label" to label, "writable" to wantWritable))
+            } else {
+                cb?.success(null)
+            }
+            return
+        }
+
+        if (requestCode == REQ_CREATE_LOG_DOC) {
+            val cb = pendingExportResult
+            val content = pendingExportContent ?: ""
+            pendingExportResult = null
+            pendingExportContent = null
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val uri: Uri = data.data!!
+                try {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    cb?.success(uri.toString())
+                } catch (e: Exception) {
+                    cb?.error("EXPORT_FAILED", e.message, null)
+                }
+            } else {
+                cb?.success(null)
+            }
+        }
+    }
+}

@@ -1,0 +1,1845 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORCSync v3 — Spatial Activity Feed &amp; 3-Tab Tactile UI</title>
+  <style>
+    /* =========================================================================
+       ORCSYNC DESIGN SYSTEM v3 — TACTILE INDUSTRIAL UTILITY + SPATIAL 3-TAB IA
+       Tabs: Devices (Left) — Sync (Center) — Folders (Right)
+       Alignment:
+         - Incoming (from peer -> this device) = LEFT-aligned
+         - Outgoing (from this device -> peer) = RIGHT-aligned
+       Logs moved into Settings. Top host-device / Sync All strip removed.
+       ========================================================================= */
+
+    :root,
+    [data-theme="dark"] {
+      --bg-page: #0e100d;
+      --bg-scaffold: #141713;
+      --bg-appbar: #191d17;
+      --bg-rail: #171b15;
+      --bg-card: #1d221b;
+      --bg-card-top: #22281f;
+      --bg-card-in: #1f241c;
+      --bg-card-in-top: #262c22;
+      --bg-card-out: #1c221b;
+      --bg-card-out-top: #222a20;
+      --bg-well: #10130f;
+      --bg-well-deep: #0b0d0a;
+
+      --border-subtle: #2b3227;
+      --border-strong: #3c4637;
+      --bevel-highlight: rgba(255, 255, 255, 0.07);
+      --bevel-highlight-strong: rgba(255, 255, 255, 0.14);
+
+      --text-primary: #eef1ea;
+      --text-secondary: #a4ae9d;
+      --text-muted: #76806f;
+
+      /* Armor Olive (Outgoing / Active Nav / Selected) */
+      --olive-top: #64764e;
+      --olive-mid: #4e5e3c;
+      --olive-bot: #3c492d;
+      --olive-lip: #222a19;
+      --olive-tint: rgba(118, 135, 97, 0.16);
+      --olive-border: #6f8258;
+      --olive-text: #dce6cf;
+      --olive-on: #f4f7f0;
+
+      /* Forged Amber (Incoming / Primary CTA / Active Transfer) */
+      --amber-top: #f7b138;
+      --amber-mid: #e08d14;
+      --amber-bot: #bd6d05;
+      --amber-lip: #6e3c00;
+      --amber-tint: rgba(245, 166, 35, 0.12);
+      --amber-border: rgba(245, 166, 35, 0.42);
+      --amber-text: #ffc55c;
+      --amber-on: #171104;
+
+      /* Neutral Steel Button */
+      --steel-top: #343c30;
+      --steel-bot: #242a21;
+      --steel-lip: #11140f;
+      --steel-border: #444f3f;
+
+      /* Status LEDs */
+      --status-green: #4ade80;
+      --status-green-tint: rgba(74, 222, 128, 0.12);
+      --status-amber: #f5a623;
+      --status-red: #f87171;
+      --status-red-tint: rgba(229, 83, 83, 0.12);
+      --status-red-border: rgba(229, 83, 83, 0.42);
+      --status-red-top: #d14848;
+      --status-red-bot: #a12c2c;
+      --status-red-lip: #591616;
+
+      --shadow-card: 0 2px 0 rgba(0, 0, 0, 0.45), 0 6px 16px rgba(0, 0, 0, 0.28);
+      --shadow-frame: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
+      --shadow-well: inset 0 2px 4px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    [data-theme="light"] {
+      --bg-page: #d2e2c9;
+      --bg-scaffold: #e0ecd9;
+      --bg-appbar: #e8f2e2;
+      --bg-rail: #e4efe0;
+      --bg-card: #e5f0de;
+      --bg-card-top: #eef6e8;
+      --bg-card-in: #eaefe0;
+      --bg-card-in-top: #f3f6e9;
+      --bg-card-out: #e1eed8;
+      --bg-card-out-top: #ecf6e4;
+      --bg-well: #d5e4cc;
+      --bg-well-deep: #c9dabf;
+
+      --border-subtle: #bacab0;
+      --border-strong: #9fb394;
+      --bevel-highlight: rgba(255, 255, 255, 0.7);
+      --bevel-highlight-strong: rgba(255, 255, 255, 0.85);
+
+      --text-primary: #1a2216;
+      --text-secondary: #44523d;
+      --text-muted: #64755c;
+
+      --olive-top: #b5ce9c;
+      --olive-mid: #9eb983;
+      --olive-bot: #88a46b;
+      --olive-lip: #637c4a;
+      --olive-tint: rgba(136, 164, 107, 0.18);
+      --olive-border: #7b9660;
+      --olive-text: #2d3d20;
+      --olive-on: #1a2413;
+
+      --amber-top: #ffd37a;
+      --amber-mid: #f9bd4f;
+      --amber-bot: #e7a22a;
+      --amber-lip: #b8780a;
+      --amber-tint: rgba(245, 166, 35, 0.16);
+      --amber-border: rgba(201, 123, 8, 0.5);
+      --amber-text: #944f00;
+      --amber-on: #241704;
+
+      --steel-top: #edf5e7;
+      --steel-bot: #dce8d4;
+      --steel-lip: #acc0a1;
+      --steel-border: #b1c4a6;
+
+      --status-green: #16a34a;
+      --status-green-tint: rgba(22, 163, 74, 0.11);
+      --status-amber: #d97706;
+      --status-red: #dc2626;
+      --status-red-tint: rgba(220, 38, 38, 0.09);
+      --status-red-border: rgba(220, 38, 38, 0.35);
+      --status-red-top: #e55c5c;
+      --status-red-bot: #c93b3b;
+      --status-red-lip: #8a2222;
+
+      --shadow-card: 0 2px 0 rgba(70, 82, 64, 0.14), 0 4px 12px rgba(30, 40, 26, 0.06);
+      --shadow-frame: 0 20px 50px rgba(30, 40, 26, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.07);
+      --shadow-well: inset 0 1px 3px rgba(30, 40, 26, 0.15), 0 1px 0 rgba(255, 255, 255, 0.7);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: 'Inter', 'Ubuntu', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', 'Ubuntu Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       SHOWCASE HEADER
+       ========================================================================= */
+    .showcase-bar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--bg-appbar);
+      border-bottom: 1px solid var(--border-subtle);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .showcase-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .showcase-brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .showcase-brand p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .page-wrap {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 26px 24px 72px;
+      display: flex;
+      flex-direction: column;
+      gap: 42px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .section-header h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .section-header span {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Spatial Concept Strip */
+    .concept-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+    }
+
+    .concept-card {
+      padding: 13px 15px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .concept-card strong {
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+
+    /* =========================================================================
+       TACTILE WIDGET PRIMITIVES (FROM v2)
+       ========================================================================= */
+    .orc-card {
+      background: linear-gradient(180deg, var(--bg-card-top) 0%, var(--bg-card) 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      box-shadow: inset 0 1px 0 var(--bevel-highlight), var(--shadow-card);
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .orc-well {
+      background: var(--bg-well);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      box-shadow: var(--shadow-well);
+    }
+
+    .orc-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 9px 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+      transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.12s ease;
+    }
+
+    .orc-btn.sm {
+      font-size: 12px;
+      padding: 7px 11px;
+      border-radius: 8px;
+    }
+
+    .orc-btn.xs {
+      font-size: 11.5px;
+      padding: 5.5px 9px;
+      border-radius: 7px;
+    }
+
+    .orc-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    .orc-btn-primary {
+      color: var(--amber-on);
+      background: linear-gradient(180deg, var(--amber-top) 0%, var(--amber-mid) 55%, var(--amber-bot) 100%);
+      border-color: var(--amber-lip);
+      box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.55), 0 2px 0 var(--amber-lip), 0 3px 8px rgba(0, 0, 0, 0.3);
+    }
+    .orc-btn-primary:hover { filter: brightness(1.06); }
+    .orc-btn-primary:active { transform: translateY(1.5px); box-shadow: inset 0 1px 2px rgba(0,0,0,0.25), 0 0.5px 0 var(--amber-lip); }
+
+    .orc-btn-olive {
+      color: var(--olive-on);
+      background: linear-gradient(180deg, var(--olive-top) 0%, var(--olive-mid) 55%, var(--olive-bot) 100%);
+      border-color: var(--olive-lip);
+      box-shadow: inset 0 1px 0 rgba(230, 245, 210, 0.28), 0 2px 0 var(--olive-lip), 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+    .orc-btn-olive:hover { filter: brightness(1.07); }
+    .orc-btn-olive:active { transform: translateY(1.5px); box-shadow: inset 0 1px 2px rgba(0,0,0,0.3), 0 0.5px 0 var(--olive-lip); }
+
+    .orc-btn-steel {
+      color: var(--text-primary);
+      background: linear-gradient(180deg, var(--steel-top) 0%, var(--steel-bot) 100%);
+      border-color: var(--steel-border);
+      box-shadow: inset 0 1px 0 var(--bevel-highlight-strong), 0 2px 0 var(--steel-lip), 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+    .orc-btn-steel:hover { filter: brightness(1.07); }
+    .orc-btn-steel:active { transform: translateY(1.5px); box-shadow: inset 0 1px 2px rgba(0,0,0,0.25), 0 0.5px 0 var(--steel-lip); }
+
+    .orc-btn-outline {
+      color: var(--text-primary);
+      background: transparent;
+      border: 1.5px solid var(--border-strong);
+    }
+    .orc-btn-outline:hover { background: var(--olive-tint); border-color: var(--olive-border); }
+
+    .orc-btn-danger {
+      color: #fff5f5;
+      background: linear-gradient(180deg, var(--status-red-top) 0%, var(--status-red-bot) 100%);
+      border-color: var(--status-red-lip);
+      box-shadow: inset 0 1px 0 rgba(255, 220, 220, 0.3), 0 2px 0 var(--status-red-lip);
+    }
+    .orc-btn-danger:active { transform: translateY(1.5px); box-shadow: inset 0 1px 2px rgba(0,0,0,0.3); }
+
+    .orc-icon-btn {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: linear-gradient(180deg, var(--steel-top) 0%, var(--steel-bot) 100%);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: inset 0 1px 0 var(--bevel-highlight), 0 1.5px 0 var(--steel-lip);
+    }
+    .orc-icon-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+    .orc-icon-btn:active { transform: translateY(1px); box-shadow: inset 0 1px 2px rgba(0,0,0,0.3); }
+
+    .orc-segmented {
+      display: inline-flex;
+      padding: 3px;
+      gap: 3px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      box-shadow: var(--shadow-well);
+    }
+
+    .orc-seg-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .orc-seg-btn:hover { color: var(--text-primary); }
+    .orc-seg-btn.active {
+      color: var(--olive-on);
+      background: linear-gradient(180deg, var(--olive-top) 0%, var(--olive-bot) 100%);
+      border-color: var(--olive-lip);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1.5px 0 var(--olive-lip);
+    }
+
+    .orc-switch {
+      width: 42px;
+      height: 24px;
+      border-radius: 12px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-well);
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .orc-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #e5e8e1 0%, #b5bdb0 100%);
+      border: 1px solid rgba(0, 0, 0, 0.35);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1.5px 3px rgba(0, 0, 0, 0.35);
+      transition: transform 0.18s cubic-bezier(0.3, 0.9, 0.4, 1);
+    }
+    .orc-switch.on {
+      background: linear-gradient(180deg, var(--olive-bot) 0%, var(--olive-top) 100%);
+      border-color: var(--olive-border);
+    }
+    .orc-switch.on::after {
+      transform: translateX(18px);
+      background: linear-gradient(180deg, #fff5dc 0%, #f5b23e 100%);
+    }
+
+    .led {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid rgba(0, 0, 0, 0.45);
+      position: relative;
+    }
+    .led::after {
+      content: '';
+      position: absolute;
+      top: 1.5px;
+      left: 1.5px;
+      width: 2.5px;
+      height: 2.5px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.75);
+    }
+    .led-green { background: radial-gradient(circle at 35% 35%, #86efac, #16a34a); box-shadow: 0 0 6px rgba(74, 222, 128, 0.45); }
+    .led-amber { background: radial-gradient(circle at 35% 35%, #fde68a, #d97706); box-shadow: 0 0 6px rgba(245, 166, 35, 0.45); }
+    .led-red { background: radial-gradient(circle at 35% 35%, #fca5a5, #dc2626); box-shadow: 0 0 6px rgba(220, 38, 38, 0.45); }
+    .led-muted { background: radial-gradient(circle at 35% 35%, #6b7280, #374151); }
+
+    .orc-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2.5px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .orc-pill-green { background: var(--status-green-tint); border-color: rgba(74, 222, 128, 0.28); color: var(--status-green); }
+    .orc-pill-amber { background: var(--amber-tint); border-color: var(--amber-border); color: var(--amber-text); }
+    .orc-pill-olive { background: var(--olive-tint); border-color: var(--olive-border); color: var(--olive-text); }
+    .orc-pill-red { background: var(--status-red-tint); border-color: var(--status-red-border); color: var(--status-red); }
+
+    .orc-progress-track {
+      height: 9px;
+      border-radius: 5px;
+      background: var(--bg-well-deep);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-well);
+      overflow: hidden;
+    }
+    .orc-progress-fill {
+      height: 100%;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #ffcb66 0%, #e58e12 58%, #b36200 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 250, 230, 0.55);
+      position: relative;
+    }
+    .orc-progress-fill::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(90deg, transparent 0, transparent 16px, rgba(0, 0, 0, 0.15) 16px, rgba(0, 0, 0, 0.15) 18px);
+    }
+
+    /* =========================================================================
+       CHAT-STYLE SPATIAL ALIGNMENT FOR SYNC FEED & FOLDERS
+       Left = Incoming (from Devices) | Right = Outgoing (from Local Folders)
+       ========================================================================= */
+    .direction-legend {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      padding: 0 4px;
+    }
+
+    .day-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-muted);
+      margin: 4px 0;
+    }
+    .day-divider::before,
+    .day-divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border-subtle);
+    }
+
+    .stream-row {
+      display: flex;
+      width: 100%;
+    }
+    .stream-row.in {
+      justify-content: flex-start;
+    }
+    .stream-row.out {
+      justify-content: flex-end;
+    }
+
+    .stream-card {
+      width: 84%;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      position: relative;
+    }
+
+    /* Incoming bubble/card: flat-ish top-left corner, warm amber left bevel */
+    .stream-row.in .stream-card {
+      border-radius: 4px 13px 13px 13px;
+      border-left: 3px solid var(--amber-mid);
+      background: linear-gradient(180deg, var(--bg-card-in-top) 0%, var(--bg-card-in) 100%);
+    }
+
+    /* Outgoing bubble/card: flat-ish top-right corner, armor-olive right bevel */
+    .stream-row.out .stream-card {
+      border-radius: 13px 4px 13px 13px;
+      border-right: 3px solid var(--olive-border);
+      background: linear-gradient(180deg, var(--bg-card-out-top) 0%, var(--bg-card-out) 100%);
+    }
+
+    /* Error state card override */
+    .stream-card.error-card {
+      border-color: var(--status-red-border);
+      border-right-color: var(--status-red);
+      border-left-color: var(--status-red);
+      background: linear-gradient(180deg, var(--status-red-tint) 0%, var(--bg-card) 100%);
+    }
+
+    /* Incoming proposal card */
+    .stream-card.proposal-card {
+      border-color: var(--amber-border);
+      border-left: 3px solid var(--amber-top);
+      background: linear-gradient(180deg, var(--amber-tint) 0%, var(--bg-card) 100%);
+    }
+
+    .stream-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .stream-meta {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .stream-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .stream-detail {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .stream-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+
+    .path-well {
+      padding: 6px 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* =========================================================================
+       DEVICES TAB — COLLAPSIBLE DEVICE ACCORDION CARDS
+       ========================================================================= */
+    .device-accordion {
+      overflow: hidden;
+    }
+
+    .device-header-btn {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-family: inherit;
+      text-align: left;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+    }
+    .device-header-btn:hover {
+      background: var(--olive-tint);
+    }
+
+    .chevron {
+      transition: transform 0.18s ease;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .device-accordion.open .chevron {
+      transform: rotate(180deg);
+    }
+
+    .device-collapse {
+      display: none;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-well);
+      padding: 12px 14px;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .device-accordion.open .device-collapse {
+      display: flex;
+    }
+
+    .rule-subrow {
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .rule-subrow.in-rule {
+      border-left: 3px solid var(--amber-mid);
+    }
+    .rule-subrow.out-rule {
+      border-right: 3px solid var(--olive-border);
+    }
+
+    /* =========================================================================
+       DESKTOP SHELL (>= 800dp)
+       ========================================================================= */
+    .desktop-window {
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--bg-scaffold);
+      box-shadow: var(--shadow-frame);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .window-titlebar {
+      height: 34px;
+      background: var(--bg-well);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .window-dots { display: flex; gap: 7px; align-items: center; }
+    .window-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); }
+
+    .app-bar {
+      height: 54px;
+      background: var(--bg-appbar);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .app-bar-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16.5px;
+      font-weight: 700;
+    }
+
+    .desktop-body {
+      display: flex;
+      min-height: 640px;
+      position: relative;
+    }
+
+    .nav-rail {
+      width: 84px;
+      background: var(--bg-rail);
+      border-right: 1px solid var(--border-subtle);
+      padding: 16px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .rail-item {
+      width: 68px;
+      padding: 9px 4px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      position: relative;
+      transition: all 0.12s ease;
+    }
+    .rail-item:hover { background: var(--olive-tint); color: var(--text-primary); }
+    .rail-item.active {
+      color: #f4f7f0;
+      background: linear-gradient(180deg, var(--olive-top) 0%, var(--olive-bot) 100%);
+      border-color: var(--olive-lip);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 0 var(--olive-lip), 0 3px 6px rgba(0,0,0,0.28);
+    }
+
+    .rail-badge {
+      position: absolute;
+      top: 4px;
+      right: 10px;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 9px;
+      background: var(--amber-mid);
+      color: var(--amber-on);
+      font-size: 10.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--amber-lip);
+    }
+
+    .desktop-canvas {
+      flex: 1;
+      padding: 18px 24px 86px;
+      display: flex;
+      justify-content: center;
+      overflow-y: auto;
+    }
+
+    .flutter-column {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .tab-panel { display: none; flex-direction: column; gap: 12px; }
+    .tab-panel.active { display: flex; }
+
+    .orc-fab {
+      position: absolute;
+      right: 22px;
+      bottom: 20px;
+      padding: 12px 17px;
+      border-radius: 13px;
+      font-size: 13.5px;
+      font-weight: 700;
+      box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.6), 0 3px 0 var(--amber-lip), 0 10px 24px rgba(0,0,0,0.45);
+    }
+
+    /* Settings Drawer Overlay (shows Logs tucked cleanly inside Settings) */
+    .settings-overlay {
+      position: absolute;
+      inset: 34px 0 0 0;
+      background: rgba(8, 10, 8, 0.62);
+      backdrop-filter: blur(3px);
+      display: none;
+      justify-content: flex-end;
+      z-index: 30;
+    }
+    .settings-overlay.open { display: flex; }
+
+    .settings-drawer {
+      width: 370px;
+      max-width: 100%;
+      background: var(--bg-scaffold);
+      border-left: 1px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
+    }
+
+    /* =========================================================================
+       MOBILE TRIO (< 800dp — DEVICES, SYNC, FOLDERS)
+       ========================================================================= */
+    .mobile-trio {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(335px, 1fr));
+      gap: 24px;
+    }
+
+    .phone-frame {
+      background: var(--bg-scaffold);
+      border-radius: 28px;
+      border: 2px solid var(--border-strong);
+      box-shadow: var(--shadow-frame);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 675px;
+      position: relative;
+    }
+
+    .phone-statusbar {
+      height: 26px;
+      padding: 0 18px;
+      background: var(--bg-appbar);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .phone-content {
+      flex: 1;
+      padding: 12px 12px 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .phone-content .stream-card {
+      width: 89%;
+      padding: 11px 12px;
+      gap: 7px;
+    }
+
+    .bottom-nav-3 {
+      height: 62px;
+      background: var(--bg-appbar);
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 6px 10px;
+      gap: 6px;
+    }
+
+    .bottom-nav-item {
+      border: 1px solid transparent;
+      background: transparent;
+      border-radius: 10px;
+      color: var(--text-secondary);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .bottom-nav-item.active {
+      color: #f4f7f0;
+      background: linear-gradient(180deg, var(--olive-top) 0%, var(--olive-bot) 100%);
+      border-color: var(--olive-lip);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1.5px 0 var(--olive-lip);
+    }
+
+    .lazy-pill {
+      align-self: center;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Shared SVG Icon Gradients -->
+  <svg width="0" height="0" style="position:absolute;">
+    <defs>
+      <linearGradient id="hdRim" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#4A5344"/><stop offset="50%" stop-color="#282E25"/><stop offset="100%" stop-color="#10130E"/>
+      </linearGradient>
+      <linearGradient id="hdOlive" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#768761"/><stop offset="45%" stop-color="#4D5A3D"/><stop offset="100%" stop-color="#28301E"/>
+      </linearGradient>
+      <linearGradient id="hdSteel" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#F5F7F2"/><stop offset="55%" stop-color="#B0B8A8"/><stop offset="100%" stop-color="#4A5246"/>
+      </linearGradient>
+      <linearGradient id="hdAmber" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#FFE08A"/><stop offset="45%" stop-color="#FFAA1C"/><stop offset="100%" stop-color="#9A4100"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <!-- =========================================================================
+       SHOWCASE TOP BAR
+       ========================================================================= -->
+  <header class="showcase-bar">
+    <div class="showcase-brand">
+      <svg viewBox="0 0 512 512" width="32" height="32" aria-hidden="true">
+        <polygon points="68,20 444,20 492,92 492,356 256,494 20,356 20,92" fill="url(#hdRim)" stroke="#080A07" stroke-width="12" stroke-linejoin="bevel"/>
+        <polygon points="84,44 428,44 468,104 468,342 256,466 44,342 44,104" fill="url(#hdOlive)" stroke="#98AA82" stroke-width="5" stroke-linejoin="bevel"/>
+        <polygon points="108,76 404,76 436,124 436,324 256,430 76,324 76,124" fill="#131611" stroke="#070906" stroke-width="12" stroke-linejoin="bevel"/>
+        <polygon points="116,304 116,128 272,128 272,88 380,164 272,240 272,198 188,198 188,266 232,292 176,340" fill="url(#hdSteel)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+        <polygon points="396,174 396,350 240,350 240,390 132,314 240,238 240,280 324,280 324,212 280,186 336,138" fill="url(#hdAmber)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+      </svg>
+      <div>
+        <h1>ORCSync v3 — 3-Tab Spatial Architecture &amp; Live Sync Feed</h1>
+        <p>Devices (Left) &bull; Sync Events (Center) &bull; Folders (Right) &mdash; Incoming Left, Outgoing Right</p>
+      </div>
+    </div>
+
+    <div class="orc-segmented" role="group" aria-label="Theme mode">
+      <button class="orc-seg-btn active" id="btnDark" onclick="setTheme('dark')">Dark Theme</button>
+      <button class="orc-seg-btn" id="btnLight" onclick="setTheme('light')">Light Theme</button>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+
+    <!-- =======================================================================
+         SUMMARY OF THE 4 ARCHITECTURAL IDEAS
+         ======================================================================= -->
+    <section class="concept-strip">
+      <div class="orc-card concept-card">
+        <strong>1. Lazy Sync Event Feed</strong>
+        <code>Sync</code> shows only real activity: active transfers, completed batches, incoming proposals, and errors — each with 1-tap jumps to its Folder &amp; Device.
+      </div>
+      <div class="orc-card concept-card">
+        <strong>2. Clean 3-Tab Navigation</strong>
+        <code>Devices &bull; Sync &bull; Folders</code>. Logs move into Settings. Each device card expands in-place to manage its sync rules.
+      </div>
+      <div class="orc-card concept-card">
+        <strong>3. Chat-Style Directionality</strong>
+        Matches the nav order: <strong>Incoming</strong> events &amp; receiving folders align <strong>Left</strong> (amber edge); <strong>Outgoing</strong> events &amp; sending folders align <strong>Right</strong> (olive edge).
+      </div>
+      <div class="orc-card concept-card">
+        <strong>4. Zero Top Chrome Bloat</strong>
+        Removed the static "This Device / Sync All" top strip so the Sync feed starts immediately with real events.
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         SECTION 1: INTERACTIVE DESKTOP APP (>= 800dp)
+         ======================================================================= -->
+    <section>
+      <div class="section-header">
+        <h2>1. Interactive Desktop Prototype (&ge;800dp)</h2>
+        <span>Try clicking <strong>Devices / Sync / Folders</strong>, expanding a device card, clicking a peer button on a Sync event, or opening <strong>Settings</strong> (top right) for Logs</span>
+      </div>
+
+      <div class="desktop-window">
+        <div class="window-titlebar">
+          <div class="window-dots">
+            <span class="window-dot"></span>
+            <span class="window-dot"></span>
+            <span class="window-dot"></span>
+            <span style="margin-left: 6px; font-weight: 600;">ORCSync</span>
+          </div>
+          <span class="mono" style="font-size:11.5px;">LAN Ready &bull; 192.168.1.42:49210</span>
+        </div>
+
+        <div class="app-bar">
+          <div class="app-bar-title">
+            <svg viewBox="0 0 512 512" width="24" height="24" aria-hidden="true">
+              <polygon points="68,20 444,20 492,92 492,356 256,494 20,356 20,92" fill="url(#hdRim)" stroke="#080A07" stroke-width="12" stroke-linejoin="bevel"/>
+              <polygon points="84,44 428,44 468,104 468,342 256,466 44,342 44,104" fill="url(#hdOlive)" stroke="#98AA82" stroke-width="5" stroke-linejoin="bevel"/>
+              <polygon points="108,76 404,76 436,124 436,324 256,430 76,324 76,124" fill="#131611" stroke="#070906" stroke-width="12" stroke-linejoin="bevel"/>
+              <polygon points="116,304 116,128 272,128 272,88 380,164 272,240 272,198 188,198 188,266 232,292 176,340" fill="url(#hdSteel)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+              <polygon points="396,174 396,350 240,350 240,390 132,314 240,238 240,280 324,280 324,212 280,186 336,138" fill="url(#hdAmber)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+            </svg>
+            <span id="desktopTitle">Sync</span>
+          </div>
+
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button class="orc-icon-btn" title="Refresh">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            </button>
+            <button class="orc-icon-btn" title="Settings & Logs" onclick="toggleSettings(true)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="desktop-body">
+          <!-- 3-TAB NAVIGATION RAIL: DEVICES — SYNC — FOLDERS -->
+          <nav class="nav-rail" aria-label="Main navigation">
+            <button class="rail-item" id="rail-devices" onclick="switchDesktopTab('devices', 'Devices')">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="14" height="11" rx="2"/><path d="M6 21h6"/><path d="M9 14v7"/><rect x="16" y="8" width="6" height="13" rx="1.5"/></svg>
+              <span>Devices</span>
+            </button>
+
+            <button class="rail-item active" id="rail-sync" onclick="switchDesktopTab('sync', 'Sync')">
+              <span class="rail-badge">1</span>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <span>Sync</span>
+            </button>
+
+            <button class="rail-item" id="rail-folders" onclick="switchDesktopTab('folders', 'Folders')">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>Folders</span>
+            </button>
+          </nav>
+
+          <!-- CENTERED 760dp CONTENT COLUMN -->
+          <div class="desktop-canvas">
+            <div class="flutter-column">
+
+              <!-- =============================================================
+                   TAB A: DEVICES (Collapsible sync rules under each device)
+                   ============================================================= -->
+              <div id="tab-devices" class="tab-panel">
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:0 2px;">
+                  <span style="font-size:12.5px; color:var(--text-secondary);">Tap a device to view and control its sync rules</span>
+                  <span class="mono" style="font-size:11.5px; color:var(--text-muted);">3 paired &bull; 2 online</span>
+                </div>
+
+                <!-- Device 1: Pixel 9 (Expanded by default) -->
+                <div class="orc-card device-accordion open" id="dev-pixel9">
+                  <button class="device-header-btn" onclick="this.parentElement.classList.toggle('open')">
+                    <span class="led led-green"></span>
+                    <div style="flex:1; min-width:0;">
+                      <div style="display:flex; align-items:center; gap:8px;">
+                        <span style="font-size:15px; font-weight:700;">Pixel 9</span>
+                        <span class="orc-pill orc-pill-amber">Receiving</span>
+                      </div>
+                      <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                        <span class="mono">192.168.1.87:49210</span> &bull; 3 sync rules (2 receiving, 1 sending)
+                      </div>
+                    </div>
+                    <svg class="chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+
+                  <div class="device-collapse">
+                    <!-- Rule 1 (Incoming) -->
+                    <div class="orc-card rule-subrow in-rule">
+                      <div style="min-width:0; flex:1;">
+                        <div style="font-size:13.5px; font-weight:700;">&larr; Camera Photos</div>
+                        <div style="font-size:11.5px; color:var(--text-secondary);">Receiving now (142 / 180) &bull; Save to <span class="mono">~/Saved/Pixel 9/Camera</span></div>
+                      </div>
+                      <div style="display:flex; gap:7px; align-items:center;">
+                        <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                        <div class="orc-switch on" onclick="this.classList.toggle('on')" title="Rule enabled"></div>
+                      </div>
+                    </div>
+
+                    <!-- Rule 2 (Incoming proposal) -->
+                    <div class="orc-card rule-subrow in-rule" style="border-color: var(--amber-border);">
+                      <div style="min-width:0; flex:1;">
+                        <div style="font-size:13.5px; font-weight:700;">&larr; Field Recordings <span class="orc-pill orc-pill-amber" style="margin-left:4px;">Needs Approval</span></div>
+                        <div style="font-size:11.5px; color:var(--text-secondary);">Incoming share proposal from Pixel 9</div>
+                      </div>
+                      <button class="orc-btn orc-btn-primary xs">Review</button>
+                    </div>
+
+                    <!-- Rule 3 (Outgoing) -->
+                    <div class="orc-card rule-subrow out-rule">
+                      <div style="min-width:0; flex:1;">
+                        <div style="font-size:13.5px; font-weight:700;">Manuals &amp; PDFs &rarr;</div>
+                        <div style="font-size:11.5px; color:var(--text-secondary);">Up to date (26 files) &bull; Source <span class="mono">~/Documents/Manuals</span></div>
+                      </div>
+                      <div style="display:flex; gap:7px; align-items:center;">
+                        <button class="orc-btn orc-btn-steel xs">Sync Now</button>
+                        <div class="orc-switch on" onclick="this.classList.toggle('on')" title="Rule enabled"></div>
+                      </div>
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding-top:4px;">
+                      <button class="orc-btn orc-btn-outline xs">Device Info &amp; Fingerprint</button>
+                      <button class="orc-btn orc-btn-olive xs">+ Share Folder with Pixel 9</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Device 2: ThinkPad X1 (Collapsed) -->
+                <div class="orc-card device-accordion" id="dev-thinkpad">
+                  <button class="device-header-btn" onclick="this.parentElement.classList.toggle('open')">
+                    <span class="led led-muted"></span>
+                    <div style="flex:1; min-width:0;">
+                      <div style="display:flex; align-items:center; gap:8px;">
+                        <span style="font-size:15px; font-weight:700;">ThinkPad X1</span>
+                        <span class="orc-pill orc-pill-red">Offline</span>
+                      </div>
+                      <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                        Last seen 18 min ago &bull; 2 sync rules (1 sending, 1 receiving)
+                      </div>
+                    </div>
+                    <svg class="chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+
+                  <div class="device-collapse">
+                    <div class="orc-card rule-subrow out-rule">
+                      <div style="min-width:0; flex:1;">
+                        <div style="font-size:13.5px; font-weight:700;">Work Documents &rarr;</div>
+                        <div style="font-size:11.5px; color:var(--status-red);">2 files waiting — ThinkPad X1 is offline</div>
+                      </div>
+                      <button class="orc-btn orc-btn-steel xs">Retry</button>
+                    </div>
+                    <div class="orc-card rule-subrow in-rule">
+                      <div style="min-width:0; flex:1;">
+                        <div style="font-size:13.5px; font-weight:700;">&larr; Project Assets</div>
+                        <div style="font-size:11.5px; color:var(--text-secondary);">Saved 94 files (3.1 GB)</div>
+                      </div>
+                      <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Device 3: Media Mini-PC -->
+                <div class="orc-card device-accordion" id="dev-nas">
+                  <button class="device-header-btn" onclick="this.parentElement.classList.toggle('open')">
+                    <span class="led led-green"></span>
+                    <div style="flex:1; min-width:0;">
+                      <div style="display:flex; align-items:center; gap:8px;">
+                        <span style="font-size:15px; font-weight:700;">Home Backup Box</span>
+                        <span class="orc-pill orc-pill-green">Online</span>
+                      </div>
+                      <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                        <span class="mono">192.168.1.10:49210</span> &bull; 1 sync rule (sending)
+                      </div>
+                    </div>
+                    <svg class="chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="device-collapse">
+                    <div class="orc-card rule-subrow out-rule">
+                      <div style="min-width:0; flex:1;">
+                        <div style="font-size:13.5px; font-weight:700;">RAW Photos Backup &rarr;</div>
+                        <div style="font-size:11.5px; color:var(--text-secondary);">Up to date &bull; Last synced yesterday</div>
+                      </div>
+                      <button class="orc-btn orc-btn-steel xs">Sync Now</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- =============================================================
+                   TAB B: SYNC (CHAT-ALIGNED LAZY EVENT FEED — NO TOP STRIP!)
+                   ============================================================= -->
+              <div id="tab-sync" class="tab-panel active">
+                <div class="direction-legend">
+                  <span>&larr; Received from Devices</span>
+                  <span>Sent from Folders &rarr;</span>
+                </div>
+
+                <div class="day-divider">Today</div>
+
+                <!-- Event 1 (INCOMING — LEFT): Incoming Share Request -->
+                <div class="stream-row in">
+                  <article class="orc-card stream-card proposal-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="led led-amber"></span>
+                        <strong>Pixel 9</strong> &bull; Share request
+                      </div>
+                      <span class="mono" style="font-size:11px; color:var(--text-muted);">Just now</span>
+                    </div>
+                    <div class="stream-title">Invited to receive "Field Recordings"</div>
+                    <div class="stream-detail">Audio files &bull; Pick a destination folder to start receiving.</div>
+                    <div class="stream-actions">
+                      <button class="orc-btn orc-btn-primary sm">Review &amp; Approve</button>
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-pixel9')">
+                        Device: Pixel 9
+                      </button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Event 2 (INCOMING — LEFT): Live Active Transfer -->
+                <div class="stream-row in">
+                  <article class="orc-card stream-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="led led-amber"></span>
+                        <strong>Pixel 9</strong> &rarr; Camera Photos
+                      </div>
+                      <span class="orc-pill orc-pill-amber mono">68.4 MB/s</span>
+                    </div>
+                    <div class="stream-title">Receiving 142 of 180 files (1.24 GB)</div>
+                    <div class="orc-progress-track">
+                      <div class="orc-progress-fill" style="width: 78%;"></div>
+                    </div>
+                    <div class="orc-well path-well">
+                      <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">~/Saved/Pixel 9/Camera Photos/2026/12</span>
+                      <span style="font-size:11px; color:var(--text-muted);">~6s left</span>
+                    </div>
+                    <div class="stream-actions">
+                      <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-pixel9')">Pixel 9</button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Event 3 (OUTGOING — RIGHT): Error Event -->
+                <div class="stream-row out">
+                  <article class="orc-card stream-card error-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="led led-red"></span>
+                        <strong>Work Documents</strong> &rarr; ThinkPad X1
+                      </div>
+                      <span class="mono" style="font-size:11px; color:var(--text-muted);">14:21</span>
+                    </div>
+                    <div class="stream-title" style="color:var(--status-red);">Failed to send 2 files</div>
+                    <div class="stream-detail">ThinkPad X1 disconnected mid-transfer (<span class="mono">Q4_budget.xlsx</span>, <span class="mono">notes.pdf</span>). Will auto-retry when back on LAN.</div>
+                    <div class="stream-actions" style="justify-content:flex-end;">
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-thinkpad')">ThinkPad X1</button>
+                      <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                      <button class="orc-btn orc-btn-danger xs">Retry Now</button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Event 4 (OUTGOING — RIGHT): Completed Send -->
+                <div class="stream-row out">
+                  <article class="orc-card stream-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="led led-green"></span>
+                        <strong>Manuals &amp; PDFs</strong> &rarr; Pixel 9
+                      </div>
+                      <span class="mono" style="font-size:11px; color:var(--text-muted);">11:05</span>
+                    </div>
+                    <div class="stream-title">Sent 4 files (34.8 MB)</div>
+                    <div class="stream-detail">Verified by Pixel 9 in 0.9s &bull; <span class="mono">inverter_manual.pdf</span> + 3 more</div>
+                    <div class="stream-actions" style="justify-content:flex-end;">
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-pixel9')">Pixel 9</button>
+                      <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                    </div>
+                  </article>
+                </div>
+
+                <div class="day-divider">Yesterday</div>
+
+                <!-- Event 5 (INCOMING — LEFT): Completed Receive -->
+                <div class="stream-row in">
+                  <article class="orc-card stream-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="led led-green"></span>
+                        <strong>ThinkPad X1</strong> &rarr; Project Assets
+                      </div>
+                      <span class="mono" style="font-size:11px; color:var(--text-muted);">Yesterday 20:42</span>
+                    </div>
+                    <div class="stream-title">Received 19 files (612 MB)</div>
+                    <div class="stream-detail">Saved cleanly &bull; 0 duplicates skipped &bull; BLAKE3 verified</div>
+                    <div class="stream-actions">
+                      <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-thinkpad')">ThinkPad X1</button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Hidden lazy-loaded earlier events -->
+                <div id="earlier-events" style="display:none; flex-direction:column; gap:12px;">
+                  <div class="day-divider">Nov 29</div>
+                  <div class="stream-row out">
+                    <article class="orc-card stream-card">
+                      <div class="stream-head">
+                        <div class="stream-meta">
+                          <span class="led led-green"></span>
+                          <strong>RAW Photos Backup</strong> &rarr; Home Backup Box
+                        </div>
+                        <span class="mono" style="font-size:11px; color:var(--text-muted);">Nov 29 19:14</span>
+                      </div>
+                      <div class="stream-title">Sent 84 files (4.12 GB)</div>
+                      <div class="stream-detail">Completed in 52s at <span class="mono">81.1 MB/s</span></div>
+                      <div class="stream-actions" style="justify-content:flex-end;">
+                        <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-nas')">Home Backup Box</button>
+                        <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+
+                <!-- Lazy load button -->
+                <button class="orc-btn orc-btn-outline sm lazy-pill" id="loadMoreBtn" onclick="loadEarlierEvents()">
+                  Load earlier sync events&hellip;
+                </button>
+              </div>
+
+              <!-- =============================================================
+                   TAB C: FOLDERS (CHAT-ALIGNED: RECEIVING LEFT, SENDING RIGHT)
+                   ============================================================= -->
+              <div id="tab-folders" class="tab-panel">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <div class="orc-segmented">
+                    <button class="orc-seg-btn active" onclick="filterFolders('all', this)">All Folders (5)</button>
+                    <button class="orc-seg-btn" onclick="filterFolders('in', this)">Receiving (2)</button>
+                    <button class="orc-seg-btn" onclick="filterFolders('out', this)">Sending (3)</button>
+                  </div>
+                  <span style="font-size:11.5px; color:var(--text-muted);">Default save root: <span class="mono">~/Saved</span></span>
+                </div>
+
+                <div class="direction-legend">
+                  <span>&larr; Receiving Folders (Saved here)</span>
+                  <span>Sending Folders (Shared out) &rarr;</span>
+                </div>
+
+                <!-- Receiving Folder 1 (LEFT) -->
+                <div class="stream-row in" data-fdir="in">
+                  <article class="orc-card stream-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="orc-pill orc-pill-amber">&larr; Receiving from Pixel 9</span>
+                        <span class="orc-pill orc-pill-olive">Year / Month</span>
+                      </div>
+                      <span class="mono" style="font-size:11.5px; color:var(--text-muted);">1,420 files &bull; 9.8 GB</span>
+                    </div>
+                    <div class="stream-title">Camera Photos</div>
+                    <div class="orc-well path-well">
+                      <span class="mono">~/Saved/Pixel 9/Camera Photos</span>
+                    </div>
+                    <div class="stream-actions">
+                      <button class="orc-btn orc-btn-olive xs">Open Folder</button>
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-pixel9')">Rule &amp; Device</button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Sending Folder 1 (RIGHT) -->
+                <div class="stream-row out" data-fdir="out">
+                  <article class="orc-card stream-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="orc-pill orc-pill-olive">Sending to ThinkPad X1 &rarr;</span>
+                      </div>
+                      <span class="mono" style="font-size:11.5px; color:var(--text-muted);">418 files &bull; 842 MB</span>
+                    </div>
+                    <div class="stream-title">Work Documents</div>
+                    <div class="orc-well path-well">
+                      <span class="mono">~/Documents/Work</span>
+                      <span style="font-size:11px; color:var(--text-muted);">Documents &amp; PDFs</span>
+                    </div>
+                    <div class="stream-actions" style="justify-content:flex-end;">
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-thinkpad')">ThinkPad X1</button>
+                      <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                      <button class="orc-btn orc-btn-olive xs">Sync Now</button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Receiving Folder 2 (LEFT) -->
+                <div class="stream-row in" data-fdir="in">
+                  <article class="orc-card stream-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="orc-pill orc-pill-amber">&larr; Receiving from ThinkPad X1</span>
+                        <span class="orc-pill orc-pill-olive">Keep Folders</span>
+                      </div>
+                      <span class="mono" style="font-size:11.5px; color:var(--text-muted);">94 files &bull; 3.1 GB</span>
+                    </div>
+                    <div class="stream-title">Project Assets</div>
+                    <div class="orc-well path-well">
+                      <span class="mono">~/Saved/ThinkPad X1/Project Assets</span>
+                    </div>
+                    <div class="stream-actions">
+                      <button class="orc-btn orc-btn-olive xs">Open Folder</button>
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-thinkpad')">Rule &amp; Device</button>
+                    </div>
+                  </article>
+                </div>
+
+                <!-- Sending Folder 2 (RIGHT) -->
+                <div class="stream-row out" data-fdir="out">
+                  <article class="orc-card stream-card">
+                    <div class="stream-head">
+                      <div class="stream-meta">
+                        <span class="orc-pill orc-pill-olive">Sending to Pixel 9 &rarr;</span>
+                      </div>
+                      <span class="mono" style="font-size:11.5px; color:var(--text-muted);">26 files &bull; 118 MB</span>
+                    </div>
+                    <div class="stream-title">Manuals &amp; PDFs</div>
+                    <div class="orc-well path-well">
+                      <span class="mono">~/Documents/Manuals</span>
+                    </div>
+                    <div class="stream-actions" style="justify-content:flex-end;">
+                      <button class="orc-btn orc-btn-steel xs" onclick="jumpToDevice('dev-pixel9')">Pixel 9</button>
+                      <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                      <button class="orc-btn orc-btn-olive xs">Sync Now</button>
+                    </div>
+                  </article>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- Contextual Extended FAB -->
+          <button class="orc-btn orc-btn-primary orc-fab" id="desktopFab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span id="desktopFabLabel">New Sync</span>
+          </button>
+        </div>
+
+        <!-- SETTINGS OVERLAY (Showing Logs tucked cleanly inside Settings) -->
+        <div class="settings-overlay" id="settingsOverlay" onclick="if(event.target===this) toggleSettings(false)">
+          <aside class="settings-drawer">
+            <div class="app-bar">
+              <span style="font-size:15.5px; font-weight:700;">Settings</span>
+              <button class="orc-icon-btn" onclick="toggleSettings(false)" title="Close">&times;</button>
+            </div>
+            <div style="padding:16px; display:flex; flex-direction:column; gap:12px; overflow-y:auto;">
+              <div class="orc-card" style="padding:13px;">
+                <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">This Device</div>
+                <div style="font-size:14px; font-weight:700;">Ubuntu Workstation</div>
+                <div class="mono" style="font-size:12px; color:var(--text-secondary); margin-top:2px;">192.168.1.42:49210 &bull; mTLS active</div>
+              </div>
+
+              <div class="orc-card" style="padding:13px; display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <div style="font-size:13.5px; font-weight:600;">Auto-sync on LAN</div>
+                  <div style="font-size:11.5px; color:var(--text-secondary);">Sync automatically when peers appear</div>
+                </div>
+                <div class="orc-switch on" onclick="this.classList.toggle('on')"></div>
+              </div>
+
+              <div class="orc-card" style="padding:13px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                  <span style="font-size:13.5px; font-weight:600;">Default Destination Folder</span>
+                  <button class="orc-btn orc-btn-steel xs">Change</button>
+                </div>
+                <div class="orc-well path-well mono">/home/user/Saved</div>
+              </div>
+
+              <div class="orc-card" style="padding:13px; display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <div style="font-size:13.5px; font-weight:600;">Diagnostic Logs</div>
+                  <div style="font-size:11.5px; color:var(--text-secondary);">Transfer telemetry &amp; mTLS handshake logs</div>
+                </div>
+                <button class="orc-btn orc-btn-steel xs">View Logs</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         SECTION 2: ANDROID MOBILE TRIO (< 800dp — DEVICES | SYNC | FOLDERS)
+         ======================================================================= -->
+    <section>
+      <div class="section-header">
+        <h2>2. Android Mobile Trio (&lt;800dp)</h2>
+        <span>All 3 tabs side by side: <strong>Devices</strong> (left) &mdash; <strong>Sync Feed</strong> (center) &mdash; <strong>Folders</strong> (right)</span>
+      </div>
+
+      <div class="mobile-trio">
+
+        <!-- PHONE 1: DEVICES TAB (Collapsible rules under each peer) -->
+        <div class="phone-frame">
+          <div class="phone-statusbar"><span>14:52</span><span class="mono">Wi-Fi &bull; 91%</span></div>
+          <div class="app-bar" style="height:50px; padding:0 14px;">
+            <div class="app-bar-title" style="font-size:15.5px;">
+              <svg viewBox="0 0 512 512" width="22" height="22" aria-hidden="true">
+                <circle cx="256" cy="256" r="256" fill="url(#hdRim)"/>
+                <g transform="translate(256, 256) scale(0.88) translate(-256, -225)">
+                  <polygon points="84,44 428,44 468,104 468,342 256,466 44,342 44,104" fill="url(#hdOlive)" stroke="#98AA82" stroke-width="5" stroke-linejoin="bevel"/>
+                  <polygon points="108,76 404,76 436,124 436,324 256,430 76,324 76,124" fill="#131611" stroke="#070906" stroke-width="12" stroke-linejoin="bevel"/>
+                  <polygon points="116,304 116,128 272,128 272,88 380,164 272,240 272,198 188,198 188,266 232,292 176,340" fill="url(#hdSteel)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+                  <polygon points="396,174 396,350 240,350 240,390 132,314 240,238 240,280 324,280 324,212 280,186 336,138" fill="url(#hdAmber)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+                </g>
+              </svg>
+              <span>Devices</span>
+            </div>
+            <button class="orc-icon-btn" style="width:30px;height:30px;" title="Settings & Logs">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+          </div>
+
+          <div class="phone-content">
+            <!-- Expanded Device -->
+            <div class="orc-card device-accordion open">
+              <button class="device-header-btn" style="padding:12px;" onclick="this.parentElement.classList.toggle('open')">
+                <span class="led led-green"></span>
+                <div style="flex:1; min-width:0;">
+                  <div style="font-size:14px; font-weight:700;">Ubuntu Workstation</div>
+                  <div style="font-size:11.5px; color:var(--text-secondary);">Online &bull; 2 sync rules</div>
+                </div>
+                <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="device-collapse" style="padding:10px;">
+                <div class="orc-card rule-subrow out-rule" style="padding:9px 10px;">
+                  <div>
+                    <div style="font-size:12.5px; font-weight:700;">Camera Photos &rarr;</div>
+                    <div style="font-size:11px; color:var(--amber-text);">Sending 142 / 180</div>
+                  </div>
+                  <div class="orc-switch on" onclick="this.classList.toggle('on')"></div>
+                </div>
+                <div class="orc-card rule-subrow in-rule" style="padding:9px 10px;">
+                  <div>
+                    <div style="font-size:12.5px; font-weight:700;">&larr; Manuals &amp; PDFs</div>
+                    <div style="font-size:11px; color:var(--text-secondary);">Saved 26 files</div>
+                  </div>
+                  <button class="orc-btn orc-btn-steel xs">Open</button>
+                </div>
+                <button class="orc-btn orc-btn-olive xs" style="width:100%;">+ Share Folder with Ubuntu</button>
+              </div>
+            </div>
+
+            <!-- Collapsed Device -->
+            <div class="orc-card device-accordion">
+              <button class="device-header-btn" style="padding:12px;" onclick="this.parentElement.classList.toggle('open')">
+                <span class="led led-muted"></span>
+                <div style="flex:1; min-width:0;">
+                  <div style="font-size:14px; font-weight:700;">ThinkPad X1</div>
+                  <div style="font-size:11.5px; color:var(--text-secondary);">Offline &bull; 1 sync rule</div>
+                </div>
+                <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="device-collapse" style="padding:10px;">
+                <div class="orc-card rule-subrow out-rule" style="padding:9px 10px;">
+                  <div>
+                    <div style="font-size:12.5px; font-weight:700;">Voice Memos &rarr;</div>
+                    <div style="font-size:11px; color:var(--text-secondary);">Up to date</div>
+                  </div>
+                  <button class="orc-btn orc-btn-steel xs">Sync</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button class="orc-btn orc-btn-primary orc-fab" style="bottom:74px; right:12px; padding:10px 14px; font-size:12.5px;">+ Pair Device</button>
+
+          <nav class="bottom-nav-3">
+            <button class="bottom-nav-item active">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="14" height="11" rx="2"/><rect x="16" y="8" width="6" height="13" rx="1.5"/></svg>
+              <span>Devices</span>
+            </button>
+            <button class="bottom-nav-item">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>Sync</span>
+            </button>
+            <button class="bottom-nav-item">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>Folders</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- PHONE 2: SYNC FEED (Chat-aligned events, no top strip) -->
+        <div class="phone-frame">
+          <div class="phone-statusbar"><span>14:52</span><span class="mono">Wi-Fi &bull; 91%</span></div>
+          <div class="app-bar" style="height:50px; padding:0 14px;">
+            <div class="app-bar-title" style="font-size:15.5px;">
+              <svg viewBox="0 0 512 512" width="22" height="22" aria-hidden="true">
+                <circle cx="256" cy="256" r="256" fill="url(#hdRim)"/>
+                <g transform="translate(256, 256) scale(0.88) translate(-256, -225)">
+                  <polygon points="84,44 428,44 468,104 468,342 256,466 44,342 44,104" fill="url(#hdOlive)" stroke="#98AA82" stroke-width="5" stroke-linejoin="bevel"/>
+                  <polygon points="108,76 404,76 436,124 436,324 256,430 76,324 76,124" fill="#131611" stroke="#070906" stroke-width="12" stroke-linejoin="bevel"/>
+                  <polygon points="116,304 116,128 272,128 272,88 380,164 272,240 272,198 188,198 188,266 232,292 176,340" fill="url(#hdSteel)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+                  <polygon points="396,174 396,350 240,350 240,390 132,314 240,238 240,280 324,280 324,212 280,186 336,138" fill="url(#hdAmber)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+                </g>
+              </svg>
+              <span>Sync</span>
+            </div>
+            <button class="orc-icon-btn" style="width:30px;height:30px;" title="Settings & Logs">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+          </div>
+
+          <div class="phone-content">
+            <div class="direction-legend" style="font-size:10px;">
+              <span>&larr; Received</span>
+              <span>Sent &rarr;</span>
+            </div>
+
+            <!-- Mobile Outgoing Active (RIGHT) -->
+            <div class="stream-row out">
+              <div class="orc-card stream-card">
+                <div class="stream-head">
+                  <span style="font-size:11.5px; color:var(--text-secondary);"><strong>Camera</strong> &rarr; Ubuntu</span>
+                  <span class="orc-pill orc-pill-amber mono" style="font-size:10px;">68 MB/s</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:700;">Sending 142 / 180 files</div>
+                <div class="orc-progress-track"><div class="orc-progress-fill" style="width:78%;"></div></div>
+                <div class="stream-actions" style="justify-content:flex-end;">
+                  <button class="orc-btn orc-btn-steel xs">Ubuntu</button>
+                  <button class="orc-btn orc-btn-steel xs">Folder</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mobile Incoming Complete (LEFT) -->
+            <div class="stream-row in">
+              <div class="orc-card stream-card">
+                <div class="stream-head">
+                  <span style="font-size:11.5px; color:var(--text-secondary);"><strong>Ubuntu</strong> &rarr; Manuals</span>
+                  <span class="mono" style="font-size:10.5px; color:var(--text-muted);">11:05</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:700;">Received 4 PDFs (34.8 MB)</div>
+                <div class="stream-actions">
+                  <button class="orc-btn orc-btn-steel xs">Open Folder</button>
+                  <button class="orc-btn orc-btn-steel xs">Ubuntu</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mobile Outgoing Error (RIGHT) -->
+            <div class="stream-row out">
+              <div class="orc-card stream-card error-card">
+                <div class="stream-head">
+                  <span style="font-size:11.5px; color:var(--text-secondary);"><strong>Voice Memos</strong> &rarr; ThinkPad</span>
+                  <span class="mono" style="font-size:10.5px; color:var(--text-muted);">09:40</span>
+                </div>
+                <div style="font-size:13px; font-weight:700; color:var(--status-red);">Couldn't reach ThinkPad X1</div>
+                <div style="font-size:11.5px; color:var(--text-secondary);">1 file queued until back on Wi-Fi</div>
+                <div class="stream-actions" style="justify-content:flex-end;">
+                  <button class="orc-btn orc-btn-danger xs">Retry</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="day-divider">Yesterday</div>
+
+            <!-- Mobile Outgoing Done (RIGHT) -->
+            <div class="stream-row out">
+              <div class="orc-card stream-card">
+                <div class="stream-head">
+                  <span style="font-size:11.5px; color:var(--text-secondary);"><strong>Camera</strong> &rarr; Ubuntu</span>
+                  <span class="mono" style="font-size:10.5px; color:var(--text-muted);">21:18</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:700;">Sent 23 photos (112 MB)</div>
+              </div>
+            </div>
+          </div>
+
+          <button class="orc-btn orc-btn-primary orc-fab" style="bottom:74px; right:12px; padding:10px 14px; font-size:12.5px;">+ New Sync</button>
+
+          <nav class="bottom-nav-3">
+            <button class="bottom-nav-item">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="14" height="11" rx="2"/><rect x="16" y="8" width="6" height="13" rx="1.5"/></svg>
+              <span>Devices</span>
+            </button>
+            <button class="bottom-nav-item active">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>Sync</span>
+            </button>
+            <button class="bottom-nav-item">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>Folders</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- PHONE 3: FOLDERS TAB (Receiving LEFT, Sending RIGHT) -->
+        <div class="phone-frame">
+          <div class="phone-statusbar"><span>14:52</span><span class="mono">Wi-Fi &bull; 91%</span></div>
+          <div class="app-bar" style="height:50px; padding:0 14px;">
+            <div class="app-bar-title" style="font-size:15.5px;">
+              <svg viewBox="0 0 512 512" width="22" height="22" aria-hidden="true">
+                <circle cx="256" cy="256" r="256" fill="url(#hdRim)"/>
+                <g transform="translate(256, 256) scale(0.88) translate(-256, -225)">
+                  <polygon points="84,44 428,44 468,104 468,342 256,466 44,342 44,104" fill="url(#hdOlive)" stroke="#98AA82" stroke-width="5" stroke-linejoin="bevel"/>
+                  <polygon points="108,76 404,76 436,124 436,324 256,430 76,324 76,124" fill="#131611" stroke="#070906" stroke-width="12" stroke-linejoin="bevel"/>
+                  <polygon points="116,304 116,128 272,128 272,88 380,164 272,240 272,198 188,198 188,266 232,292 176,340" fill="url(#hdSteel)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+                  <polygon points="396,174 396,350 240,350 240,390 132,314 240,238 240,280 324,280 324,212 280,186 336,138" fill="url(#hdAmber)" stroke="#0B0E0A" stroke-width="10" stroke-linejoin="bevel"/>
+                </g>
+              </svg>
+              <span>Folders</span>
+            </div>
+            <button class="orc-icon-btn" style="width:30px;height:30px;" title="Settings & Logs">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+          </div>
+
+          <div class="phone-content">
+            <div class="direction-legend" style="font-size:10px;">
+              <span>&larr; Receiving into</span>
+              <span>Sending from &rarr;</span>
+            </div>
+
+            <!-- Receiving Folder (LEFT) -->
+            <div class="stream-row in">
+              <div class="orc-card stream-card">
+                <div class="stream-head">
+                  <span class="orc-pill orc-pill-amber" style="font-size:10px;">&larr; From Ubuntu</span>
+                  <span class="mono" style="font-size:10.5px; color:var(--text-muted);">26 files</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:700;">Manuals &amp; PDFs</div>
+                <div class="orc-well path-well mono" style="font-size:10.5px;">Documents/OrcSync/Manuals</div>
+                <div class="stream-actions">
+                  <button class="orc-btn orc-btn-olive xs">Open Folder</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sending Folder 1 (RIGHT) -->
+            <div class="stream-row out">
+              <div class="orc-card stream-card">
+                <div class="stream-head">
+                  <span class="orc-pill orc-pill-olive" style="font-size:10px;">To Ubuntu &rarr;</span>
+                  <span class="mono" style="font-size:10.5px; color:var(--text-muted);">1,420 files</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:700;">Camera Photos</div>
+                <div class="orc-well path-well mono" style="font-size:10.5px;">DCIM/Camera</div>
+                <div class="stream-actions" style="justify-content:flex-end;">
+                  <button class="orc-btn orc-btn-steel xs">Open</button>
+                  <button class="orc-btn orc-btn-olive xs">Sync Now</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sending Folder 2 (RIGHT) -->
+            <div class="stream-row out">
+              <div class="orc-card stream-card">
+                <div class="stream-head">
+                  <span class="orc-pill orc-pill-olive" style="font-size:10px;">To ThinkPad &rarr;</span>
+                  <span class="mono" style="font-size:10.5px; color:var(--text-muted);">63 files</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:700;">Voice Memos</div>
+                <div class="orc-well path-well mono" style="font-size:10.5px;">Recordings/Voice</div>
+                <div class="stream-actions" style="justify-content:flex-end;">
+                  <button class="orc-btn orc-btn-steel xs">Open</button>
+                  <button class="orc-btn orc-btn-olive xs">Sync Now</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button class="orc-btn orc-btn-primary orc-fab" style="bottom:74px; right:12px; padding:10px 14px; font-size:12.5px;">+ Share Folder</button>
+
+          <nav class="bottom-nav-3">
+            <button class="bottom-nav-item">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="14" height="11" rx="2"/><rect x="16" y="8" width="6" height="13" rx="1.5"/></svg>
+              <span>Devices</span>
+            </button>
+            <button class="bottom-nav-item">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>Sync</span>
+            </button>
+            <button class="bottom-nav-item active">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>Folders</span>
+            </button>
+          </nav>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    function setTheme(mode) {
+      document.documentElement.setAttribute('data-theme', mode);
+      document.getElementById('btnDark').classList.toggle('active', mode === 'dark');
+      document.getElementById('btnLight').classList.toggle('active', mode === 'light');
+    }
+
+    function switchDesktopTab(tabId, title) {
+      ['devices', 'sync', 'folders'].forEach(id => {
+        document.getElementById('rail-' + id).classList.toggle('active', id === tabId);
+        document.getElementById('tab-' + id).classList.toggle('active', id === tabId);
+      });
+      document.getElementById('desktopTitle').textContent = title;
+      const fabLabel = document.getElementById('desktopFabLabel');
+      if (tabId === 'devices') fabLabel.textContent = 'Pair Device';
+      else if (tabId === 'folders') fabLabel.textContent = 'Share Folder';
+      else fabLabel.textContent = 'New Sync';
+    }
+
+    function jumpToDevice(deviceId) {
+      switchDesktopTab('devices', 'Devices');
+      document.querySelectorAll('#tab-devices .device-accordion').forEach(el => {
+        el.classList.toggle('open', el.id === deviceId);
+      });
+      const target = document.getElementById(deviceId);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function loadEarlierEvents() {
+      document.getElementById('earlier-events').style.display = 'flex';
+      const btn = document.getElementById('loadMoreBtn');
+      btn.textContent = 'All earlier events loaded';
+      btn.disabled = true;
+      btn.style.opacity = '0.55';
+    }
+
+    function filterFolders(dir, btn) {
+      btn.parentElement.querySelectorAll('.orc-seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#tab-folders [data-fdir]').forEach(row => {
+        row.style.display = (dir === 'all' || row.dataset.fdir === dir) ? 'flex' : 'none';
+      });
+    }
+
+    function toggleSettings(open) {
+      document.getElementById('settingsOverlay').classList.toggle('open', open);
+    }
+  </script>
+</body>
+</html>

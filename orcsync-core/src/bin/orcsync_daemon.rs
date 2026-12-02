@@ -1,0 +1,255 @@
+use orcsync_core::contracts::ReceivingCapabilityManifest;
+use orcsync_core::discovery::{
+    spawn_lan_discovery_responder_with_ephemeral, ORCSYNC_DISCOVERY_PORT,
+};
+use orcsync_core::logging::{LogBufferLayer, RuntimeLogBuffer};
+use orcsync_core::management::{LoopbackManagementServer, OrcsyncAgent};
+use orcsync_core::persistence::PersistenceStore;
+use orcsync_core::platform::{
+    resolve_advertised_peer_addr, CancellationFlag, FileCredentialStore,
+    LocalFilesystemTargetAdapter,
+};
+use orcsync_core::transfer::PeerTargetServer;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use uuid::Uuid;
+
+fn parse_arg(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2)
+        .find(|w| w[0] == flag)
+        .map(|w| w[1].clone())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("orcsync-daemon {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
+    let data_dir = parse_arg(&args, "--data-dir")
+        .or_else(|| std::env::var("ORCSYNC_DATA_DIR").ok())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("orcsync-daemon-data"));
+    let display_name = parse_arg(&args, "--display-name")
+        .or_else(|| std::env::var("ORCSYNC_DISPLAY_NAME").ok())
+        .unwrap_or_else(|| "orcsync-desktop-node".to_string());
+    let ipc_bind: SocketAddr = parse_arg(&args, "--ipc-addr")
+        .or_else(|| std::env::var("ORCSYNC_IPC_ADDR").ok())
+        .unwrap_or_else(|| "127.0.0.1:0".to_string())
+        .parse()?;
+    let peer_bind: SocketAddr = parse_arg(&args, "--peer-addr")
+        .or_else(|| std::env::var("ORCSYNC_PEER_ADDR").ok())
+        .unwrap_or_else(|| "0.0.0.0:49210".to_string())
+        .parse()?;
+
+    tokio::fs::create_dir_all(&data_dir).await?;
+    let db_path = data_dir.join("orcsync.db");
+    let spool_dir = data_dir.join("spool");
+    let archive_dir = data_dir.join("archive");
+    let log_file_path = data_dir.join("logs").join("orcsync.log");
+    tokio::fs::create_dir_all(&archive_dir).await?;
+
+    let store = PersistenceStore::open(&db_path).await?;
+    let creds = Arc::new(FileCredentialStore::new(data_dir.join("credentials")));
+    let target_adapter = Arc::new(LocalFilesystemTargetAdapter::with_default_desktop_capabilities(
+        &archive_dir,
+    ));
+
+    let agent = OrcsyncAgent::initialize(
+        store.clone(),
+        creds,
+        target_adapter,
+        spool_dir.clone(),
+        None,
+        &display_name,
+    )
+    .await?;
+
+    agent.log_buffer().set_log_file(&log_file_path);
+
+    // Initialize structured logging that omits credentials and file paths by default (Section 16)
+    // and mirrors events into the agent's in-memory + rolling file log buffer.
+    let shared_log_buf: Arc<RuntimeLogBuffer> = agent.log_buffer().clone();
+    let _ = tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with(tracing_subscriber::fmt::layer().with_target(false))
+        .with(LogBufferLayer::new(shared_log_buf))
+        .try_init();
+
+    // Provision or reuse node-local management token for local GUI IPC (Section 10)
+    let token_path = data_dir.join("management.token");
+    let raw_token = if let Ok(existing) = tokio::fs::read_to_string(&token_path).await {
+        let trimmed = existing.trim().to_string();
+        if store.verify_management_token(&trimmed, "admin").await.is_ok() {
+            trimmed
+        } else {
+            let fresh = format!("orc_mgmt_{}", Uuid::new_v4().simple());
+            let _ = agent
+                .create_management_token("local-desktop-gui", &fresh, &["*".to_string()])
+                .await?;
+            write_restricted_token_file(&token_path, &fresh).await?;
+            fresh
+        }
+    } else {
+        let fresh = format!("orc_mgmt_{}", Uuid::new_v4().simple());
+        let _ = agent
+            .create_management_token("local-desktop-gui", &fresh, &["*".to_string()])
+            .await?;
+        write_restricted_token_file(&token_path, &fresh).await?;
+        fresh
+    };
+    let _ = raw_token;
+
+    let cancel = CancellationFlag::new();
+    let ipc_server = LoopbackManagementServer::new(agent.clone());
+    let (bound_ipc, _ipc_handle) = ipc_server.spawn_loopback(ipc_bind, cancel.clone()).await?;
+
+    let identity = agent.current_identity().await;
+    let peer_server = PeerTargetServer::new(
+        identity.metadata.device_id.clone(),
+        store,
+        agent.identity_manager().clone(),
+        agent.archive_manager().clone(),
+        ReceivingCapabilityManifest::default(),
+        64 * 1024 * 1024,
+    )
+    .with_active_transfers(agent.active_transfers().clone())
+    .with_pairing_sessions(agent.pairing_sessions().clone())
+    .with_migration_coordinator(agent.migration_coordinator().clone())
+    .with_transfer_engine(agent.transfer_engine().clone())
+    .with_ephemeral_peer_endpoints(agent.ephemeral_peer_endpoints().clone());
+    let (bound_peer, _peer_handle) = match peer_server
+        .spawn_listener(&identity, peer_bind, cancel.clone())
+        .await
+    {
+        Ok(res) => res,
+        Err(_) if peer_bind.port() != 0 => {
+            let fallback = SocketAddr::new(peer_bind.ip(), 0);
+            peer_server
+                .spawn_listener(&identity, fallback, cancel.clone())
+                .await?
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let advertised_peer = resolve_advertised_peer_addr(bound_peer);
+
+    agent.set_peer_bound_addr(bound_peer).await;
+
+    // Start passive UDP 42024 LAN discovery responder on desktop (responds immediately to probes from phones/PCs)
+    let discovery_port: u16 = parse_arg(&args, "--discovery-port")
+        .or_else(|| std::env::var("ORCSYNC_DISCOVERY_PORT").ok())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(ORCSYNC_DISCOVERY_PORT);
+    let agent_for_disc = agent.clone();
+    if let Err(err) = spawn_lan_discovery_responder_with_ephemeral(
+        discovery_port,
+        agent.store().clone(),
+        agent.discovery().clone(),
+        agent.log_buffer().clone(),
+        Some(agent.ephemeral_peer_endpoints().clone()),
+        move || {
+            let ag = agent_for_disc.clone();
+            async move { ag.local_discovery_info().await }
+        },
+        cancel.clone(),
+    )
+    .await
+    {
+        tracing::warn!(
+            discovery_port,
+            error = %err.message,
+            "Failed to start UDP LAN discovery responder; manual addresses still work"
+        );
+    }
+
+    let binary_mtime_ms = std::env::current_exe()
+        .ok()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+
+    let daemon_info = serde_json::json!({
+        "pid": std::process::id(),
+        "core_version": orcsync_core::CORE_VERSION,
+        "binary_mtime_ms": binary_mtime_ms,
+        "device_id": identity.metadata.device_id.as_str(),
+        "display_name": identity.metadata.display_name,
+        "cert_fingerprint_blake3": identity.metadata.cert_fingerprint_blake3,
+        "ipc_addr": bound_ipc.to_string(),
+        "peer_addr": advertised_peer,
+        "peer_bind_addr": bound_peer.to_string(),
+        "data_dir": data_dir.to_string_lossy(),
+        "archive_dir": archive_dir.to_string_lossy(),
+        "spool_dir": spool_dir.to_string_lossy(),
+        "log_file": log_file_path.to_string_lossy(),
+    });
+    tokio::fs::write(
+        data_dir.join("daemon_info.json"),
+        serde_json::to_vec_pretty(&daemon_info)?,
+    )
+    .await?;
+
+    tracing::info!(
+        device_id = %identity.metadata.device_id,
+        ipc_addr = %bound_ipc,
+        peer_addr = %advertised_peer,
+        peer_bind_addr = %bound_peer,
+        "orcsync-daemon started"
+    );
+
+    if args.iter().any(|a| a == "--smoke-check") {
+        cancel.cancel();
+        return Ok(());
+    }
+
+    wait_for_shutdown_signal().await;
+    cancel.cancel();
+    Ok(())
+}
+
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    let _ = s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+async fn write_restricted_token_file(
+    path: &std::path::Path,
+    token: &str,
+) -> Result<(), std::io::Error> {
+    tokio::fs::write(path, token.as_bytes()).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = std::fs::Permissions::from_mode(0o600);
+        std::fs::set_permissions(path, perms)?;
+    }
+    Ok(())
+}
+

@@ -1,0 +1,52 @@
+.DEFAULT_GOAL := help
+
+REBUILD ?= 0
+INSTANCE ?=
+DISPLAY_NAME ?=
+DATA_DIR ?=
+
+CORE_BUILD_FLAGS := $(if $(filter 1 true yes,$(REBUILD)),--rebuild,)
+
+.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux android-core android-apk clean-android-core
+
+help: ## Show available targets
+	@echo "ORCSync build & development targets:"
+	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-20s %s\n", $$1, $$2}'
+
+check: analyze check-contracts test ## Run static analysis, contract drift/round-trip checks, and all tests
+
+test: test-core test-app ## Run Rust core and Flutter app test suites
+
+test-core: ## Run orcsync-core Rust tests
+	cd orcsync-core && cargo test
+
+test-app: ## Run orcsync-app Flutter tests
+	cd orcsync-app && flutter test
+
+analyze: ## Run flutter analyze on orcsync-app
+	cd orcsync-app && flutter analyze
+
+gen-contracts: ## Export Rust management schema/goldens and regenerate Dart wire DTOs & API client
+	cd orcsync-core && cargo run --features contract-schema --bin export_contracts
+	cd orcsync-app && dart run tool/gen_contracts.dart
+
+check-contracts: ## Verify zero drift in contract schema/goldens/Dart codegen and run round-trip tests
+	cd orcsync-core && cargo run --features contract-schema --bin export_contracts -- --check
+	cd orcsync-app && dart run tool/gen_contracts.dart --check
+	cd orcsync-core && cargo test --test contract_roundtrip_tests
+	cd orcsync-app && flutter test test/contract_roundtrip_test.dart
+
+daemon: ## Build release orcsync-daemon binary for Linux desktop
+	cd orcsync-core && cargo build --release --bin orcsync-daemon
+
+run-linux: ## Build (if stale) and run Linux desktop app (optional: REBUILD=1 INSTANCE=node-a DISPLAY_NAME="PC A")
+	./scripts/run-ubuntu-instance.sh $(CORE_BUILD_FLAGS) $(INSTANCE) $(if $(DISPLAY_NAME),"$(DISPLAY_NAME)",) $(if $(DATA_DIR),"$(DATA_DIR)",)
+
+android-core: ## Cross-compile liborcsync_core.so (arm64-v8a) into orcsync-app jniLibs (optional: REBUILD=1)
+	./scripts/build-android-core.sh --core-only $(CORE_BUILD_FLAGS)
+
+android-apk: ## Build Android native core (if stale) and release APK (optional: REBUILD=1)
+	./scripts/build-android-core.sh $(CORE_BUILD_FLAGS)
+
+clean-android-core: ## Remove generated Android jniLibs native binaries
+	rm -rf orcsync-app/android/app/src/main/jniLibs

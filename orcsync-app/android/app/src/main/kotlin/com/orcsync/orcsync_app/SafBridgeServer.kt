@@ -385,6 +385,12 @@ class SafBridgeServer(private val appContext: Context) {
             writeTextResponse(output, 403, "Forbidden", "permission denied")
         } catch (_: FileNotFoundException) {
             writeTextResponse(output, 404, "Not Found", "file not found")
+        } catch (e: Exception) {
+            if (isMissingDocumentException(e)) {
+                writeTextResponse(output, 404, "Not Found", "file not found")
+            } else {
+                throw e
+            }
         }
     }
 
@@ -402,6 +408,12 @@ class SafBridgeServer(private val appContext: Context) {
         } catch (_: FileNotFoundException) {
             writeTextResponse(output, 404, "Not Found", "file not found")
             return
+        } catch (e: Exception) {
+            if (isMissingDocumentException(e)) {
+                writeTextResponse(output, 404, "Not Found", "file not found")
+                return
+            }
+            throw e
         }
 
         if (inputStream == null) {
@@ -433,6 +445,25 @@ class SafBridgeServer(private val appContext: Context) {
             }
             output.flush()
         }
+    }
+
+    private fun isMissingDocumentException(error: Throwable?): Boolean {
+        var cur = error
+        var depth = 0
+        while (cur != null && depth < 8) {
+            if (cur is FileNotFoundException) {
+                return true
+            }
+            if (cur is IllegalStateException || cur is IllegalArgumentException) {
+                val msg = cur.message ?: ""
+                if (msg.contains("FileNotFoundException") || msg.contains("Missing file for ")) {
+                    return true
+                }
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
     }
 
     private fun readHttpHeaders(input: BufferedInputStream): String? {

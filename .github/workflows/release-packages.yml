@@ -114,7 +114,9 @@ jobs:
             ninja-build \
             pkg-config \
             libgtk-3-dev \
-            liblzma-dev
+            liblzma-dev \
+            zip \
+            unzip
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -141,9 +143,9 @@ jobs:
         run: |
           TMP_DIR="$(mktemp -d)"
           trap 'rm -rf "$TMP_DIR"' EXIT
-          ARCHIVE="$(echo dist/orcsync-*-linux-*.tar.gz)"
-          (cd dist && sha256sum -c "$(basename "${ARCHIVE}.sha256")")
-          tar -xzf "$ARCHIVE" -C "$TMP_DIR"
+          ARCHIVE="$(echo dist/linux/ORCSync-*.zip)"
+          (cd dist/linux && sha256sum -c "$(basename "${ARCHIVE}.sha256")")
+          unzip -q "$ARCHIVE" -d "$TMP_DIR"
           PKG_DIR="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           test -x "$PKG_DIR/orcsync"
           test -x "$PKG_DIR/orcsync_app"
@@ -158,8 +160,8 @@ jobs:
         with:
           name: orcsync-linux-x86_64
           path: |
-            dist/orcsync-*-linux-*.tar.gz
-            dist/orcsync-*-linux-*.tar.gz.sha256
+            dist/linux/ORCSync-*.zip
+            dist/linux/ORCSync-*.zip.sha256
           if-no-files-found: error
 
   build-android:
@@ -231,21 +233,19 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: ./scripts/build-android-core.sh --rebuild
 
-      - name: Stage versioned APK and checksum
+      - name: Verify versioned APK and checksum
         run: |
           VERSION="${{ needs.prepare.outputs.version }}"
-          mkdir -p dist
-          APK_OUT="orcsync-${VERSION}-android-arm64-v8a.apk"
-          cp orcsync-app/build/app/outputs/flutter-apk/app-release.apk "dist/${APK_OUT}"
-          (cd dist && sha256sum "${APK_OUT}" > "${APK_OUT}.sha256")
+          test -f "dist/android/ORCSync-${VERSION}.apk"
+          (cd dist/android && sha256sum -c "ORCSync-${VERSION}.apk.sha256")
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: orcsync-android-arm64-v8a
           path: |
-            dist/orcsync-*-android-*.apk
-            dist/orcsync-*-android-*.apk.sha256
+            dist/android/ORCSync-*.apk
+            dist/android/ORCSync-*.apk.sha256
           if-no-files-found: error
 
   release:

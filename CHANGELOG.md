@@ -6,6 +6,13 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.3.3] — 2026-12-03
+
+Bugfix release for `orcsync-app` (`0.3.3+6`) and `orcsync-core` (`0.3.3`):
+- **Android SAF missing-file HTTP 404 (`SafBridgeServer.kt`)**: Added `isMissingDocumentException` unwrapping `IllegalStateException` / `IllegalArgumentException` causes from Android `ExternalStorageProvider` (`Missing file for ...` / `FileNotFoundException`) in `handleRead` and `handleStat` so vanished source documents return `404 Not Found` instead of `HTTP 500`.
+- **Non-blocking retirement of vanished/superseded un-spooled deliveries (`orcsync-core`)**: Added `DeliveryState::SkippedMissing` (excluded from `failed_terminal_count` and `pending_count`), opened `open_version_read_stream` *before* writing `PeerRequest::StreamDelivery` in `run_remote_mtls_ingestion` so missing un-spooled files never desynchronize the mTLS stream or block later files in the batch, silently superseded older un-spooled `Pending` deliveries when an in-place edit captures a newer version, and skipped planning un-spooled versions whose indexed file already disappeared (only retiring when the source root itself is `Available`).
+- **Coalesced `source_files_missing` Sync Feed warning + `Acknowledge` (`orcsync-core`, `SyncFeedEventCard`)**: When un-spooled pending files vanish before syncing, records/coalesces an open `Warning` Sync Feed card (`"{N} files missing from {folder}"` with sample filenames) and an **Acknowledge** button (`DismissFeedEvent`) instead of a looping `Send Error` (`transfer_error`) or permanent failed-delivery count.
+
 ### [0.3.2] — 2026-12-02
 
 Bugfix release for `orcsync-app` (`0.3.2+5`) and `orcsync-core` (`0.3.2`):

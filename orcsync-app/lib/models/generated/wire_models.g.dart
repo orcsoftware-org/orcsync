@@ -99,7 +99,8 @@ enum DeliveryStateDto {
   committed('committed'),
   deferredMetadata('deferred_metadata'),
   suspendedUserAction('suspended_user_action'),
-  failedTerminal('failed_terminal');
+  failedTerminal('failed_terminal'),
+  skippedMissing('skipped_missing');
 
   final String wireValue;
   const DeliveryStateDto(this.wireValue);
@@ -918,7 +919,7 @@ final class AgentDiagnosticsReportDto {
     required this.archiveEntriesCount,
     this.availableArchiveBytes,
     required this.certFingerprintBlake3,
-    this.coreVersion = '0.3.2',
+    this.coreVersion = '0.3.3',
     this.defaultDestinationIsAppPrivate = false,
     this.defaultDestinationIsConfigured = false,
     this.defaultDestinationRoot,
@@ -941,7 +942,7 @@ final class AgentDiagnosticsReportDto {
       availableArchiveBytes: (json['available_archive_bytes'] as num?)?.toInt(),
       certFingerprintBlake3: json['cert_fingerprint_blake3'].toString(),
       coreVersion: json['core_version'] == null
-          ? '0.3.2'
+          ? '0.3.3'
           : json['core_version'].toString(),
       defaultDestinationIsAppPrivate:
           json['default_destination_is_app_private'] == null

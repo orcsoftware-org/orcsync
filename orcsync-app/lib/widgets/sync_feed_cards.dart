@@ -297,7 +297,8 @@ class SyncFeedEventCard extends StatelessWidget {
     } else if (event.isOpen &&
         (kind == 'proposal_incoming' ||
             kind == 'proposal_countered' ||
-            kind == 'missing_files_detected')) {
+            kind == 'missing_files_detected' ||
+            kind == 'source_files_missing')) {
       cardTone = OrcCardTone.attention;
     } else if (isIncoming) {
       cardTone = OrcCardTone.incoming;
@@ -318,7 +319,7 @@ class SyncFeedEventCard extends StatelessWidget {
     final String directionLabel = switch (kind) {
       'proposal_incoming' => 'Share Request',
       'proposal_countered' => 'Needs Confirmation',
-      'missing_files_detected' => 'Missing Files',
+      'missing_files_detected' || 'source_files_missing' => 'Missing Files',
       'transfer_error' => isIncoming ? 'Receive Error' : 'Send Error',
       'transfer_batch_received' => 'Received',
       'transfer_batch_sent' => 'Sent',
@@ -515,6 +516,19 @@ class SyncFeedEventCard extends StatelessWidget {
           OrcButton(
             key: Key('feed_dismiss_${event.eventId}'),
             label: 'Dismiss',
+            variant: OrcButtonVariant.steel,
+            size: OrcButtonSize.xs,
+            onPressed: onDismiss,
+          ),
+        );
+      }
+    } else if (kind == 'source_files_missing' && event.isOpen) {
+      if (onDismiss != null) {
+        list.add(
+          OrcButton(
+            key: Key('feed_ack_source_missing_${event.eventId}'),
+            label: 'Acknowledge',
+            icon: Icons.check,
             variant: OrcButtonVariant.steel,
             size: OrcButtonSize.xs,
             onPressed: onDismiss,

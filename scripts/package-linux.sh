@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds and packages a portable Linux x86_64 archive (.tar.gz) containing
-# the Flutter desktop bundle (`orcsync_app`, `lib/`, `data/`), the companion
-# `orcsync-daemon` binary, and an `orcsync` launcher script.
+# Builds and packages a portable Linux x86_64 archive (.zip) into dist/linux/
+# containing the Flutter desktop bundle (`orcsync_app`, `lib/`, `data/`),
+# the companion `orcsync-daemon` binary, and an `orcsync` launcher script.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DAEMON_BIN="$ROOT_DIR/orcsync-core/target/release/orcsync-daemon"
 BUNDLE_DIR="$ROOT_DIR/orcsync-app/build/linux/x64/release/bundle"
-DIST_DIR="$ROOT_DIR/dist"
+DIST_DIR="$ROOT_DIR/dist/linux"
 
 FORCE_REBUILD=0
 for arg in "$@"; do
@@ -32,9 +32,12 @@ if [ -z "$VERSION" ]; then
 fi
 
 ARCH="$(uname -m)"
-PKG_NAME="orcsync-${VERSION}-linux-${ARCH}"
-STAGE_DIR="$DIST_DIR/$PKG_NAME"
-ARCHIVE_PATH="$DIST_DIR/${PKG_NAME}.tar.gz"
+PKG_DIR_NAME="ORCSync-${VERSION}"
+ARCHIVE_NAME="ORCSync-${VERSION}.zip"
+STAGE_PARENT="$(mktemp -d)"
+trap 'rm -rf "$STAGE_PARENT"' EXIT
+STAGE_DIR="$STAGE_PARENT/$PKG_DIR_NAME"
+ARCHIVE_PATH="$DIST_DIR/$ARCHIVE_NAME"
 
 needs_daemon_build=0
 if [ "$FORCE_REBUILD" -eq 1 ] || [ ! -x "$DAEMON_BIN" ]; then
@@ -93,9 +96,10 @@ Notes:
   - Requires GTK 3 runtime libraries (libgtk-3-0) on the host system.
 EOF
 
+mkdir -p "$DIST_DIR"
 rm -f "$ARCHIVE_PATH" "${ARCHIVE_PATH}.sha256"
-tar -C "$DIST_DIR" -czf "$ARCHIVE_PATH" "$PKG_NAME"
-(cd "$DIST_DIR" && sha256sum "${PKG_NAME}.tar.gz" > "${PKG_NAME}.tar.gz.sha256")
+(cd "$STAGE_PARENT" && zip -ryq "$ARCHIVE_PATH" "$PKG_DIR_NAME")
+(cd "$DIST_DIR" && sha256sum "$ARCHIVE_NAME" > "${ARCHIVE_NAME}.sha256")
 
 echo "Packaged portable Linux archive:"
 echo "  $ARCHIVE_PATH"

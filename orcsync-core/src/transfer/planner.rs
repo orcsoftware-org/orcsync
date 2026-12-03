@@ -2,11 +2,13 @@ use super::TransferEngine;
 use crate::archive::merge_provenance_hops;
 use crate::contracts::ContractManager;
 use crate::domain::{
-    ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId, ErrorCode,
-    ScanOutcome, SelectionStartMode,
+    AvailabilityState, ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId,
+    ErrorCode, FileId, ScanOutcome, SelectionStartMode, VersionId,
 };
 use crate::management::location::normalized_file_location_key;
-use crate::persistence::{ActivationBaselineEntry, ArchiveEntryRecord, DeliveryRecord};
+use crate::persistence::{
+    ActivationBaselineEntry, ArchiveEntryRecord, DeliveryRecord, IndexedFileRecord,
+};
 use crate::platform::CancellationFlag;
 use chrono::Utc;
 use std::collections::HashMap;
@@ -225,6 +227,17 @@ impl TransferEngine {
                 .store
                 .list_captured_versions_for_collection(&collection_id)
                 .await?;
+            let indexed_by_id: HashMap<FileId, IndexedFileRecord> = self
+                .store
+                .list_indexed_files(&collection_id)
+                .await?
+                .into_iter()
+                .map(|f| (f.file_id.clone(), f))
+                .collect();
+            let mut latest_version_by_file: HashMap<FileId, VersionId> = HashMap::new();
+            for v in &versions {
+                latest_version_by_file.insert(v.file_id.clone(), v.version_id.clone());
+            }
 
             for ver in versions {
                 // Enforce explicit contract SelectionStartMode (Section 18)
@@ -296,6 +309,22 @@ impl TransferEngine {
                 if let Some(existing) = existing_by_key.remove(&key) {
                     planned.push(existing);
                     continue;
+                }
+
+                // Never plan a brand-new Pending delivery for an un-spooled version if the file
+                // has already disappeared or was superseded by a newer captured version.
+                if ver.spool_object_id.is_none() {
+                    if latest_version_by_file.get(&ver.file_id) != Some(&ver.version_id) {
+                        continue;
+                    }
+                    if indexed_by_id.get(&ver.file_id).is_some_and(|f| {
+                        matches!(
+                            f.availability_state,
+                            AvailabilityState::Disappeared | AvailabilityState::Missed
+                        )
+                    }) {
+                        continue;
+                    }
                 }
 
                 let now = Utc::now();

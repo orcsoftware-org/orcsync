@@ -95,6 +95,7 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 
 ### Key Enums (`src/domain.rs`, serialized `snake_case`)
 - **`ContractState`**: `proposed`, `target_approved`, `needs_confirmation`, `active`, `rejected`, `expired`, `paused`, `revoked`, `suspended_capability_loss`
+- **`DeliveryState`**: `pending`, `offered`, `transferring`, `committed`, `deferred_metadata`, `suspended_user_action`, `failed_terminal`, `skipped_missing`
 - **`SelectionStartMode`**: `include_existing` ("Existing & new files"), `from_activation` ("New files only")
 - **`ErrorCode`**: `unauthorized`, `unsupported_capability`, `missing_permission`, `unavailable_source`, `invalid_metadata`, `source_changed`, `insufficient_space`, `contract_mismatch`, `peer_unavailable`, `integrity_failure`, `validation_error`, `not_found`, `conflict`, `revoked`, `cancelled`, `internal_failure`
 - **`ScanOutcome`**: `complete`, `partial`, `unavailable`, `permission_denied`, `cancelled`

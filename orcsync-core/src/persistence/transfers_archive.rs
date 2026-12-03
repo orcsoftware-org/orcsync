@@ -3,9 +3,9 @@ use super::{
     TargetStagingRecord,
 };
 use crate::domain::{
-    ArchiveEntryId, ArchiveEntryState, ContentDigest, ContractId, CoreError, DeliveryId,
-    DeliveryState, DeviceId, ErrorCode, ExtractedMetadata, MappingId, PublicationState,
-    RefreshRequestId, VersionId,
+    ArchiveEntryId, ArchiveEntryState, CollectionId, ContentDigest, ContractId, CoreError,
+    DeliveryId, DeliveryState, DeviceId, ErrorCode, ExtractedMetadata, FileId, MappingId,
+    PublicationState, RefreshRequestId, VersionId,
 };
 use crate::platform::DurableRecoveryRecord;
 use chrono::{DateTime, Utc};
@@ -218,6 +218,13 @@ impl PersistenceStore {
             match d.state {
                 DeliveryState::Committed => {
                     committed_count += 1;
+                    if all_prior_committed {
+                        watermark = d.journal_seq_no;
+                    }
+                }
+                DeliveryState::SkippedMissing => {
+                    // Retired un-spooled delivery whose source vanished before transfer:
+                    // neither pending nor counted as a failed delivery.
                     if all_prior_committed {
                         watermark = d.journal_seq_no;
                     }
@@ -735,6 +742,116 @@ impl PersistenceStore {
         .execute(&self.pool)
         .await?;
         Ok(removed)
+    }
+
+    /// Marks any `pending` or `deferred_metadata` un-spooled (`spool_object_id IS NULL`)
+    /// deliveries for `file_id` as `skipped_missing`, returning `(contract_id, source_relative_path)`
+    /// for each retired delivery. When `exclude_version_id` is `Some`, deliveries for that
+    /// version are preserved (used when a newer in-place capture supersedes an older un-sent version).
+    pub async fn retire_unspooled_pending_deliveries_for_file(
+        &self,
+        file_id: &FileId,
+        exclude_version_id: Option<&VersionId>,
+        reason: &str,
+    ) -> Result<Vec<(ContractId, String)>, CoreError> {
+        let _guard = self.writer_lock.lock().await;
+        let mut tx = self.pool.begin().await?;
+        let now_str = Utc::now().to_rfc3339();
+        let rows = sqlx::query(
+            "SELECT d.delivery_id, d.contract_id, d.source_relative_path
+             FROM deliveries d
+             JOIN captured_versions cv ON d.version_id = cv.version_id
+             WHERE cv.file_id = ?
+               AND cv.spool_object_id IS NULL
+               AND d.state IN ('pending', 'deferred_metadata')
+               AND (? IS NULL OR d.version_id != ?)",
+        )
+        .bind(file_id.as_str())
+        .bind(exclude_version_id.map(VersionId::as_str))
+        .bind(exclude_version_id.map(VersionId::as_str))
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let mut retired = Vec::with_capacity(rows.len());
+        for row in rows {
+            let did: String = row.get("delivery_id");
+            let cid = ContractId::new(row.get::<String, _>("contract_id"))?;
+            let rel: String = row.get("source_relative_path");
+            sqlx::query(
+                "UPDATE deliveries
+                 SET state = 'skipped_missing',
+                     last_error_code = 'unavailable_source',
+                     last_error_message = ?,
+                     updated_at = ?
+                 WHERE delivery_id = ?",
+            )
+            .bind(reason)
+            .bind(&now_str)
+            .bind(&did)
+            .execute(&mut *tx)
+            .await?;
+            retired.push((cid, rel));
+        }
+        tx.commit().await?;
+        Ok(retired)
+    }
+
+    /// Returns `(collection_id, relative_path, journal_seq_no, byte_len)` if `file_id`'s latest
+    /// captured version is un-spooled (`spool_object_id IS NULL`) and has no `deliveries` row yet.
+    pub async fn latest_unplanned_unspooled_version_for_file(
+        &self,
+        file_id: &FileId,
+    ) -> Result<Option<(CollectionId, String, i64, u64)>, CoreError> {
+        let row = sqlx::query(
+            "SELECT cv.version_id, cv.collection_id, cv.relative_path, cv.journal_seq_no, cv.byte_len, cv.spool_object_id
+             FROM captured_versions cv
+             WHERE cv.file_id = ?
+             ORDER BY cv.journal_seq_no DESC, cv.version_id DESC
+             LIMIT 1",
+        )
+        .bind(file_id.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        let spool: Option<String> = r.get("spool_object_id");
+        if spool.is_some() {
+            return Ok(None);
+        }
+        let vid: String = r.get("version_id");
+        let existing_delivery = sqlx::query(
+            "SELECT 1 FROM deliveries WHERE version_id = ? LIMIT 1",
+        )
+        .bind(&vid)
+        .fetch_optional(&self.pool)
+        .await?;
+        if existing_delivery.is_some() {
+            return Ok(None);
+        }
+        let col_id = CollectionId::new(r.get::<String, _>("collection_id"))?;
+        let rel: String = r.get("relative_path");
+        let seq_no: i64 = r.get("journal_seq_no");
+        let byte_len = r.get::<i64, _>("byte_len").max(0) as u64;
+        Ok(Some((col_id, rel, seq_no, byte_len)))
+    }
+
+    pub async fn mark_delivery_skipped_missing(
+        &self,
+        delivery_id: &DeliveryId,
+        attempt_count: u32,
+        reason: &str,
+    ) -> Result<(), CoreError> {
+        self.update_delivery_progress(
+            delivery_id,
+            DeliveryState::SkippedMissing,
+            0,
+            attempt_count,
+            Some(ErrorCode::UnavailableSource),
+            Some(reason),
+            None,
+        )
+        .await
     }
 }
 

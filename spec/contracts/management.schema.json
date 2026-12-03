@@ -114,7 +114,7 @@
           "type": "string"
         },
         "core_version": {
-          "default": "0.3.2",
+          "default": "0.3.3",
           "type": "string"
         },
         "default_destination_is_app_private": {
@@ -916,7 +916,8 @@
         "committed",
         "deferred_metadata",
         "suspended_user_action",
-        "failed_terminal"
+        "failed_terminal",
+        "skipped_missing"
       ],
       "type": "string"
     },

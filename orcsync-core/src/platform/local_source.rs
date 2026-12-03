@@ -399,7 +399,15 @@ impl SourceAdapter for LocalFilesystemSourceAdapter {
     ) -> Result<Box<dyn AsyncRead + Unpin + Send>, CoreError> {
         let _ = self.stat_entry(entry_ref).await?;
         let path = self.resolve_safe_path(&entry_ref.0)?;
-        let mut file = tokio::fs::File::open(&path).await?;
+        let mut file = tokio::fs::File::open(&path).await.map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                CoreError::new(ErrorCode::UnavailableSource, "Source entry disappeared")
+            } else if e.kind() == std::io::ErrorKind::PermissionDenied {
+                CoreError::new(ErrorCode::MissingPermission, "Source entry permission denied")
+            } else {
+                CoreError::from(e)
+            }
+        })?;
         if offset > 0 {
             file.seek(std::io::SeekFrom::Start(offset)).await?;
         }

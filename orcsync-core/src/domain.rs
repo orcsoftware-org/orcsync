@@ -623,6 +623,7 @@ pub enum DeliveryState {
     DeferredMetadata,
     SuspendedUserAction,
     FailedTerminal,
+    SkippedMissing,
 }
 
 impl DeliveryState {
@@ -635,6 +636,7 @@ impl DeliveryState {
             Self::DeferredMetadata => "deferred_metadata",
             Self::SuspendedUserAction => "suspended_user_action",
             Self::FailedTerminal => "failed_terminal",
+            Self::SkippedMissing => "skipped_missing",
         }
     }
 
@@ -647,6 +649,7 @@ impl DeliveryState {
             "deferred_metadata" => Ok(Self::DeferredMetadata),
             "suspended_user_action" => Ok(Self::SuspendedUserAction),
             "failed_terminal" => Ok(Self::FailedTerminal),
+            "skipped_missing" => Ok(Self::SkippedMissing),
             other => Err(CoreError::new(
                 ErrorCode::ValidationError,
                 format!("Unknown delivery state: {other}"),

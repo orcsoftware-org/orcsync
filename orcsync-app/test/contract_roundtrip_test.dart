@@ -130,7 +130,7 @@ void main() {
     final diag = await api.getDiagnostics();
     expect(diag.deviceId, equals('dev_local_1'));
     expect(diag.platform, equals(TargetPlatformDto.ubuntu));
-    expect(diag.coreVersion, equals('0.3.2'));
+    expect(diag.coreVersion, equals(kOrcsyncAppVersion));
 
     // 2. Single-items list response unwrap
     final peers = await api.listTrustedPeers();

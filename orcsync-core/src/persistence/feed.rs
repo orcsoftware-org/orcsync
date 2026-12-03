@@ -374,6 +374,172 @@ impl PersistenceStore {
 
         Ok(created)
     }
+
+    /// Inserts or coalesces an open `Warning` Sync Feed card for un-spooled source files that
+    /// vanished before transfer (`event_kind = "source_files_missing"`), accumulating filenames
+    /// across syncs until the user taps **Acknowledge**.
+    pub async fn record_source_files_missing_warning(
+        &self,
+        contract_id: &ContractId,
+        missing_paths: &[String],
+    ) -> Result<Option<SyncFeedEventRecord>, CoreError> {
+        if missing_paths.is_empty() {
+            return Ok(None);
+        }
+
+        let rev = self.get_latest_contract_revision(contract_id).await?;
+        let peer_device_id = rev.as_ref().map(|r| r.target_device_id.clone());
+        let mapping_label = rev
+            .as_ref()
+            .and_then(|r| crate::contracts::ContractManager::parse_stored_document(r).ok())
+            .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
+
+        let collection_label: Option<String> = sqlx::query(
+            "SELECT sc.label
+             FROM contract_local_bindings b
+             JOIN source_collections sc ON sc.collection_id = b.source_collection_id
+             WHERE b.contract_id = ? AND b.source_collection_id IS NOT NULL
+             LIMIT 1",
+        )
+        .bind(contract_id.as_str())
+        .fetch_optional(&self.pool)
+        .await?
+        .and_then(|r| r.get::<Option<String>, _>("label"))
+        .filter(|s| !s.trim().is_empty());
+
+        let folder_label = collection_label
+            .clone()
+            .or_else(|| mapping_label.clone())
+            .unwrap_or_else(|| "source folder".to_string());
+
+        let dedup_key = format!("source_missing:{}", contract_id.as_str());
+        let now_str = Utc::now().to_rfc3339();
+        let _guard = self.writer_lock.lock().await;
+        let mut tx = self.pool.begin().await?;
+
+        let existing = sqlx::query(
+            "SELECT event_id, payload_json FROM sync_feed_events
+             WHERE dedup_key = ? AND action_state = 'open'
+             LIMIT 1",
+        )
+        .bind(&dedup_key)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let mut merged_paths: Vec<String> = Vec::new();
+        let mut prior_extra_count = 0usize;
+        if let Some(ref row) = existing {
+            let raw_payload: String = row.get("payload_json");
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw_payload) {
+                if let Some(arr) = val.get("missing_paths").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        if let Some(s) = item.as_str() {
+                            if !s.is_empty() && !merged_paths.iter().any(|p| p == s) {
+                                merged_paths.push(s.to_string());
+                            }
+                        }
+                    }
+                }
+                if let Some(prev_count) = val.get("file_count").and_then(|v| v.as_u64()) {
+                    prior_extra_count = (prev_count as usize).saturating_sub(merged_paths.len());
+                }
+            }
+        }
+
+        let mut newly_added = 0usize;
+        for p in missing_paths {
+            if p.is_empty() {
+                continue;
+            }
+            if !merged_paths.iter().any(|x| x == p) {
+                if merged_paths.len() < 500 {
+                    merged_paths.push(p.clone());
+                } else {
+                    newly_added += 1;
+                }
+            }
+        }
+        let total_count = merged_paths.len() + prior_extra_count + newly_added;
+        if total_count == 0 {
+            tx.rollback().await?;
+            return Ok(None);
+        }
+
+        let sample_files: Vec<String> = merged_paths
+            .iter()
+            .take(3)
+            .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
+            .collect();
+        let title = format!(
+            "{} {} missing from {}",
+            total_count,
+            if total_count == 1 { "file" } else { "files" },
+            folder_label
+        );
+        let detail = "Removed or moved before syncing. Acknowledge to clear this notice.";
+        let payload_json = serde_json::json!({
+            "contract_id": contract_id.as_str(),
+            "folder_name": folder_label,
+            "file_count": total_count,
+            "sample_files": sample_files,
+            "missing_paths": merged_paths,
+        })
+        .to_string();
+
+        let saved_event_id = if let Some(row) = existing {
+            let event_id: String = row.get("event_id");
+            sqlx::query(
+                "UPDATE sync_feed_events
+                 SET severity = 'warning',
+                     peer_device_id = COALESCE(?, peer_device_id),
+                     mapping_label = COALESCE(?, mapping_label),
+                     title = ?,
+                     detail = ?,
+                     payload_json = ?,
+                     updated_at = ?
+                 WHERE event_id = ?",
+            )
+            .bind(peer_device_id.as_ref().map(DeviceId::as_str))
+            .bind(&mapping_label)
+            .bind(&title)
+            .bind(detail)
+            .bind(&payload_json)
+            .bind(&now_str)
+            .bind(&event_id)
+            .execute(&mut *tx)
+            .await?;
+            event_id
+        } else {
+            let event_id = format!("fev_{}", uuid::Uuid::new_v4().simple());
+            sqlx::query(
+                "INSERT INTO sync_feed_events (
+                    event_id, event_kind, direction, severity, action_state, dedup_key,
+                    peer_device_id, contract_id, mapping_label, title, detail, payload_json,
+                    created_at, updated_at
+                 ) VALUES (?, 'source_files_missing', 'outgoing', 'warning', 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&event_id)
+            .bind(&dedup_key)
+            .bind(peer_device_id.as_ref().map(DeviceId::as_str))
+            .bind(contract_id.as_str())
+            .bind(&mapping_label)
+            .bind(&title)
+            .bind(detail)
+            .bind(&payload_json)
+            .bind(&now_str)
+            .bind(&now_str)
+            .execute(&mut *tx)
+            .await?;
+            event_id
+        };
+
+        let saved_row = sqlx::query("SELECT * FROM sync_feed_events WHERE event_id = ?")
+            .bind(&saved_event_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        parse_sync_feed_row(&saved_row).map(Some)
+    }
 }
 
 fn parse_sync_feed_row(r: &sqlx::sqlite::SqliteRow) -> Result<SyncFeedEventRecord, CoreError> {

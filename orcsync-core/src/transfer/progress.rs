@@ -167,6 +167,18 @@ impl ActiveTransferGuard {
             }
         }
     }
+
+    pub fn skip_file(&self, skipped_bytes: u64) {
+        if let Ok(mut guard) = self.tracker.entries.write() {
+            if let Some(entry) = guard.get_mut(&self.key) {
+                entry.snapshot.batch_files_total =
+                    entry.snapshot.batch_files_total.saturating_sub(1);
+                entry.snapshot.batch_bytes_total =
+                    entry.snapshot.batch_bytes_total.saturating_sub(skipped_bytes);
+                entry.snapshot.updated_at = Utc::now();
+            }
+        }
+    }
 }
 
 impl Drop for ActiveTransferGuard {

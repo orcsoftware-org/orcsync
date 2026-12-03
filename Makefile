@@ -42,13 +42,13 @@ daemon: ## Build release orcsync-daemon binary for Linux desktop
 run-linux: ## Build (if stale) and run Linux desktop app (optional: REBUILD=1 INSTANCE=node-a DISPLAY_NAME="PC A")
 	./scripts/run-ubuntu-instance.sh $(CORE_BUILD_FLAGS) $(INSTANCE) $(if $(DISPLAY_NAME),"$(DISPLAY_NAME)",) $(if $(DATA_DIR),"$(DATA_DIR)",)
 
-linux-package: ## Build portable Linux x86_64 tar.gz bundle into dist/ (optional: REBUILD=1)
+linux-package: ## Build portable Linux x86_64 zip bundle into dist/linux/ (optional: REBUILD=1)
 	./scripts/package-linux.sh $(CORE_BUILD_FLAGS)
 
 android-core: ## Cross-compile liborcsync_core.so (arm64-v8a) into orcsync-app jniLibs (optional: REBUILD=1)
 	./scripts/build-android-core.sh --core-only $(CORE_BUILD_FLAGS)
 
-android-apk: ## Build Android native core (if stale) and release APK (optional: REBUILD=1)
+android-apk: ## Build Android native core (if stale) and release APK into dist/android/ (optional: REBUILD=1)
 	./scripts/build-android-core.sh $(CORE_BUILD_FLAGS)
 
 clean-android-core: ## Remove generated Android jniLibs native binaries

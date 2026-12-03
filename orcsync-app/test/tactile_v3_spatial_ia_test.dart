@@ -1293,4 +1293,89 @@ void main() {
       expect(oliveText.style?.color, equals(tokens.oliveOn));
     },
   );
+
+  testWidgets(
+    'v0.3.3: source_files_missing renders amber Warning card with Acknowledge button and dismisses cleanly',
+    (tester) async {
+      final now = DateTime.now().toUtc();
+      final backend = FakeOrcsyncBackend(
+        syncFeedEvents: [
+          {
+            'seq_no': 10,
+            'event_id': 'ev_src_missing_1',
+            'event_kind': 'source_files_missing',
+            'direction': 'outgoing',
+            'severity': 'warning',
+            'action_state': 'open',
+            'dedup_key': 'source_missing:con_1',
+            'peer_device_id': 'peer_1',
+            'contract_id': 'con_1',
+            'mapping_label': 'Camera',
+            'title': '2 files missing from Camera',
+            'detail':
+                'Removed or moved before syncing. Acknowledge to clear this notice.',
+            'payload_json': jsonEncode({
+              'contract_id': 'con_1',
+              'folder_name': 'Camera',
+              'file_count': 2,
+              'sample_files': ['PXL_1.jpg', 'PXL_2.jpg'],
+            }),
+            'created_at': now.toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
+        ],
+      );
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: Scaffold(
+            body: AnimatedBuilder(
+              animation: controller,
+              builder: (_, _) => SyncScreen(
+                controller: controller,
+                onOpenLogs: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final card = find.byKey(const Key('feed_event_ev_src_missing_1'));
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text('2 files missing from Camera'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text('PXL_1.jpg, PXL_2.jpg'),
+        ),
+        findsOneWidget,
+      );
+
+      final ackBtn = find.byKey(const Key('feed_ack_source_missing_ev_src_missing_1'));
+      expect(ackBtn, findsOneWidget);
+      await tester.tap(ackBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        backend.sentCommands.where((c) => c['cmd'] == 'dismiss_feed_event'),
+        hasLength(1),
+      );
+      expect(ackBtn, findsNothing);
+
+      controller.dispose();
+    },
+  );
 }

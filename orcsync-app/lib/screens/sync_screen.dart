@@ -314,7 +314,8 @@ class _SyncScreenState extends State<SyncScreen> {
       if (mounted) {
         showAppSnack(
           context,
-          ev.eventKind == 'missing_files_detected'
+          ev.eventKind == 'missing_files_detected' ||
+                  ev.eventKind == 'source_files_missing'
               ? 'Missing files acknowledged and cleared.'
               : 'Notice dismissed.',
         );

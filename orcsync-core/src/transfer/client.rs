@@ -7,7 +7,8 @@ use super::{
 use crate::archive::{ArchiveManager, DeliveryManifestOffer, ManifestAdmissionOutcome};
 use crate::contracts::ContractManager;
 use crate::domain::{
-    ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId, ErrorCode,
+    AvailabilityState, ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId,
+    ErrorCode,
 };
 use crate::identity::{
     extract_peer_cert_fingerprint, extract_peer_cert_pem, DeviceIdentity, IdentityManager,
@@ -248,7 +249,14 @@ impl TransferEngine {
             .await?;
         let pending_deliveries: Vec<DeliveryRecord> = planned
             .iter()
-            .filter(|d| d.state != DeliveryState::Committed && d.state != DeliveryState::FailedTerminal)
+            .filter(|d| {
+                !matches!(
+                    d.state,
+                    DeliveryState::Committed
+                        | DeliveryState::FailedTerminal
+                        | DeliveryState::SkippedMissing
+                )
+            })
             .cloned()
             .collect();
 
@@ -436,6 +444,7 @@ impl TransferEngine {
         let mut deferred_count = 0u64;
         let mut rejected_count = 0u64;
         let mut bytes_sent = 0u64;
+        let mut skipped_missing_paths: Vec<String> = Vec::new();
         let mut stream_buf = vec![0u8; STREAM_IO_BUFFER_BYTES];
 
         // Step 4-7: Stream raw unencoded binary bytes directly over mTLS and await durable CommitAcknowledgement
@@ -498,6 +507,58 @@ impl TransferEngine {
                             CoreError::new(ErrorCode::NotFound, "Captured version missing")
                         })?;
                     let remaining_len = d.byte_len.saturating_sub(*resume_offset);
+                    // Open the source stream BEFORE sending `StreamDelivery` so a missing
+                    // un-spooled file never desynchronizes the mTLS stream or blocks later files.
+                    let mut maybe_reader = if remaining_len > 0 {
+                        match self.open_version_read_stream(&ver, *resume_offset).await {
+                            Ok(reader) => Some(reader),
+                            Err(err)
+                                if matches!(
+                                    err.code,
+                                    ErrorCode::UnavailableSource | ErrorCode::NotFound
+                                ) && ver.spool_object_id.is_none() =>
+                            {
+                                let root_available = {
+                                    let adapter = self
+                                        .source_adapters
+                                        .read()
+                                        .await
+                                        .get(&ver.collection_id)
+                                        .cloned();
+                                    match adapter {
+                                        Some(a) => {
+                                            a.check_availability().await
+                                                == AvailabilityState::Available
+                                        }
+                                        None => false,
+                                    }
+                                };
+                                if root_available {
+                                    self.store
+                                        .mark_delivery_skipped_missing(
+                                            &d.delivery_id,
+                                            d.attempt_count + 1,
+                                            &err.message,
+                                        )
+                                        .await?;
+                                    skipped_missing_paths.push(d.source_relative_path.clone());
+                                    if let Some(ref g) = transfer_guard {
+                                        g.skip_file(remaining_len);
+                                    }
+                                    continue;
+                                }
+                                self.record_remote_delivery_error(d, &err).await?;
+                                return Err(err);
+                            }
+                            Err(err) => {
+                                self.record_remote_delivery_error(d, &err).await?;
+                                return Err(err);
+                            }
+                        }
+                    } else {
+                        None
+                    };
+
                     if let Some(ref g) = transfer_guard {
                         g.start_file(
                             short_file_name(&d.source_relative_path),
@@ -522,8 +583,7 @@ impl TransferEngine {
                     )
                     .await?;
 
-                    if remaining_len > 0 {
-                        let mut reader = self.open_version_read_stream(&ver, *resume_offset).await?;
+                    if let Some(ref mut reader) = maybe_reader {
                         let mut left = remaining_len;
                         while left > 0 {
                             cancel.check()?;
@@ -660,6 +720,13 @@ impl TransferEngine {
                     }
                 }
             }
+        }
+
+        if !skipped_missing_paths.is_empty() {
+            let _ = self
+                .store
+                .record_source_files_missing_warning(contract_id, &skipped_missing_paths)
+                .await;
         }
 
         Ok(TransferRunSummary {

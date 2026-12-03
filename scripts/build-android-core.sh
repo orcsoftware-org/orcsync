@@ -82,4 +82,20 @@ fi
 echo "Building ORCSync Android APK..."
 (cd "$ROOT_DIR/orcsync-app" && flutter build apk --release)
 
-echo "Done! APK is at: $ROOT_DIR/orcsync-app/build/app/outputs/flutter-apk/app-release.apk"
+APP_VERSION_RAW="$(grep -E '^version:' "$ROOT_DIR/orcsync-app/pubspec.yaml" | head -n 1 | sed -E 's/^version:\s*([^ #]+).*/\1/')"
+VERSION="${APP_VERSION_RAW%%+*}"
+if [ -z "$VERSION" ]; then
+  VERSION="0.0.0"
+fi
+
+SRC_APK="$ROOT_DIR/orcsync-app/build/app/outputs/flutter-apk/app-release.apk"
+ANDROID_DIST_DIR="$ROOT_DIR/dist/android"
+DIST_APK="$ANDROID_DIST_DIR/ORCSync-${VERSION}.apk"
+mkdir -p "$ANDROID_DIST_DIR"
+cp -f "$SRC_APK" "$DIST_APK"
+(cd "$ANDROID_DIST_DIR" && sha256sum "ORCSync-${VERSION}.apk" > "ORCSync-${VERSION}.apk.sha256")
+
+echo "Done! APK is at: $SRC_APK"
+echo "Packaged Android APK:"
+echo "  $DIST_APK"
+echo "  ${DIST_APK}.sha256"

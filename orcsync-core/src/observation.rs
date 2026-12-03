@@ -1,8 +1,8 @@
 use crate::contracts::ContractManager;
 use crate::domain::{
-    AvailabilityState, CollectionId, CoreError, ErrorCode, FileId, ObservationEventType,
-    RenameHandlingPolicy, ScanOutcome, ScanRunId, SelectionStartMode, SpoolObjectId,
-    StreamingHasher, VersionId,
+    AvailabilityState, CollectionId, ContractId, CoreError, ErrorCode, FileId,
+    ObservationEventType, RenameHandlingPolicy, ScanOutcome, ScanRunId, SelectionStartMode,
+    SpoolObjectId, StreamingHasher, VersionId,
 };
 use crate::metadata::{extract_metadata_bounded, MAX_METADATA_INSPECTION_BYTES};
 use crate::persistence::{
@@ -369,6 +369,14 @@ impl ObservationEngine {
                             .await
                         {
                             Ok(ver) => {
+                                let _ = self
+                                    .store
+                                    .retire_unspooled_pending_deliveries_for_file(
+                                        &updated_file.file_id,
+                                        Some(&ver.version_id),
+                                        "Superseded by newer file version",
+                                    )
+                                    .await;
                                 let content_changed = prev_digest.as_ref() != Some(&ver.content_digest);
                                 if content_changed || prev_digest.is_none() {
                                     modified_detected += 1;
@@ -480,6 +488,14 @@ impl ObservationEngine {
                         .await
                     {
                         Ok(ver) => {
+                            let _ = self
+                                .store
+                                .retire_unspooled_pending_deliveries_for_file(
+                                    &moved_record.file_id,
+                                    Some(&ver.version_id),
+                                    "Superseded by newer file version",
+                                )
+                                .await;
                             versions_captured += 1;
                             bytes_captured_in_batch = bytes_captured_in_batch.saturating_add(ver.byte_len);
                         }
@@ -605,6 +621,7 @@ impl ObservationEngine {
         // Section 7: "A partial scan MUST NOT mark unvisited entries as confirmed absent."
         // Only mark unvisited entries as Disappeared when outcome == ScanOutcome::Complete and not paused mid-batch!
         if enum_res.outcome == ScanOutcome::Complete && !cancel.is_cancelled() && !paused_for_batch_limit {
+            let mut missing_by_contract: BTreeMap<ContractId, Vec<String>> = BTreeMap::new();
             for (_, mut unvisited) in by_rel_path {
                 if !seen_file_ids.contains(&unvisited.file_id)
                     && unvisited.availability_state != AvailabilityState::Disappeared
@@ -622,7 +639,63 @@ impl ObservationEngine {
                             None,
                         )
                         .await?;
+                    let retired = self
+                        .store
+                        .retire_unspooled_pending_deliveries_for_file(
+                            &unvisited.file_id,
+                            None,
+                            "Source file disappeared before transfer",
+                        )
+                        .await?;
+                    if !retired.is_empty() {
+                        for (cid, rel) in retired {
+                            missing_by_contract.entry(cid).or_default().push(rel);
+                        }
+                    } else if let Some((col_id, rel, seq_no, byte_len)) = self
+                        .store
+                        .latest_unplanned_unspooled_version_for_file(&unvisited.file_id)
+                        .await?
+                    {
+                        for rev in self.store.list_all_active_contracts().await? {
+                            let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+                                continue;
+                            };
+                            for mapping in &doc.source_mappings {
+                                let bound = self
+                                    .store
+                                    .get_contract_mapping_binding(
+                                        &rev.contract_id,
+                                        &mapping.mapping_id,
+                                    )
+                                    .await?;
+                                if !matches!(
+                                    bound,
+                                    Some((Some(ref bound_col), _)) if *bound_col == col_id
+                                ) {
+                                    continue;
+                                }
+                                if mapping.selection_start_mode
+                                    == SelectionStartMode::FromActivation
+                                    && seq_no <= rev.activated_at_seq_no
+                                {
+                                    continue;
+                                }
+                                if mapping.matches_file(&rel, byte_len) {
+                                    missing_by_contract
+                                        .entry(rev.contract_id.clone())
+                                        .or_default()
+                                        .push(rel.clone());
+                                }
+                            }
+                        }
+                    }
                 }
+            }
+            for (cid, paths) in missing_by_contract {
+                let _ = self
+                    .store
+                    .record_source_files_missing_warning(&cid, &paths)
+                    .await;
             }
         }
 

@@ -13,9 +13,10 @@ use orcsync_core::contracts::{
     CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
 };
 use orcsync_core::domain::{
-    ArchiveEntryState, CollectionId, CollisionPolicy, ContractId, DurabilityGuarantee, ErrorCode,
-    MappingId, MissingMetadataPolicy, RenameHandlingPolicy, SelectionStartMode,
-    SyncFeedActionState, SyncFeedFilter, TargetNamingPolicy,
+    ArchiveEntryState, CollectionId, CollisionPolicy, ContractId, DeliveryState,
+    DurabilityGuarantee, ErrorCode, MappingId, MissingMetadataPolicy, RenameHandlingPolicy,
+    SelectionStartMode, SyncFeedActionState, SyncFeedFilter, SyncFeedSeverity,
+    TargetNamingPolicy,
 };
 use orcsync_core::management::{
     AuthenticatedManagementEnvelope, ManagementRequest, ManagementResponse, OrcsyncAgent,
@@ -1035,4 +1036,410 @@ async fn pause_and_resume_preserve_contract_list_order() {
     .await;
     assert_eq!(list_ids().await, vec![cid2, cid1]);
 }
+
+#[tokio::test]
+async fn unspooled_disappeared_file_retires_to_skipped_missing_with_coalesced_warning() {
+    let (_d_s, sender, tok_s, addr_s) = boot_node("MissingSrcSender").await;
+    let (_d_r, receiver, tok_r, addr_r) = boot_node("MissingSrcRecv").await;
+    pair_bidirectional(&sender, &tok_s, addr_s, &receiver, &tok_r, addr_r).await;
+
+    let src = TempDir::new().unwrap();
+    let dst = TempDir::new().unwrap();
+    let (cid, col, _) = create_active_sync(
+        &sender,
+        &tok_s,
+        &receiver,
+        &tok_r,
+        src.path(),
+        dst.path(),
+        "Camera",
+        SelectionStartMode::IncludeExisting,
+        keep_folders_rule(),
+        None,
+    )
+    .await;
+
+    std::fs::write(src.path().join("kept.jpg"), b"kept-photo-bytes").unwrap();
+    std::fs::write(src.path().join("vanished.jpg"), b"vanished-photo-bytes").unwrap();
+
+    // Capture with direct_stream_no_spool = true (matching Android behavior)
+    let scan_opts = ScanAndCaptureOptions {
+        direct_stream_no_spool: true,
+        ..Default::default()
+    };
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col.clone(),
+            options: scan_opts.clone(),
+        },
+    )
+    .await;
+
+    // Simulate file removed/moved between scan and remote transfer
+    std::fs::remove_file(src.path().join("vanished.jpg")).unwrap();
+
+    let summary = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunRemoteIngestion {
+            target_addr: String::new(),
+            contract_id: cid.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    {
+        ManagementResponse::TransferCompleted(s) => s,
+        other => panic!("expected TransferCompleted, got {other:?}"),
+    };
+    assert_eq!(summary.deliveries_committed, 1);
+    assert!(dst.path().join("kept.jpg").exists());
+
+    // Progress must have 0 pending and 0 failed_terminal
+    let prog = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::GetContractProgress {
+            contract_id: cid.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    {
+        ManagementResponse::ContractProgress(p) => p,
+        other => panic!("unexpected progress: {other:?}"),
+    };
+    assert_eq!(prog.committed_count, 1);
+    assert_eq!(prog.pending_count, 0);
+    assert_eq!(prog.failed_terminal_count, 0);
+
+    // Delivery for vanished.jpg must be SkippedMissing
+    let deliveries = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::ListDeliveries {
+            contract_id: cid.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    {
+        ManagementResponse::Deliveries { items } => items,
+        other => panic!("unexpected deliveries: {other:?}"),
+    };
+    let vanished_del = deliveries
+        .iter()
+        .find(|d| d.source_relative_path == "vanished.jpg")
+        .expect("vanished.jpg delivery exists");
+    assert_eq!(vanished_del.state, DeliveryState::SkippedMissing);
+
+    // Second un-spooled file captured, then disappears before next scan -> coalesces into same card
+    std::fs::write(src.path().join("vanished2.jpg"), b"second-vanished").unwrap();
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col.clone(),
+            options: scan_opts.clone(),
+        },
+    )
+    .await;
+    std::fs::remove_file(src.path().join("vanished2.jpg")).unwrap();
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col.clone(),
+            options: scan_opts.clone(),
+        },
+    )
+    .await;
+
+    let (feed_items, open_cnt) = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::QuerySyncFeed {
+            before_seq: None,
+            limit: Some(50),
+            filter: Some(SyncFeedFilter::All),
+            peer_device_id: None,
+            contract_id: Some(cid.clone()),
+        },
+    )
+    .await
+    {
+        ManagementResponse::SyncFeedPage {
+            items,
+            open_attention_count,
+            ..
+        } => (items, open_attention_count),
+        other => panic!("unexpected feed page: {other:?}"),
+    };
+    assert_eq!(open_cnt, 1);
+    assert!(
+        !feed_items.iter().any(|e| e.event_kind == "transfer_error"),
+        "missing un-spooled source file must not emit transfer_error"
+    );
+    let warnings: Vec<_> = feed_items
+        .iter()
+        .filter(|e| e.event_kind == "source_files_missing")
+        .collect();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].severity, SyncFeedSeverity::Warning);
+    assert_eq!(warnings[0].action_state, SyncFeedActionState::Open);
+    assert!(warnings[0].title.starts_with("2 files missing from "));
+    let payload: serde_json::Value = serde_json::from_str(&warnings[0].payload_json).unwrap();
+    assert_eq!(payload["file_count"].as_u64(), Some(2));
+
+    // Acknowledge / dismiss clears open attention count and future syncs stay quiet
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::DismissFeedEvent {
+            event_id: warnings[0].event_id.clone(),
+        },
+    )
+    .await;
+
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col.clone(),
+            options: scan_opts,
+        },
+    )
+    .await;
+    let rerun = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunRemoteIngestion {
+            target_addr: String::new(),
+            contract_id: cid.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    {
+        ManagementResponse::TransferCompleted(s) => s,
+        other => panic!("unexpected rerun: {other:?}"),
+    };
+    assert_eq!(rerun.deliveries_committed, 1);
+
+    let after_open = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::QuerySyncFeed {
+            before_seq: None,
+            limit: Some(50),
+            filter: Some(SyncFeedFilter::NeedsAttention),
+            peer_device_id: None,
+            contract_id: Some(cid),
+        },
+    )
+    .await
+    {
+        ManagementResponse::SyncFeedPage {
+            items,
+            open_attention_count,
+            ..
+        } => (items, open_attention_count),
+        other => panic!("unexpected feed after dismiss: {other:?}"),
+    };
+    assert_eq!(after_open.1, 0);
+    assert!(after_open.0.is_empty());
+}
+
+#[tokio::test]
+async fn already_committed_deleted_file_emits_no_source_missing_warning() {
+    let (_d_s, sender, tok_s, addr_s) = boot_node("CommittedDelSender").await;
+    let (_d_r, receiver, tok_r, addr_r) = boot_node("CommittedDelRecv").await;
+    pair_bidirectional(&sender, &tok_s, addr_s, &receiver, &tok_r, addr_r).await;
+
+    let src = TempDir::new().unwrap();
+    let dst = TempDir::new().unwrap();
+    let (cid, col, _) = create_active_sync(
+        &sender,
+        &tok_s,
+        &receiver,
+        &tok_r,
+        src.path(),
+        dst.path(),
+        "Camera",
+        SelectionStartMode::IncludeExisting,
+        keep_folders_rule(),
+        None,
+    )
+    .await;
+
+    std::fs::write(src.path().join("already_sent.jpg"), b"saved-bytes").unwrap();
+    let scan_opts = ScanAndCaptureOptions {
+        direct_stream_no_spool: true,
+        ..Default::default()
+    };
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col.clone(),
+            options: scan_opts.clone(),
+        },
+    )
+    .await;
+    let summary = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunRemoteIngestion {
+            target_addr: String::new(),
+            contract_id: cid.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    {
+        ManagementResponse::TransferCompleted(s) => s,
+        other => panic!("unexpected transfer: {other:?}"),
+    };
+    assert_eq!(summary.deliveries_committed, 1);
+
+    // Now delete the already-committed source file and rescan
+    std::fs::remove_file(src.path().join("already_sent.jpg")).unwrap();
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col,
+            options: scan_opts,
+        },
+    )
+    .await;
+
+    let items = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::QuerySyncFeed {
+            before_seq: None,
+            limit: Some(50),
+            filter: Some(SyncFeedFilter::All),
+            peer_device_id: None,
+            contract_id: Some(cid),
+        },
+    )
+    .await
+    {
+        ManagementResponse::SyncFeedPage { items, .. } => items,
+        other => panic!("unexpected feed: {other:?}"),
+    };
+    assert!(
+        !items.iter().any(|e| e.event_kind == "source_files_missing"),
+        "deleting an already-sent file must not warn"
+    );
+}
+
+#[tokio::test]
+async fn in_place_edit_supersedes_pending_unspooled_delivery_cleanly() {
+    let (_d_s, sender, tok_s, addr_s) = boot_node("EditSupersedeSender").await;
+    let (_d_r, receiver, tok_r, addr_r) = boot_node("EditSupersedeRecv").await;
+    pair_bidirectional(&sender, &tok_s, addr_s, &receiver, &tok_r, addr_r).await;
+
+    let src = TempDir::new().unwrap();
+    let dst = TempDir::new().unwrap();
+    let (cid, col, _) = create_active_sync(
+        &sender,
+        &tok_s,
+        &receiver,
+        &tok_r,
+        src.path(),
+        dst.path(),
+        "Camera",
+        SelectionStartMode::IncludeExisting,
+        keep_folders_rule(),
+        None,
+    )
+    .await;
+
+    let photo = src.path().join("rotated.jpg");
+    std::fs::write(&photo, b"original-longer-photo-bytes-v1").unwrap();
+    let scan_opts = ScanAndCaptureOptions {
+        direct_stream_no_spool: true,
+        ..Default::default()
+    };
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col.clone(),
+            options: scan_opts.clone(),
+        },
+    )
+    .await;
+
+    // Rotate/overwrite in-place with shorter bytes BEFORE sending V1
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&photo, b"rotated-v2").unwrap();
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunScanAndCapture {
+            collection_id: col,
+            options: scan_opts,
+        },
+    )
+    .await;
+
+    let summary = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RunRemoteIngestion {
+            target_addr: String::new(),
+            contract_id: cid.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    {
+        ManagementResponse::TransferCompleted(s) => s,
+        other => panic!("unexpected transfer: {other:?}"),
+    };
+    assert_eq!(summary.deliveries_committed, 1);
+    assert_eq!(std::fs::read(dst.path().join("rotated.jpg")).unwrap(), b"rotated-v2");
+
+    let prog = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::GetContractProgress {
+            contract_id: cid.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    {
+        ManagementResponse::ContractProgress(p) => p,
+        other => panic!("unexpected progress: {other:?}"),
+    };
+    assert_eq!(prog.failed_terminal_count, 0);
+    assert_eq!(prog.pending_count, 0);
+
+    let items = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::QuerySyncFeed {
+            before_seq: None,
+            limit: Some(50),
+            filter: Some(SyncFeedFilter::All),
+            peer_device_id: None,
+            contract_id: Some(cid),
+        },
+    )
+    .await
+    {
+        ManagementResponse::SyncFeedPage { items, .. } => items,
+        other => panic!("unexpected feed: {other:?}"),
+    };
+    assert!(!items.iter().any(|e| e.event_kind == "source_files_missing"));
+    assert!(!items.iter().any(|e| e.event_kind == "transfer_error"));
+}
+
 

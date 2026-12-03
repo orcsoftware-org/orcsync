@@ -1,0 +1,263 @@
+name: Build & Release Packages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Create tag v<version> and publish GitHub Release if tag does not exist yet'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Resolve Version & Release Status
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version and tag existence
+        id: meta
+        run: |
+          CORE_VERSION="$(grep -E '^version\s*=' orcsync-core/Cargo.toml | head -n 1 | sed -E 's/^version\s*=\s*"([^"]+)".*/\1/')"
+          APP_VERSION_RAW="$(grep -E '^version:' orcsync-app/pubspec.yaml | head -n 1 | sed -E 's/^version:\s*([^ #]+).*/\1/')"
+          APP_VERSION="${APP_VERSION_RAW%%+*}"
+
+          if [ -z "$CORE_VERSION" ]; then
+            echo "Error: could not read version from orcsync-core/Cargo.toml" >&2
+            exit 1
+          fi
+          if [ "$CORE_VERSION" != "$APP_VERSION" ]; then
+            echo "Error: version mismatch between orcsync-core/Cargo.toml ($CORE_VERSION) and orcsync-app/pubspec.yaml ($APP_VERSION)" >&2
+            exit 1
+          fi
+
+          TAG="v${CORE_VERSION}"
+          TAG_EXISTS="false"
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            TAG_EXISTS="true"
+          fi
+
+          SHOULD_RELEASE="false"
+          if [ "$TAG_EXISTS" = "false" ]; then
+            if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+              SHOULD_RELEASE="true"
+            elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish_release }}" = "true" ]; then
+              SHOULD_RELEASE="true"
+            fi
+          fi
+
+          echo "version=${CORE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${CORE_VERSION}, tag=${TAG}, tag_exists=${TAG_EXISTS}, should_release=${SHOULD_RELEASE}"
+
+  check:
+    name: Analyze, Contracts & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: orcsync-core
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Fetch Flutter dependencies
+        working-directory: orcsync-app
+        run: flutter pub get
+
+      - name: Run static analysis, contract checks, and tests
+        run: make check
+
+  build-linux:
+    name: Linux Portable (x86_64)
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: orcsync-core
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Fetch Flutter dependencies
+        working-directory: orcsync-app
+        run: flutter pub get
+
+      - name: Build portable Linux archive
+        run: ./scripts/package-linux.sh --rebuild
+
+      - name: Verify portable Linux archive
+        run: |
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          ARCHIVE="$(echo dist/orcsync-*-linux-*.tar.gz)"
+          (cd dist && sha256sum -c "$(basename "${ARCHIVE}.sha256")")
+          tar -xzf "$ARCHIVE" -C "$TMP_DIR"
+          PKG_DIR="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          test -x "$PKG_DIR/orcsync"
+          test -x "$PKG_DIR/orcsync_app"
+          test -x "$PKG_DIR/orcsync-daemon"
+          test -d "$PKG_DIR/lib"
+          test -d "$PKG_DIR/data"
+          test -f "$PKG_DIR/README.txt"
+          "$PKG_DIR/orcsync-daemon" --version
+
+      - name: Upload Linux portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orcsync-linux-x86_64
+          path: |
+            dist/orcsync-*-linux-*.tar.gz
+            dist/orcsync-*-linux-*.tar.gz.sha256
+          if-no-files-found: error
+
+  build-android:
+    name: Android APK (arm64-v8a)
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform & NDK
+        run: |
+          set +o pipefail
+          yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('orcsync-app/android/**/*.gradle*', 'orcsync-app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install Rust toolchain & Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: orcsync-core
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Fetch Flutter dependencies
+        working-directory: orcsync-app
+        run: flutter pub get
+
+      - name: Build Android native core and release APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: ./scripts/build-android-core.sh --rebuild
+
+      - name: Stage versioned APK and checksum
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
+          mkdir -p dist
+          APK_OUT="orcsync-${VERSION}-android-arm64-v8a.apk"
+          cp orcsync-app/build/app/outputs/flutter-apk/app-release.apk "dist/${APK_OUT}"
+          (cd dist && sha256sum "${APK_OUT}" > "${APK_OUT}.sha256")
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orcsync-android-arm64-v8a
+          path: |
+            dist/orcsync-*-android-*.apk
+            dist/orcsync-*-android-*.apk.sha256
+          if-no-files-found: error
+
+  release:
+    name: Tag & Publish GitHub Release
+    needs: [prepare, check, build-linux, build-android]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create tag and GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ORCSync ${{ needs.prepare.outputs.tag }}
+          generate_release_notes: true
+          files: dist/*

@@ -7,7 +7,7 @@ DATA_DIR ?=
 
 CORE_BUILD_FLAGS := $(if $(filter 1 true yes,$(REBUILD)),--rebuild,)
 
-.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux android-core android-apk clean-android-core
+.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux linux-package android-core android-apk clean-android-core
 
 help: ## Show available targets
 	@echo "ORCSync build & development targets:"
@@ -41,6 +41,9 @@ daemon: ## Build release orcsync-daemon binary for Linux desktop
 
 run-linux: ## Build (if stale) and run Linux desktop app (optional: REBUILD=1 INSTANCE=node-a DISPLAY_NAME="PC A")
 	./scripts/run-ubuntu-instance.sh $(CORE_BUILD_FLAGS) $(INSTANCE) $(if $(DISPLAY_NAME),"$(DISPLAY_NAME)",) $(if $(DATA_DIR),"$(DATA_DIR)",)
+
+linux-package: ## Build portable Linux x86_64 tar.gz bundle into dist/ (optional: REBUILD=1)
+	./scripts/package-linux.sh $(CORE_BUILD_FLAGS)
 
 android-core: ## Cross-compile liborcsync_core.so (arm64-v8a) into orcsync-app jniLibs (optional: REBUILD=1)
 	./scripts/build-android-core.sh --core-only $(CORE_BUILD_FLAGS)

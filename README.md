@@ -110,11 +110,11 @@ To run an isolated local test instance with its own data directory and display n
 make run-linux INSTANCE=node-a DISPLAY_NAME="Desktop A"
 ```
 
-### Build the Headless Daemon Only
+### Build the Headless Daemon or Portable Linux Bundle
 
 ```bash
-make daemon
-# Binary output: orcsync-core/target/release/orcsync-daemon
+make daemon         # Build only orcsync-core/target/release/orcsync-daemon
+make linux-package  # Package portable dist/orcsync-<version>-linux-<arch>.tar.gz
 ```
 
 ### Build for Android
@@ -125,6 +125,11 @@ Cross-compiles `liborcsync_core.so` (`arm64-v8a`) into `orcsync-app/android/app/
 make android-core   # Build only liborcsync_core.so
 make android-apk    # Build native core (if stale) + release APK
 ```
+
+### GitHub Actions & Prebuilt Packages
+
+- [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs `make check` (`flutter analyze`, contract drift/round-trip checks, and all Rust & Flutter tests) on pull requests to `main` and manual dispatch.
+- [`.github/workflows/release-packages.yml`](./.github/workflows/release-packages.yml) builds the portable Linux `x86_64` `.tar.gz` bundle and Android `arm64-v8a` `.apk` (plus `.sha256` checksums) on every push/PR merge to `main` (and manual dispatch). When the version in [`orcsync-core/Cargo.toml`](./orcsync-core/Cargo.toml) and [`orcsync-app/pubspec.yaml`](./orcsync-app/pubspec.yaml) does not yet have a `v<version>` tag on GitHub and all checks/builds pass, it automatically creates the `v<version>` tag and publishes a GitHub Release with both packages attached.
 
 ---
 

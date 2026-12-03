@@ -102,9 +102,9 @@ make android-apk        # ensures liborcsync_core.so is fresh, then runs flutter
 | [spec/plans/0006-conflict-policies-aliases-cycle-safety-and-sync-feed-plan.md](./spec/plans/0006-conflict-policies-aliases-cycle-safety-and-sync-feed-plan.md) | **Completed** | 4-phase implementation plan for ADR-0006 (Migration v10, collision policies, cycle prevention, Sync Feed + ADR-0004 codegen). |
 | [spec/adr/0007-tactile-v3-design-system-and-spatial-ia.md](./spec/adr/0007-tactile-v3-design-system-and-spatial-ia.md) | **Implemented** (Phases 1–6) | Tactile v3 Design System (Dark default + Light), 3-tab spatial IA (`Devices \| Sync \| Folders`), chat-aligned lazy Sync Feed, collapsible Devices + full-page `DeviceDetailScreen`, directional `FoldersScreen`, ADR-0006 collision/cycle UI controls, and Logs relocated into Settings. |
 | [spec/plans/0007-tactile-v3-design-system-and-spatial-ia-plan.md](./spec/plans/0007-tactile-v3-design-system-and-spatial-ia-plan.md) | **Completed** | 6-phase implementation plan for ADR-0007 (theme & primitives, 3-tab shell & Settings, Devices/DeviceDetail, Sync Feed, Folders & secondary flows, tests & docs). |
-| [spec/prompts/2026-12-01.md](./spec/prompts/2026-12-01.md) | Reference notes | Version suffix, deleted-file stuck error, custom device aliases, and Tactile v3 redesign notes feeding ADR-0006 & ADR-0007. |
-| [spec/prompts/2026-11-29.md](./spec/prompts/2026-11-29.md) | Reference notes | Android fixes already shipped in commit `ce8784e`; Linux post-sync migration fed ADR-0002. |
-| [spec/prompts/2026-11-30.md](./spec/prompts/2026-11-30.md) | Reference notes | `FromActivation` baseline bug fixed (Migration 9); Android receiver storage & `Open Folder` issues fed ADR-0003. |
+| [prompts/2026-12-01.md](./spec/prompts/2026-12-01.md) | Reference notes | Version suffix, deleted-file stuck error, custom device aliases, and Tactile v3 redesign notes feeding ADR-0006 & ADR-0007. |
+| [prompts/2026-11-29.md](./spec/prompts/2026-11-29.md) | Reference notes | Android fixes already shipped in commit `ce8784e`; Linux post-sync migration fed ADR-0002. |
+| [prompts/2026-11-30.md](./spec/prompts/2026-11-30.md) | Reference notes | `FromActivation` baseline bug fixed (Migration 9); Android receiver storage & `Open Folder` issues fed ADR-0003. |
 
 ---
 

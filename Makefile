@@ -20,7 +20,7 @@ test: test-core test-app ## Run Rust core and Flutter app test suites
 test-core: ## Run orcsync-core Rust tests
 	cd orcsync-core && cargo test
 
-test-app: ## Run orcsync-app Flutter tests
+test-app: daemon ## Run orcsync-app Flutter tests (ensures release orcsync-daemon exists for e2e tests)
 	cd orcsync-app && flutter test
 
 analyze: ## Run flutter analyze on orcsync-app

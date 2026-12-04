@@ -399,7 +399,12 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  14,
+                  16,
+                  scrollBottomPadding(context),
+                ),
                 children: [
                   // 1. Identity & Alias Card
                   _sectionLabel(context, 'Identity & Alias'),

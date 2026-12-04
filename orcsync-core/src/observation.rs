@@ -471,7 +471,7 @@ impl ObservationEngine {
 
                 let content_possibly_changed = old_record.byte_len != desc.byte_len;
                 if options.capture_enabled
-                    && (options.rename_policy == RenameHandlingPolicy::CreateNewEntry
+                    && (options.rename_policy != RenameHandlingPolicy::ProvenanceEventOnly
                         || content_possibly_changed)
                 {
                     match self

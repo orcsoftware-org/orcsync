@@ -48,13 +48,7 @@ pub fn default_organization_presets() -> Vec<OrganizationPresetRecord> {
             subtitle: "Original folders".to_string(),
             icon_key: "folder_copy".to_string(),
             default_destination_root: None,
-            routing_rule: RoutingRule {
-                template: "{rel_dir}/{filename}".to_string(),
-                missing_metadata_policy: MissingMetadataPolicy::RouteToFallbackDir(
-                    "UNSORTED/{rel_dir}/{filename}".to_string(),
-                ),
-                ..RoutingRule::default()
-            },
+            routing_rule: RoutingRule::default(),
             max_accepted_file_bytes: None,
             sort_order: 10,
             created_at: now,
@@ -84,7 +78,13 @@ pub fn default_organization_presets() -> Vec<OrganizationPresetRecord> {
             subtitle: "PHOTO / 2026-11".to_string(),
             icon_key: "perm_media".to_string(),
             default_destination_root: None,
-            routing_rule: RoutingRule::default(),
+            routing_rule: RoutingRule {
+                template: "{category}/{yyyy}-{mm}/{filename}".to_string(),
+                missing_metadata_policy: MissingMetadataPolicy::RouteToFallbackDir(
+                    "{category}/UNSORTED/{filename}".to_string(),
+                ),
+                ..RoutingRule::default()
+            },
             max_accepted_file_bytes: None,
             sort_order: 30,
             created_at: now,

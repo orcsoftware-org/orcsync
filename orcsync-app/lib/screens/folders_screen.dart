@@ -545,7 +545,12 @@ class _FoldersScreenState extends State<FoldersScreen> {
           onRefresh: () => controller.refreshAll(),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              scrollBottomPadding(context, hasFab: true),
+            ),
             children: [
               // Top bar: segmented filter + clickable Default Save Root indicator
               OrcSegmentedControl<_FolderFilter>(

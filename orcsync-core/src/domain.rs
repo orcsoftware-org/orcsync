@@ -490,8 +490,10 @@ pub enum ObservationEventType {
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RenameHandlingPolicy {
-    /// Creates a new logical archive entry (reusing stored content bytes where applicable).
+    /// Renames or moves the previously synced file on the receiver when content is unchanged.
     #[default]
+    RenameExisting,
+    /// Creates a new logical archive entry (reusing stored content bytes where applicable).
     CreateNewEntry,
     /// Records a provenance event only without creating a duplicate logical archive entry.
     ProvenanceEventOnly,
@@ -875,11 +877,11 @@ impl MigrationItemState {
 #[serde(rename_all = "snake_case")]
 pub enum CollisionPolicy {
     /// Leave existing file untouched; save incoming file with sortable `_YYYYMMDDHHMMSS` suffix.
-    #[default]
     AddTimestamp,
     /// Archive previous tracked file with `_YYYYMMDDHHMMSS` suffix and publish incoming file at canonical path.
     RenameAndReplace,
     /// Replace existing tracked file from the same contract in place (falls back to `AddTimestamp` for unrelated files).
+    #[default]
     Replace,
 }
 

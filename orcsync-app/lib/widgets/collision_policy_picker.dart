@@ -66,10 +66,10 @@ class CollisionPolicyPicker extends StatelessWidget {
         const SizedBox(height: 10),
         _optionTile(
           context,
-          key: const Key('collision_policy_add_timestamp'),
-          policy: CollisionPolicyDto.addTimestamp,
-          title: 'Keep both (timestamp new)',
-          subtitle: 'Default • Keeps existing file untouched; new copy gets _YYYYMMDDHHMMSS',
+          key: const Key('collision_policy_replace'),
+          policy: CollisionPolicyDto.replace,
+          title: 'Replace existing file',
+          subtitle: 'Default • Overwrites the previous synced copy (unrelated or locally edited files are never overwritten)',
         ),
         const SizedBox(height: 8),
         _optionTile(
@@ -82,10 +82,10 @@ class CollisionPolicyPicker extends StatelessWidget {
         const SizedBox(height: 8),
         _optionTile(
           context,
-          key: const Key('collision_policy_replace'),
-          policy: CollisionPolicyDto.replace,
-          title: 'Replace existing file',
-          subtitle: 'Overwrites the previous synced copy (unrelated or locally edited files are never overwritten)',
+          key: const Key('collision_policy_add_timestamp'),
+          policy: CollisionPolicyDto.addTimestamp,
+          title: 'Keep both (timestamp new)',
+          subtitle: 'Keeps existing file untouched; new copy gets _YYYYMMDDHHMMSS',
         ),
         const SizedBox(height: 10),
         OrcWell(

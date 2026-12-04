@@ -263,7 +263,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  14,
+                  16,
+                  scrollBottomPadding(context),
+                ),
                 children: [
                   _sectionLabel(context, 'This Device'),
                   OrcCard(

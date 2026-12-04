@@ -484,7 +484,12 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                scrollBottomPadding(context),
+              ),
               children: [
                 // 1-Click Incoming Pairing Request Cards (visible on either tab!)
                 for (final req in _incomingRequests)

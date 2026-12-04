@@ -1339,6 +1339,223 @@ async fn already_committed_deleted_file_emits_no_source_missing_warning() {
 }
 
 #[tokio::test]
+async fn default_policies_replace_changed_files_and_rename_renamed_files_without_bloat() {
+    let (_d_s, sender, tok_s, addr_s) = boot_node("SensibleSender").await;
+    let (_d_r, receiver, tok_r, addr_r) = boot_node("SensibleRecv").await;
+    pair_bidirectional(&sender, &tok_s, addr_s, &receiver, &tok_r, addr_r).await;
+
+    let src = TempDir::new().unwrap();
+    let dst = TempDir::new().unwrap();
+
+    // Register collection and propose contract with default RenameHandlingPolicy (RenameExisting),
+    // approved with RoutingRule::default() (Keep Folders) and collision_policy: None (default Replace).
+    let (cid, col, _mid) = create_active_sync(
+        &sender,
+        &tok_s,
+        &receiver,
+        &tok_r,
+        src.path(),
+        dst.path(),
+        "Photos",
+        SelectionStartMode::IncludeExisting,
+        RoutingRule::default(),
+        None,
+    )
+    .await;
+
+    // 1. Default RenameHandlingPolicy on proposal is RenameExisting, default CollisionPolicy is Replace
+    let pol = receiver
+        .store()
+        .list_contract_local_routing_policies(&cid)
+        .await
+        .unwrap();
+    assert_eq!(pol[0].collision_policy, CollisionPolicy::Replace);
+    assert_eq!(pol[0].routing_rule.template, "{rel_dir}/{filename}");
+
+    // 2. Initial sync of nested file keeps original folder structure
+    std::fs::create_dir_all(src.path().join("Trips")).unwrap();
+    std::fs::write(src.path().join("Trips/photo.jpg"), b"v1-photo-payload").unwrap();
+    assert_eq!(
+        scan_and_send(&sender, &tok_s, &col, &cid).await.deliveries_committed,
+        1
+    );
+    assert_eq!(
+        std::fs::read(dst.path().join("Trips/photo.jpg")).unwrap(),
+        b"v1-photo-payload"
+    );
+
+    // 3. Modifying the file replaces the old copy in place under default CollisionPolicy::Replace
+    std::fs::write(src.path().join("Trips/photo.jpg"), b"v2-updated-payload").unwrap();
+    assert_eq!(
+        scan_and_send(&sender, &tok_s, &col, &cid).await.deliveries_committed,
+        2
+    );
+    assert_eq!(
+        std::fs::read(dst.path().join("Trips/photo.jpg")).unwrap(),
+        b"v2-updated-payload"
+    );
+    let active_after_edit = receiver
+        .store()
+        .list_active_archive_entries_for_contract(&cid)
+        .await
+        .unwrap();
+    assert_eq!(active_after_edit.len(), 1);
+    assert_eq!(active_after_edit[0].routed_relative_path, "Trips/photo.jpg");
+
+    // 4. Verify RenameHandlingPolicy::RenameExisting renames on receiver with 0 bytes transferred
+    let cid_ren = ContractId::generate();
+    let mid_ren = MappingId::new("map_ren").unwrap();
+    let src_ren = TempDir::new().unwrap();
+    let dst_ren = TempDir::new().unwrap();
+    let col_ren = match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::RegisterLocalSourceCollection {
+            label: "RenameFolder".to_string(),
+            path: src_ren.path().to_string_lossy().to_string(),
+        },
+    )
+    .await
+    {
+        ManagementResponse::SourceCollectionRegistered(o) => o.collection_id,
+        other => panic!("unexpected register: {other:?}"),
+    };
+    let prop_ren = ContractDocument {
+        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
+        protocol_version: CURRENT_PROTOCOL_VERSION,
+        contract_id: cid_ren.clone(),
+        revision: 1,
+        source_device_id: sender.current_identity().await.metadata.device_id,
+        target_device_id: receiver.current_identity().await.metadata.device_id,
+        expires_at: None,
+        source_mappings: vec![SourceMappingOffer {
+            mapping_id: mid_ren.clone(),
+            label: "RenameFolder".to_string(),
+            selection_start_mode: SelectionStartMode::IncludeExisting,
+            rename_policy: RenameHandlingPolicy::default(),
+            include_extensions: Vec::new(),
+            max_file_bytes: None,
+            offered_metadata_fields: vec!["fs.mtime".to_string()],
+        }],
+        target_terms: BTreeMap::new(),
+    };
+    assert_eq!(prop_ren.source_mappings[0].rename_policy, RenameHandlingPolicy::RenameExisting);
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::ProposeContract {
+            proposal: prop_ren.clone(),
+            local_source_bindings: BTreeMap::from([(mid_ren.clone(), col_ren.clone())]),
+        },
+    )
+    .await;
+    exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::SubmitProposalToPeer {
+            contract_id: cid_ren.clone(),
+            revision: 1,
+        },
+    )
+    .await;
+    let terms_ren = BTreeMap::from([(
+        mid_ren.clone(),
+        TargetMappingTerms {
+            mapping_id: mid_ren.clone(),
+            routing_rule: None,
+            naming_policy: TargetNamingPolicy::default(),
+            required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
+            max_accepted_file_bytes: None,
+        },
+    )]);
+    exec(
+        &receiver,
+        &tok_r,
+        ManagementRequest::TargetApproveContract {
+            proposal: prop_ren,
+            target_terms: terms_ren,
+            local_target_endpoints: BTreeMap::from([(
+                mid_ren.clone(),
+                dst_ren.path().to_string_lossy().to_string(),
+            )]),
+            local_routing_rules: BTreeMap::from([(mid_ren, RoutingRule::default())]),
+            preset_id: Some("preset_keep_folders".to_string()),
+            share_layout_preview_with_sender: false,
+            collision_policy: None,
+        },
+    )
+    .await;
+    let _ = exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::SyncAndConfirmContractWithPeer {
+            contract_id: cid_ren.clone(),
+            revision: 1,
+        },
+    )
+    .await;
+
+    std::fs::write(src_ren.path().join("draft.txt"), b"important-rename-payload").unwrap();
+    let first = scan_and_send(&sender, &tok_s, &col_ren, &cid_ren).await;
+    assert_eq!(first.deliveries_committed, 1);
+    assert!(dst_ren.path().join("draft.txt").exists());
+
+    // Rename draft.txt -> final.txt on sender without modifying bytes
+    std::fs::create_dir_all(src_ren.path().join("Published")).unwrap();
+    std::fs::rename(
+        src_ren.path().join("draft.txt"),
+        src_ren.path().join("Published/final.txt"),
+    )
+    .unwrap();
+    let rename_run = scan_and_send(&sender, &tok_s, &col_ren, &cid_ren).await;
+    assert_eq!(rename_run.deliveries_committed, 2);
+    assert_eq!(
+        rename_run.bytes_sent_in_session, 0,
+        "rename must move the existing file on receiver without re-transferring bytes"
+    );
+    assert!(
+        !dst_ren.path().join("draft.txt").exists(),
+        "old path must not remain as duplicate on receiver"
+    );
+    assert_eq!(
+        std::fs::read(dst_ren.path().join("Published/final.txt")).unwrap(),
+        b"important-rename-payload"
+    );
+    let active_ren = receiver
+        .store()
+        .list_active_archive_entries_for_contract(&cid_ren)
+        .await
+        .unwrap();
+    assert_eq!(active_ren.len(), 1);
+    assert_eq!(active_ren[0].routed_relative_path, "Published/final.txt");
+
+    // Safety guard: if receiver's copy was modified externally, a subsequent rename MUST NOT
+    // overwrite or delete the user-edited file on receiver; instead it transfers the renamed copy cleanly.
+    std::fs::write(
+        dst_ren.path().join("Published/final.txt"),
+        b"locally-edited-by-user-do-not-lose",
+    )
+    .unwrap();
+    std::fs::rename(
+        src_ren.path().join("Published/final.txt"),
+        src_ren.path().join("Published/final_v2.txt"),
+    )
+    .unwrap();
+    let fallback_run = scan_and_send(&sender, &tok_s, &col_ren, &cid_ren).await;
+    assert_eq!(fallback_run.deliveries_committed, 3);
+    assert!(fallback_run.bytes_sent_in_session > 0);
+    assert_eq!(
+        std::fs::read(dst_ren.path().join("Published/final.txt")).unwrap(),
+        b"locally-edited-by-user-do-not-lose"
+    );
+    assert_eq!(
+        std::fs::read(dst_ren.path().join("Published/final_v2.txt")).unwrap(),
+        b"important-rename-payload"
+    );
+}
+
+
+#[tokio::test]
 async fn in_place_edit_supersedes_pending_unspooled_delivery_cleanly() {
     let (_d_s, sender, tok_s, addr_s) = boot_node("EditSupersedeSender").await;
     let (_d_r, receiver, tok_r, addr_r) = boot_node("EditSupersedeRecv").await;

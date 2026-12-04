@@ -429,9 +429,8 @@ impl PersistenceStore {
             .await?
             .and_then(|r| r.try_get::<String, _>("collision_policy").ok());
             match existing {
-                Some(raw) => crate::domain::CollisionPolicy::parse(&raw)
-                    .unwrap_or(crate::domain::CollisionPolicy::AddTimestamp),
-                None => crate::domain::CollisionPolicy::AddTimestamp,
+                Some(raw) => crate::domain::CollisionPolicy::parse(&raw).unwrap_or_default(),
+                None => crate::domain::CollisionPolicy::default(),
             }
         };
 

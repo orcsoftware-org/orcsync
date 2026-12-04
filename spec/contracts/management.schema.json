@@ -114,7 +114,7 @@
           "type": "string"
         },
         "core_version": {
-          "default": "0.3.3",
+          "default": "0.3.4",
           "type": "string"
         },
         "default_destination_is_app_private": {
@@ -485,7 +485,7 @@
       "properties": {
         "collision_policy": {
           "$ref": "#/$defs/CollisionPolicy",
-          "default": "add_timestamp"
+          "default": "replace"
         },
         "contract_id": {
           "type": "string"
@@ -5149,6 +5149,11 @@
     "RenameHandlingPolicy": {
       "description": "Configurable per-contract mapping behavior when a file is renamed/moved with unchanged content (Section 18).",
       "oneOf": [
+        {
+          "const": "rename_existing",
+          "description": "Renames or moves the previously synced file on the receiver when content is unchanged.",
+          "type": "string"
+        },
         {
           "const": "create_new_entry",
           "description": "Creates a new logical archive entry (reusing stored content bytes where applicable).",

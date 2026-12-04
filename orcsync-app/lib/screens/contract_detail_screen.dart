@@ -303,7 +303,12 @@ class ContractDetailScreen extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  scrollBottomPadding(context),
+                ),
                 children: [
                   Card(
                     child: Padding(
@@ -579,7 +584,7 @@ class ContractDetailScreen extends StatelessWidget {
                           ListTile(
                             title: const Text('Organization layout (private)'),
                             subtitle: Text(
-                              contract.routingTemplate ?? '{category}/{yyyy}-{mm}/{filename}',
+                              contract.routingTemplate ?? '{rel_dir}/{filename}',
                               style: const TextStyle(fontFamily: 'monospace'),
                             ),
                             trailing: TextButton(
@@ -624,7 +629,7 @@ class ContractDetailScreen extends StatelessWidget {
                             child: CollisionPolicyPicker(
                               compact: true,
                               value: contract.localPolicy?.collisionPolicy ??
-                                  CollisionPolicyDto.addTimestamp,
+                                  CollisionPolicyDto.replace,
                               onChanged: (next) async {
                                 try {
                                   await controller.updateContractLocalPolicy(

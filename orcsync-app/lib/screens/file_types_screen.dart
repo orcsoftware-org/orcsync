@@ -253,7 +253,12 @@ class FileTypesScreen extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  scrollBottomPadding(context, hasFab: true),
+                ),
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),

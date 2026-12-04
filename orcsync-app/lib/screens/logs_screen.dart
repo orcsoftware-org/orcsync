@@ -201,7 +201,12 @@ class _LogsScreenState extends State<LogsScreen> {
                   child: SelectionArea(
                     child: ListView.builder(
                       controller: _scrollCtrl,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: EdgeInsets.fromLTRB(
+                        12,
+                        10,
+                        12,
+                        scrollBottomPadding(context, minExtra: 48),
+                      ),
                       itemCount: lines.length,
                       itemBuilder: (context, idx) {
                         final line = lines[idx];

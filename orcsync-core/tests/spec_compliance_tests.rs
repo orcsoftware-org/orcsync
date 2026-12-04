@@ -359,7 +359,7 @@ async fn test_local_vertical_slice_source_deletion_guarantee_and_rename_policies
 
     let catalog = store.list_archive_entries().await.unwrap();
     assert_eq!(catalog.len(), 1);
-    assert_eq!(catalog[0].routed_relative_path, "PHOTO/2026-11/IMG_1234.jpg");
+    assert_eq!(catalog[0].routed_relative_path, "IMG_1234.jpg");
 
     // Behavioral Guarantee #1: Source deletion MUST NOT delete committed archive entries!
     tokio::fs::remove_file(&photo_path).await.unwrap();
@@ -385,7 +385,7 @@ async fn test_local_vertical_slice_source_deletion_guarantee_and_rename_policies
         tokio::fs::read(&exported_path).await.unwrap(),
         jpeg_bytes
     );
-    assert_eq!(exported_rec.routed_relative_path, "PHOTO/2026-11/IMG_1234.jpg");
+    assert_eq!(exported_rec.routed_relative_path, "IMG_1234.jpg");
 }
 
 #[tokio::test]
@@ -665,6 +665,7 @@ async fn test_publication_fault_injection_crash_recovery_and_catalog_rebuild() {
         refresh_request_id: None,
         replaces_archive_entry_id: None,
         provenance_hops: Vec::new(),
+        rename_from_delivery_id: None,
     };
 
     let outcome = archive.admit_delivery_offer(&offer, 1024).await.unwrap();
@@ -748,7 +749,7 @@ async fn test_publication_fault_injection_crash_recovery_and_catalog_rebuild() {
     assert!(recovered >= 1);
     let entries = store.list_archive_entries().await.unwrap();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].routed_relative_path, "DOCUMENT/2026-11/spec.txt");
+    assert_eq!(entries[0].routed_relative_path, "docs/spec.txt");
 
     // 5. Test full catalog rebuild from `.orcsync_internal/recovery/*.json` into a fresh SQLite DB (Section 14 & 17)
     let fresh_store = PersistenceStore::open_in_memory().await.unwrap();

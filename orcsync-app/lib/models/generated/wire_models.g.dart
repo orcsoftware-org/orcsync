@@ -344,6 +344,7 @@ enum RefreshRequestStatusDto {
 }
 
 enum RenameHandlingPolicyDto {
+  renameExisting('rename_existing'),
   createNewEntry('create_new_entry'),
   provenanceEventOnly('provenance_event_only');
 
@@ -919,7 +920,7 @@ final class AgentDiagnosticsReportDto {
     required this.archiveEntriesCount,
     this.availableArchiveBytes,
     required this.certFingerprintBlake3,
-    this.coreVersion = '0.3.3',
+    this.coreVersion = '0.3.4',
     this.defaultDestinationIsAppPrivate = false,
     this.defaultDestinationIsConfigured = false,
     this.defaultDestinationRoot,
@@ -942,7 +943,7 @@ final class AgentDiagnosticsReportDto {
       availableArchiveBytes: (json['available_archive_bytes'] as num?)?.toInt(),
       certFingerprintBlake3: json['cert_fingerprint_blake3'].toString(),
       coreVersion: json['core_version'] == null
-          ? '0.3.3'
+          ? '0.3.4'
           : json['core_version'].toString(),
       defaultDestinationIsAppPrivate:
           json['default_destination_is_app_private'] == null
@@ -1275,7 +1276,7 @@ final class ContractLocalRoutingPolicyRecordDto {
   final String updatedAt;
 
   const ContractLocalRoutingPolicyRecordDto({
-    this.collisionPolicy = CollisionPolicyDto.addTimestamp,
+    this.collisionPolicy = CollisionPolicyDto.replace,
     required this.contractId,
     required this.mappingId,
     this.presetId,
@@ -1289,7 +1290,7 @@ final class ContractLocalRoutingPolicyRecordDto {
   ) {
     return ContractLocalRoutingPolicyRecordDto(
       collisionPolicy: json['collision_policy'] == null
-          ? CollisionPolicyDto.addTimestamp
+          ? CollisionPolicyDto.replace
           : CollisionPolicyDto.fromWire(json['collision_policy'].toString()),
       contractId: json['contract_id'].toString(),
       mappingId: json['mapping_id'].toString(),

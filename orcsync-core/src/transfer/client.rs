@@ -8,7 +8,7 @@ use crate::archive::{ArchiveManager, DeliveryManifestOffer, ManifestAdmissionOut
 use crate::contracts::ContractManager;
 use crate::domain::{
     AvailabilityState, ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId,
-    ErrorCode,
+    ErrorCode, MappingId, RenameHandlingPolicy,
 };
 use crate::identity::{
     extract_peer_cert_fingerprint, extract_peer_cert_pem, DeviceIdentity, IdentityManager,
@@ -29,6 +29,40 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
 impl TransferEngine {
+    async fn resolve_rename_from_delivery_id(
+        &self,
+        rename_policy: RenameHandlingPolicy,
+        delivery: &DeliveryRecord,
+        known_file_id: Option<&crate::domain::FileId>,
+    ) -> Result<Option<DeliveryId>, CoreError> {
+        if rename_policy != RenameHandlingPolicy::RenameExisting {
+            return Ok(None);
+        }
+        let file_id = match known_file_id {
+            Some(fid) => fid.clone(),
+            None => match self.store.get_captured_version(&delivery.version_id).await? {
+                Some(ver) => ver.file_id,
+                None => return Ok(None),
+            },
+        };
+        if let Some((prev_dlv_id, prev_rel_path)) = self
+            .store
+            .find_latest_committed_delivery_for_file(
+                &delivery.contract_id,
+                &delivery.mapping_id,
+                &file_id,
+                &delivery.content_digest,
+                &delivery.delivery_id,
+            )
+            .await?
+        {
+            if prev_rel_path != delivery.source_relative_path {
+                return Ok(Some(prev_dlv_id));
+            }
+        }
+        Ok(None)
+    }
+
     /// Executes a local vertical-slice ingestion pass directly into a local `ArchiveManager` without networking (Milestone B).
     pub async fn run_local_ingestion(
         &self,
@@ -43,6 +77,12 @@ impl TransferEngine {
             .get_contract_revision(contract_id, revision)
             .await?
             .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract revision not found"))?;
+        let doc = ContractManager::parse_stored_document(&stored)?;
+        let rename_policy_by_mapping: BTreeMap<MappingId, RenameHandlingPolicy> = doc
+            .source_mappings
+            .iter()
+            .map(|m| (m.mapping_id.clone(), m.rename_policy))
+            .collect();
         let planned = self
             .plan_deliveries_for_contract(contract_id, revision)
             .await?;
@@ -66,6 +106,13 @@ impl TransferEngine {
                 .ok_or_else(|| {
                     CoreError::new(ErrorCode::NotFound, "Captured version missing")
                 })?;
+            let rename_policy = rename_policy_by_mapping
+                .get(&d.mapping_id)
+                .copied()
+                .unwrap_or_default();
+            let rename_from_delivery_id = self
+                .resolve_rename_from_delivery_id(rename_policy, d, Some(&ver.file_id))
+                .await?;
 
             let offer = DeliveryManifestOffer {
                 delivery_id: d.delivery_id.clone(),
@@ -82,6 +129,7 @@ impl TransferEngine {
                 refresh_request_id: None,
                 replaces_archive_entry_id: None,
                 provenance_hops: d.provenance_hops.clone(),
+                rename_from_delivery_id,
             };
 
             let outcome = match archive.admit_delivery_offer(&offer, min_free_bytes).await {
@@ -122,6 +170,12 @@ impl TransferEngine {
                             Some(&archive_entry_id),
                         )
                         .await?;
+                    if let Some(ref spool_id) = ver.spool_object_id {
+                        let _ = self
+                            .observation
+                            .evict_spool_object_if_unreferenced(spool_id)
+                            .await;
+                    }
                     committed += 1;
                 }
                 ManifestAdmissionOutcome::Deferred { reason } => {
@@ -356,10 +410,23 @@ impl TransferEngine {
 
         // Step 2: Offer immutable delivery manifests in bounded batches (<= 100 per frame)
         // so large collections never exceed `MAX_PROTOCOL_FRAME_BYTES`.
+        let doc = ContractManager::parse_stored_document(&stored)?;
+        let rename_policy_by_mapping: BTreeMap<MappingId, RenameHandlingPolicy> = doc
+            .source_mappings
+            .iter()
+            .map(|m| (m.mapping_id.clone(), m.rename_policy))
+            .collect();
         let mut outcome_map: BTreeMap<DeliveryId, ManifestAdmissionOutcome> = BTreeMap::new();
         for batch in pending_deliveries.chunks(100) {
             let mut manifests = Vec::with_capacity(batch.len());
             for d in batch {
+                let rename_policy = rename_policy_by_mapping
+                    .get(&d.mapping_id)
+                    .copied()
+                    .unwrap_or_default();
+                let rename_from_delivery_id = self
+                    .resolve_rename_from_delivery_id(rename_policy, d, None)
+                    .await?;
                 manifests.push(DeliveryManifestOffer {
                     delivery_id: d.delivery_id.clone(),
                     captured_version_id: d.version_id.clone(),
@@ -375,6 +442,7 @@ impl TransferEngine {
                     refresh_request_id: None,
                     replaces_archive_entry_id: None,
                     provenance_hops: d.provenance_hops.clone(),
+                    rename_from_delivery_id,
                 });
             }
 
@@ -468,6 +536,14 @@ impl TransferEngine {
                             Some(archive_entry_id),
                         )
                         .await?;
+                    if let Ok(Some(ver)) = self.store.get_captured_version(&d.version_id).await {
+                        if let Some(ref spool_id) = ver.spool_object_id {
+                            let _ = self
+                                .observation
+                                .evict_spool_object_if_unreferenced(spool_id)
+                                .await;
+                        }
+                    }
                     committed_count += 1;
                 }
                 ManifestAdmissionOutcome::Deferred { reason } => {

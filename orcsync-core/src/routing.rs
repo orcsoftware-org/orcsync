@@ -36,7 +36,7 @@ impl Default for RoutingRule {
     fn default() -> Self {
         Self {
             template_version: CURRENT_ROUTING_TEMPLATE_VERSION,
-            template: "{category}/{yyyy}-{mm}/{filename}".to_string(),
+            template: "{rel_dir}/{filename}".to_string(),
             primary_timestamp_field: "exif.capture_time".to_string(),
             fallback_timestamp_fields: vec![
                 "media.creation_time".to_string(),
@@ -46,7 +46,7 @@ impl Default for RoutingRule {
             naive_timestamp_policy: NaiveTimestampPolicy::AssumeUtc,
             calendar_timezone: "UTC".to_string(),
             missing_metadata_policy: MissingMetadataPolicy::RouteToFallbackDir(
-                "{category}/UNSORTED/{filename}".to_string(),
+                "UNSORTED/{rel_dir}/{filename}".to_string(),
             ),
             category_overrides: BTreeMap::new(),
         }
@@ -969,6 +969,52 @@ mod tests {
     }
 
     #[test]
+    fn default_rule_keeps_original_folder_structure() {
+        let meta = ExtractedMetadata::default();
+        let rule = RoutingRule::default();
+        let policy = TargetNamingPolicy::default();
+        let digest = sample_digest(b"keep-folders");
+
+        let nested = evaluate_routing(
+            &rule,
+            &policy,
+            &RoutingInput {
+                source_relative_path: "DCIM/Trips/IMG_1234.jpg",
+                content_digest: &digest,
+                metadata: &meta,
+                stable_entry_disambiguator: None,
+                context: RoutingContext::default(),
+                file_type_mappings: &[],
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            nested,
+            RoutingDecision::Routed { ref routed_relative_path, .. }
+            if routed_relative_path == "DCIM/Trips/IMG_1234.jpg"
+        ));
+
+        let root_file = evaluate_routing(
+            &rule,
+            &policy,
+            &RoutingInput {
+                source_relative_path: "notes.txt",
+                content_digest: &digest,
+                metadata: &meta,
+                stable_entry_disambiguator: None,
+                context: RoutingContext::default(),
+                file_type_mappings: &[],
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            root_file,
+            RoutingDecision::Routed { ref routed_relative_path, .. }
+            if routed_relative_path == "notes.txt"
+        ));
+    }
+
+    #[test]
     fn routes_photo_with_exif_capture_time_and_offset() {
         let mut meta = ExtractedMetadata::default();
         let dt = DateTime::parse_from_rfc3339("2026-11-01T00:30:00+02:00").unwrap();
@@ -982,7 +1028,13 @@ mod tests {
             },
         );
 
-        let mut rule = RoutingRule::default();
+        let mut rule = RoutingRule {
+            template: "{category}/{yyyy}-{mm}/{filename}".to_string(),
+            missing_metadata_policy: MissingMetadataPolicy::RouteToFallbackDir(
+                "{category}/UNSORTED/{filename}".to_string(),
+            ),
+            ..RoutingRule::default()
+        };
         // In UTC, 2026-11-01T00:30:00+02:00 is 2026-10-31T22:30:00Z!
         rule.calendar_timezone = "UTC".to_string();
         let policy = TargetNamingPolicy::default();
@@ -1053,10 +1105,14 @@ mod tests {
             },
         );
 
-        let mut rule = RoutingRule::default();
-        rule.naive_timestamp_policy = NaiveTimestampPolicy::TreatAsMissing;
-        rule.missing_metadata_policy =
-            MissingMetadataPolicy::DeferWithReason("Offset required".to_string());
+        let rule = RoutingRule {
+            template: "{category}/{yyyy}-{mm}/{filename}".to_string(),
+            naive_timestamp_policy: NaiveTimestampPolicy::TreatAsMissing,
+            missing_metadata_policy: MissingMetadataPolicy::DeferWithReason(
+                "Offset required".to_string(),
+            ),
+            ..RoutingRule::default()
+        };
         let policy = TargetNamingPolicy::default();
         let digest = sample_digest(b"naive");
 
@@ -1083,7 +1139,13 @@ mod tests {
         let policy = TargetNamingPolicy::default();
         let digest = sample_digest(b"nometa");
 
-        let rule_fallback_dir = RoutingRule::default();
+        let rule_fallback_dir = RoutingRule {
+            template: "{category}/{yyyy}-{mm}/{filename}".to_string(),
+            missing_metadata_policy: MissingMetadataPolicy::RouteToFallbackDir(
+                "{category}/UNSORTED/{filename}".to_string(),
+            ),
+            ..RoutingRule::default()
+        };
         let res = evaluate_routing(
             &rule_fallback_dir,
             &policy,
@@ -1109,9 +1171,13 @@ mod tests {
             }
         );
 
-        let mut rule_reject = RoutingRule::default();
-        rule_reject.missing_metadata_policy =
-            MissingMetadataPolicy::RejectWithReason("Strict archive policy".to_string());
+        let rule_reject = RoutingRule {
+            template: "{category}/{yyyy}-{mm}/{filename}".to_string(),
+            missing_metadata_policy: MissingMetadataPolicy::RejectWithReason(
+                "Strict archive policy".to_string(),
+            ),
+            ..RoutingRule::default()
+        };
         let res_rej = evaluate_routing(
             &rule_reject,
             &policy,

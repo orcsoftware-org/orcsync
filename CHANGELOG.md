@@ -6,6 +6,18 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.3.4] — 2026-12-05
+
+UX and defaults release for `orcsync-app` (`0.3.4+7`) and `orcsync-core` (`0.3.4`):
+- **Sensible storage-preserving defaults (`orcsync-core`, `orcsync-app`)**:
+  - Default receiver organization changed from `Type & Date` (`{category}/{yyyy}-{mm}/{filename}`) to **`Keep Folders`** (`{rel_dir}/{filename}` via `RoutingRule::default()` and `ApproveContractScreen`).
+  - Default receiver `CollisionPolicy` changed from `add_timestamp` to **`replace`** (`Replace existing file`) so modified files overwrite the previous synced copy in place instead of accumulating timestamped duplicates (preserving the safety guard for untracked or locally modified files).
+  - Added **`RenameHandlingPolicy::RenameExisting`** (`rename_existing`, `"Rename"`, new default) with end-to-end receiver rename propagation (`DeliveryManifestOffer.rename_from_delivery_id`) and fixed `LocalFilesystemTargetAdapter::rename_published_noreplace` to unlink the old hardlink so renamed files move cleanly on the receiver without transferring bytes or leaving duplicate files behind.
+  - Receiver `ApproveContractScreen` now initializes `maxAcceptedFileBytes` from the **sender's proposed `maxFileBytes`** (preserving it across starter presets unless customized by the user).
+- **Mobile bottom clearance & New Sync form clarity (`orcsync-app`)**:
+  - Added system-inset-aware bottom scroll spacing (`scrollBottomPadding`) across scrollable screens (`DeviceDetailScreen`, `ContractDetailScreen`, `DevicesScreen`, `SyncScreen`, `FoldersScreen`, `SettingsScreen`, `NewSyncWizardScreen`, `PairDeviceScreen`, `DirectLinkScreen`, `PresetsManagementScreen`, `FileTypesScreen`, `LogsScreen`) so bottom cards and actions remain readable above Android/Samsung navigation panels.
+  - Visually separated previous-sync examples in `NewSyncWizardScreen` with a recessed contrasting background container, added a confirmation dialog before switching examples whenever form inputs are even partially filled, and separated form elements (device, folder, sync name, file filter, starting point, structure choice, collision policy, more options) into distinct tactile cards across `NewSyncWizardScreen` and `ApproveContractScreen`.
+
 ### [0.3.3] — 2026-12-03
 
 Bugfix release for `orcsync-app` (`0.3.3+6`) and `orcsync-core` (`0.3.3`):

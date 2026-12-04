@@ -722,7 +722,7 @@ class ContractModel {
       primaryMapping?['selection_start_mode']?.toString() ?? 'include_existing';
 
   String get renamePolicy =>
-      primaryMapping?['rename_policy']?.toString() ?? 'create_new_entry';
+      primaryMapping?['rename_policy']?.toString() ?? 'rename_existing';
 
   List<String> get includeExtensions {
     final raw = primaryMapping?['include_extensions'];
@@ -1280,7 +1280,7 @@ class ContractLocalPolicyModel {
     required this.calendarTimezone,
     required this.fallbackTemplate,
     required this.shareLayoutPreviewWithSender,
-    this.collisionPolicy = CollisionPolicyDto.addTimestamp,
+    this.collisionPolicy = CollisionPolicyDto.replace,
   });
 
   factory ContractLocalPolicyModel.fromDto(
@@ -1292,14 +1292,14 @@ class ContractLocalPolicyModel {
       destinationRoot: dto.destinationRoot,
       presetId: first?.presetId,
       template:
-          first?.routingRule.template ?? '{category}/{yyyy}-{mm}/{filename}',
+          first?.routingRule.template ?? '{rel_dir}/{filename}',
       calendarTimezone: first?.routingRule.calendarTimezone ?? 'UTC',
       fallbackTemplate: first != null
           ? _fallbackTemplateOf(first.routingRule)
-          : '{category}/UNSORTED/{filename}',
+          : 'UNSORTED/{rel_dir}/{filename}',
       shareLayoutPreviewWithSender: first?.shareLayoutPreviewWithSender ?? false,
       collisionPolicy:
-          first?.collisionPolicy ?? CollisionPolicyDto.addTimestamp,
+          first?.collisionPolicy ?? CollisionPolicyDto.replace,
     );
   }
 }

@@ -61,7 +61,7 @@ class ContractPreset {
     required this.lastUsedAt,
     this.includeExtensions = const [],
     this.selectionStartMode = 'include_existing',
-    this.renamePolicy = 'create_new_entry',
+    this.renamePolicy = 'rename_existing',
     this.maxFileBytes,
     this.archiveRoot,
     this.routingTemplate,
@@ -106,7 +106,7 @@ class ContractPreset {
               .toList() ??
           const [],
       selectionStartMode: json['selection_start_mode']?.toString() ?? 'include_existing',
-      renamePolicy: json['rename_policy']?.toString() ?? 'create_new_entry',
+      renamePolicy: json['rename_policy']?.toString() ?? 'rename_existing',
       maxFileBytes: (json['max_file_bytes'] as num?)?.toInt(),
       archiveRoot: json['archive_root']?.toString(),
       routingTemplate: json['routing_template']?.toString(),
@@ -137,7 +137,7 @@ class ContractSuggestionCache {
   final Map<String, ContractPreset> _presets = {};
 
   String lastStartMode = 'include_existing';
-  String lastRenamePolicy = 'create_new_entry';
+  String lastRenamePolicy = 'rename_existing';
 
   ContractSuggestionCache({this.storageFile});
 
@@ -307,7 +307,7 @@ class ContractSuggestionCache {
     try {
       final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       lastStartMode = raw['last_start_mode']?.toString() ?? 'include_existing';
-      lastRenamePolicy = raw['last_rename_policy']?.toString() ?? 'create_new_entry';
+      lastRenamePolicy = raw['last_rename_policy']?.toString() ?? 'rename_existing';
 
       final presetsList = raw['presets'] as List? ?? const [];
       for (final item in presetsList) {
@@ -438,7 +438,7 @@ class ContractSuggestionCache {
     _targetMaxBytes.clear();
     _presets.clear();
     lastStartMode = 'include_existing';
-    lastRenamePolicy = 'create_new_entry';
+    lastRenamePolicy = 'rename_existing';
     final file = storageFile;
     if (file != null && await file.exists()) {
       try {

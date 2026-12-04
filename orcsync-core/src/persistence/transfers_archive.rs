@@ -836,6 +836,46 @@ impl PersistenceStore {
         Ok(Some((col_id, rel, seq_no, byte_len)))
     }
 
+    /// Finds the most recent `committed` delivery for the same `(contract_id, mapping_id, file_id)`
+    /// with identical `content_digest` so `RenameHandlingPolicy::RenameExisting` can ask the receiver
+    /// to rename/move the existing file instead of re-transferring bytes.
+    pub async fn find_latest_committed_delivery_for_file(
+        &self,
+        contract_id: &ContractId,
+        mapping_id: &MappingId,
+        file_id: &FileId,
+        content_digest: &ContentDigest,
+        exclude_delivery_id: &DeliveryId,
+    ) -> Result<Option<(DeliveryId, String)>, CoreError> {
+        let row = sqlx::query(
+            "SELECT d.delivery_id, d.source_relative_path
+             FROM deliveries d
+             JOIN captured_versions cv ON d.version_id = cv.version_id
+             WHERE d.contract_id = ?
+               AND d.mapping_id = ?
+               AND cv.file_id = ?
+               AND d.state = 'committed'
+               AND d.content_digest = ?
+               AND d.delivery_id != ?
+             ORDER BY d.journal_seq_no DESC, d.updated_at DESC
+             LIMIT 1",
+        )
+        .bind(contract_id.as_str())
+        .bind(mapping_id.as_str())
+        .bind(file_id.as_str())
+        .bind(content_digest.to_prefixed_string())
+        .bind(exclude_delivery_id.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(r) => Ok(Some((
+                DeliveryId::new(r.get::<String, _>("delivery_id"))?,
+                r.get::<String, _>("source_relative_path"),
+            ))),
+            None => Ok(None),
+        }
+    }
+
     pub async fn mark_delivery_skipped_missing(
         &self,
         delivery_id: &DeliveryId,

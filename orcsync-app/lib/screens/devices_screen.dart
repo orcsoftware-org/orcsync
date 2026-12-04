@@ -357,6 +357,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
           child: peers.isEmpty && nearbyUnpaired.isEmpty
               ? ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
+                    0,
+                    0,
+                    0,
+                    scrollBottomPadding(context, hasFab: true),
+                  ),
                   children: [
                     EmptyStateView(
                       icon: Icons.devices_outlined,
@@ -401,7 +407,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 )
               : ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    12,
+                    16,
+                    scrollBottomPadding(context, hasFab: true),
+                  ),
                   children: [
                     for (final req in controller.pendingPairingRequests)
                       OrcCard(

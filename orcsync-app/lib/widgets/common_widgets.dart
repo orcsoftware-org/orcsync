@@ -505,3 +505,15 @@ String formatRelativeTimestamp(String? iso) {
   final d = parsed.day.toString().padLeft(2, '0');
   return '$y-$m-$d';
 }
+
+/// Returns bottom scroll padding that clears system navigation bars/gestures
+/// (e.g. Android/Samsung lower panels) and optional floating action buttons.
+double scrollBottomPadding(
+  BuildContext context, {
+  bool hasFab = false,
+  double? minExtra,
+}) {
+  final base = minExtra ?? (hasFab ? 112.0 : 72.0);
+  return base + MediaQuery.paddingOf(context).bottom;
+}
+

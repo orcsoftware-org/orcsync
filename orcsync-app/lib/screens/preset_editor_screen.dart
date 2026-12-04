@@ -144,11 +144,11 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
     _initialSubtitle = (p?.subtitle ?? '').trim();
     _initialDest = (widget.initialDestinationRoot ?? p?.defaultDestinationRoot ?? '').trim();
     _initialTemplate =
-        (widget.initialTemplate ?? p?.template ?? '{category}/{yyyy}-{mm}/{filename}').trim();
+        (widget.initialTemplate ?? p?.template ?? '{rel_dir}/{filename}').trim();
     _initialTimezone = (widget.initialTimezone ?? p?.calendarTimezone ?? 'UTC').trim();
     _initialFallback = (widget.initialFallbackTemplate ??
             p?.fallbackTemplate ??
-            '{category}/UNSORTED/{filename}')
+            'UNSORTED/{rel_dir}/{filename}')
         .trim();
     _initialIconKey = p?.iconKey ?? 'folder_copy';
     _initialMaxAcceptedBytes = widget.initialMaxAcceptedBytes ?? p?.maxAcceptedFileBytes;
@@ -205,7 +205,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
           template: tpl,
           calendarTimezone: _tzCtrl.text.trim().isEmpty ? 'UTC' : _tzCtrl.text.trim(),
           fallbackTemplate: _fallbackCtrl.text.trim().isEmpty
-              ? '{category}/UNSORTED/{filename}'
+              ? 'UNSORTED/{rel_dir}/{filename}'
               : _fallbackCtrl.text.trim(),
           samplePath: sample.$2,
           sampleTimestamp: sample.$3,
@@ -340,7 +340,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
       final tpl = _templateCtrl.text.trim();
       final tz = _tzCtrl.text.trim().isEmpty ? 'UTC' : _tzCtrl.text.trim();
       final fb = _fallbackCtrl.text.trim().isEmpty
-          ? '{category}/UNSORTED/{filename}'
+          ? 'UNSORTED/{rel_dir}/{filename}'
           : _fallbackCtrl.text.trim();
 
       if (_saveAsPreset) {
@@ -462,7 +462,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 740),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 48),
               children: [
               if (widget.mode != PresetEditorMode.managePreset)
                 Card(
@@ -619,7 +619,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                 style: const TextStyle(fontFamily: 'monospace'),
                 decoration: const InputDecoration(
                   labelText: 'Template',
-                  hintText: '{category}/{yyyy}-{mm}/{filename}',
+                  hintText: '{rel_dir}/{filename}',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),

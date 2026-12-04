@@ -950,7 +950,12 @@ class _SyncScreenState extends State<SyncScreen> {
               key: _listViewportKey,
               controller: _scrollCtrl,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                scrollBottomPadding(context, hasFab: true),
+              ),
               children: children,
             ),
           ),

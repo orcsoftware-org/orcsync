@@ -129,7 +129,12 @@ class PresetsManagementScreen extends StatelessWidget {
                       onAction: () => _confirmRestore(context),
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        12,
+                        16,
+                        scrollBottomPadding(context, hasFab: true),
+                      ),
                       children: [
                         Padding(
                           padding: const EdgeInsets.only(bottom: 12),

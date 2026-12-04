@@ -1378,4 +1378,402 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets(
+    'Sensible defaults: Keep Folders, Replace collision, RenameExisting, and receiver max file size equals sender value',
+    (tester) async {
+      final backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_sender',
+            'display_name': 'Sender PC',
+            'cert_fingerprint_blake3': 'a' * 64,
+          }),
+          normalizeTestPeerJson({
+            'device_id': 'dev_other',
+            'display_name': 'Other PC',
+            'cert_fingerprint_blake3': 'b' * 64,
+          }),
+        ],
+        collections: [
+          normalizeTestCollectionJson({
+            'collection_id': 'col_docs',
+            'label': 'Docs',
+            'local_path': '/home/user/Docs',
+          }),
+        ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_existing',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_other',
+            label: 'Docs',
+          ),
+        ],
+        bindingsByContract: {
+          'ctr_existing': {
+            'source_bindings': {'map_1': 'col_docs'},
+            'target_endpoints': <String, String>{},
+          },
+        },
+        presets: FakeOrcsyncBackend.defaultPresets(),
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      // 1. NewSyncWizardScreen defaults to rename_existing and Unlimited max_file_bytes
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: NewSyncWizardScreen(
+            controller: controller,
+            initialPeerId: 'dev_sender',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('send_sync_request_button')),
+        250,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.byKey(const Key('send_sync_request_button')));
+      await tester.pumpAndSettle();
+
+      final proposeCmd = backend.sentCommands.firstWhere(
+        (c) => c['cmd'] == 'propose_contract',
+      );
+      final propMappings = (proposeCmd['proposal'] as Map)['source_mappings'] as List;
+      expect((propMappings.first as Map)['rename_policy'], 'rename_existing');
+      expect((propMappings.first as Map)['max_file_bytes'], isNull);
+
+      // 2. ApproveContractScreen with sender maxFileBytes = 500 MB:
+      //    - Defaults to preset_keep_folders ({rel_dir}/{filename})
+      //    - Defaults collision_policy to replace
+      //    - Defaults max_accepted_file_bytes to sender's 500 MB (preserved across starter presets)
+      const senderLimit = 500 * 1024 * 1024;
+      final incomingLimited = makeTestContractModel(
+        contractId: 'ctr_rx_limited',
+        sourceDeviceId: 'dev_sender',
+        targetDeviceId: 'dev_me',
+        state: ContractStateDto.proposed,
+        documentJson: jsonEncode({
+          'schema_version': 2,
+          'protocol_version': 1,
+          'contract_id': 'ctr_rx_limited',
+          'revision': 1,
+          'source_device_id': 'dev_sender',
+          'target_device_id': 'dev_me',
+          'source_mappings': [
+            {
+              'mapping_id': 'map_1',
+              'label': 'Docs',
+              'selection_start_mode': 'include_existing',
+              'rename_policy': 'rename_existing',
+              'include_extensions': <String>[],
+              'max_file_bytes': senderLimit,
+              'offered_metadata_fields': <String>[],
+            },
+          ],
+          'target_terms': <String, dynamic>{},
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: OrcTheme.dark(),
+          home: ApproveContractScreen(
+            controller: controller,
+            contract: incomingLimited,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Max 500.0 MB'), findsOneWidget);
+      expect(find.textContaining('Max 500.0 MB • Layout private'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('approve_contract_button')));
+      await tester.pumpAndSettle();
+
+      final approveCmd = backend.sentCommands.firstWhere(
+        (c) => c['cmd'] == 'target_approve_contract',
+      );
+      expect(approveCmd['preset_id'], 'preset_keep_folders');
+      expect(approveCmd['collision_policy'], 'replace');
+      final rules = approveCmd['local_routing_rules'] as Map<String, dynamic>;
+      expect((rules['map_1'] as Map)['template'], '{rel_dir}/{filename}');
+      final terms = approveCmd['target_terms'] as Map<String, dynamic>;
+      expect((terms['map_1'] as Map)['max_accepted_file_bytes'], senderLimit);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'NewSyncWizardScreen visually separates examples and form sections, and confirms before switching examples when partially filled',
+    (tester) async {
+      final backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_a',
+            'display_name': 'Laptop A',
+            'cert_fingerprint_blake3': 'a' * 64,
+          }),
+          normalizeTestPeerJson({
+            'device_id': 'dev_b',
+            'display_name': 'Phone B',
+            'cert_fingerprint_blake3': 'b' * 64,
+          }),
+        ],
+        collections: [
+          normalizeTestCollectionJson({
+            'collection_id': 'col_1',
+            'label': 'Photos',
+            'local_path': '/home/user/Photos',
+          }),
+          normalizeTestCollectionJson({
+            'collection_id': 'col_2',
+            'label': 'Docs',
+            'local_path': '/home/user/Docs',
+          }),
+        ],
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+      await controller.suggestionCache.recordSourceProposal(
+        contractId: 'prev_raw',
+        title: 'Vacation RAW',
+        includeExtensions: const ['cr3', 'jpg'],
+        selectionStartMode: 'from_activation',
+        renamePolicy: 'rename_existing',
+      );
+      await controller.suggestionCache.recordSourceProposal(
+        contractId: 'prev_docs',
+        title: 'Work PDFs',
+        includeExtensions: const ['pdf'],
+        selectionStartMode: 'include_existing',
+        renamePolicy: 'create_new_entry',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: NewSyncWizardScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Examples container has a distinct recessed background from the form cards
+      final examplesFinder = find.byKey(const Key('new_sync_examples_section'));
+      expect(examplesFinder, findsOneWidget);
+      final examplesDecoration =
+          tester.widget<Container>(examplesFinder).decoration as BoxDecoration;
+      expect(examplesDecoration.color, equals(OrcThemeTokens.dark.wellBg));
+
+      // Distinct form sections are clearly separated into their own cards
+      expect(find.byKey(const Key('new_sync_device_section')), findsOneWidget);
+      expect(find.byKey(const Key('new_sync_folder_section')), findsOneWidget);
+      expect(find.byKey(const Key('new_sync_name_section')), findsOneWidget);
+      expect(find.byKey(const Key('new_sync_files_section')), findsOneWidget);
+      expect(find.byKey(const Key('new_sync_start_mode_section')), findsOneWidget);
+      expect(find.byKey(const Key('new_sync_more_options_section')), findsOneWidget);
+
+      // On a pristine untouched form, selecting the first example applies immediately without dialog
+      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_raw')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm_switch_example_dialog')), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
+            .controller
+            ?.text,
+        equals('cr3, jpg'),
+      );
+
+      // Switching to another example asks for confirmation; Cancel preserves current values
+      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_docs')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm_switch_example_dialog')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('confirm_switch_example_cancel')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
+            .controller
+            ?.text,
+        equals('cr3, jpg'),
+      );
+
+      // Confirming switches to the new example
+      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_docs')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_switch_example_apply')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
+            .controller
+            ?.text,
+        equals('pdf'),
+      );
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'NewSyncWizardScreen confirms before applying example when sync name is partially typed',
+    (tester) async {
+      final backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_a',
+            'display_name': 'Laptop A',
+            'cert_fingerprint_blake3': 'a' * 64,
+          }),
+          normalizeTestPeerJson({
+            'device_id': 'dev_b',
+            'display_name': 'Phone B',
+            'cert_fingerprint_blake3': 'b' * 64,
+          }),
+        ],
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+      await controller.suggestionCache.recordSourceProposal(
+        contractId: 'prev_docs',
+        title: 'Work PDFs',
+        includeExtensions: const ['pdf'],
+        selectionStartMode: 'include_existing',
+        renamePolicy: 'rename_existing',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: NewSyncWizardScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Partially fill Sync name
+      await tester.enterText(
+        find.byKey(const Key('new_sync_name_field')),
+        'My Notes',
+      );
+      await tester.pumpAndSettle();
+
+      // Tapping an example now asks for confirmation
+      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_docs')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm_switch_example_dialog')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('confirm_switch_example_cancel')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
+            .controller
+            ?.text,
+        isEmpty,
+      );
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Long detail screens include bottom scroll spacer clearing system navigation insets',
+    (tester) async {
+      final backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_samsung',
+            'display_name': 'Galaxy S24',
+            'cert_fingerprint_blake3': 'a' * 64,
+          }),
+        ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_detail_1',
+            sourceDeviceId: 'dev_samsung',
+            targetDeviceId: 'dev_me',
+            label: 'Camera',
+          ),
+        ],
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      const simulatedNavBarInset = 48.0;
+
+      // 1. DeviceDetailScreen includes bottom spacer + system nav bar inset
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(390, 844),
+              padding: EdgeInsets.only(bottom: simulatedNavBarInset),
+            ),
+            child: DeviceDetailScreen(
+              controller: controller,
+              peerDeviceId: 'dev_samsung',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final deviceList = tester.widget<ListView>(find.byType(ListView).first);
+      final devicePad = deviceList.padding!.resolve(TextDirection.ltr);
+      expect(devicePad.bottom, greaterThanOrEqualTo(72.0 + simulatedNavBarInset));
+
+      // 2. ContractDetailScreen includes bottom spacer + system nav bar inset
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: OrcTheme.dark(),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(390, 844),
+              padding: EdgeInsets.only(bottom: simulatedNavBarInset),
+            ),
+            child: ContractDetailScreen(
+              controller: controller,
+              contractKey: controller.contracts.first.key,
+              onOpenLogs: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final contractList = tester.widget<ListView>(find.byType(ListView).first);
+      final contractPad = contractList.padding!.resolve(TextDirection.ltr);
+      expect(contractPad.bottom, greaterThanOrEqualTo(72.0 + simulatedNavBarInset));
+
+      controller.dispose();
+    },
+  );
 }

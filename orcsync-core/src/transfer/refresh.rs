@@ -414,6 +414,7 @@ impl TransferEngine {
                     refresh_request_id: Some(it.refresh_request_id.clone()),
                     replaces_archive_entry_id: Some(it.replaces_archive_entry_id.clone()),
                     provenance_hops: Vec::new(),
+                    rename_from_delivery_id: None,
                 })
                 .collect();
 

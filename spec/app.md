@@ -226,7 +226,7 @@ Launched via `+ New Sync` FAB as a clean 3-step guided flow (single scrollable s
    - **Starting point**: Simple 2-choice selector — `Existing & new files` *(default)* vs `Only new files from now on`.
    - **More options** *(collapsed by default)*:
      - **Max file size**: **`Unlimited`** *(default)*, `500 MB`, `2 GB`, `10 GB`, `50 GB`, `100 GB`, or custom MB/GB input.
-     - **Rename behavior**: `Save renamed file as new entry` vs `Track rename only`.
+     - **Rename behavior**: `Rename synced file` *(default)* vs `Save new copy` vs `Track rename only`.
      - **Invite expiration**: Default `7 days` (options: `24 hours`, `7 days`, `30 days`).
    - Primary CTA: **`Send Invite`** → persists proposal (`propose_contract`), sends it over mTLS (`submit_proposal_to_peer`), and returns to `Sync` showing status `Pending Approval`.
 
@@ -239,15 +239,15 @@ Triggered by tapping **`Review`** on an incoming share proposal card on the rece
 2. **Card 2 — Save & Organize**:
    - **`Save to` Destination Folder**: Pre-filled with a smart default subfolder (e.g., `<Default Received Folder>/<Sync Name>`) or the selected preset's default folder, with a **`Change`** button invoking the native folder picker. Stored privately on this device and editable later from Sync Detail.
    - **Organization Presets (Visual Icon Cards)**:
-     - Clean selectable cards showing each saved preset's **icon**, **name**, and **short subtitle** (e.g., `Keep Folders`, `By Date`, `Type & Date`, `By Sender & Date`, plus any user-created presets such as `Home Photo Library`).
+     - Clean selectable cards showing each saved preset's **icon**, **name**, and **short subtitle** (`Keep Folders` *(default)*, `By Date`, `Type & Date`, `By Sender & Date`, plus any user-created presets such as `Home Photo Library`).
      - Zero deleted-contract ghost chips! Only intentional presets from the user's Preset Library appear here.
-     - Selecting a preset immediately applies its template, timezone, fallback rule, optional default folder, and optional max accepted file size.
+     - Selecting a preset immediately applies its template, timezone, fallback rule, optional default folder, and optional max accepted file size (reverting to the sender's proposed limit when a preset leaves size unlimited).
    - **Single-Line Live Preview**:
      - Evaluated live via `preview_routing` using this peer's name, sync name, and a sample file (e.g., `DCIM/IMG_1234.jpg → ~/Pictures/Vacation Photos/2026-11/IMG_1234.jpg`). Flags invalid templates inline.
    - **Privacy Notice**: Compact lock badge — *"Your destination path and folder layout stay private on this device."*
    - **`Customize…`** button: Opens the dedicated **Preset & Rule Editor** (§5.2.1) for full template, token, fallback, timezone, and file-type customization.
    - **`More options`** *(collapsed by default)*:
-     - **Max accepted file size**: **`Unlimited`** *(default, bounded by device capability)*, `500 MB`, `2 GB`, `10 GB`, `50 GB`, `100 GB`, or custom MB/GB input.
+     - **Max accepted file size**: Defaults to the **sender's proposed max file size** (`Unlimited` when sender left it unlimited, or the sender's explicit cap), with quick choices `Unlimited`, `500 MB`, `2 GB`, `10 GB`, `50 GB`, `100 GB`, or custom MB/GB input.
      - **Privacy opt-in toggle**: **`Share folder layout preview with sender`** — **OFF by default** (non-binding informational hint for self-owned setups like Phone → personal NAS).
 3. **Sticky Footer Actions**: **`Decline`** (`target_reject_contract`) and **`Accept & Start`** (`target_approve_contract`, which saves local policy and pushes approval back to the sender for automatic activation).
 
@@ -270,7 +270,7 @@ Opened either from **`Customize…`** on the Approval screen, **`Edit Destinatio
 - **Live Multi-File Preview**: Shows resolved output for representative samples (a photo with EXIF date, a video, a document, and a file missing date metadata) using the active peer/sync context and current File Types registry.
 - **Additional Rules**:
   - **Calendar Timezone** (defaults to device local IANA timezone).
-  - **Missing-Date Fallback** (defaults to `{category}/UNSORTED/{filename}`).
+  - **Missing-Date Fallback** (defaults to `UNSORTED/{rel_dir}/{filename}`).
   - **Max Accepted File Size** (`Unlimited`, `500 MB`, `2 GB`, `10 GB`, `50 GB`, `100 GB`, or custom).
   - Quick link: **`Manage File Types (PHOTO, VIDEO, …)`** → opens the dedicated File Types page (§6.2).
 - When opened from the Approval screen, includes a **`Save as reusable preset`** toggle so a one-off rule can effortlessly become a saved preset card.

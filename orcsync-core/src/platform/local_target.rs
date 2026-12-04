@@ -828,10 +828,25 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         let dst_path = self.resolve_publish_path(dst_relative_path)?;
         let outcome = try_same_fs_noreplace_link_or_move(&src_path, &dst_path, false).await?;
         match outcome {
-            SameFsMoveOutcome::HardLinked | SameFsMoveOutcome::RenamedInPlace => {
+            SameFsMoveOutcome::HardLinked => {
+                tokio::fs::remove_file(&src_path).await?;
                 if durable {
                     if let Some(parent) = dst_path.parent() {
                         sync_directory_if_supported(parent).await?;
+                    }
+                    if let Some(src_parent) = src_path.parent() {
+                        sync_directory_if_supported(src_parent).await?;
+                    }
+                }
+                Ok(())
+            }
+            SameFsMoveOutcome::RenamedInPlace => {
+                if durable {
+                    if let Some(parent) = dst_path.parent() {
+                        sync_directory_if_supported(parent).await?;
+                    }
+                    if let Some(src_parent) = src_path.parent() {
+                        sync_directory_if_supported(src_parent).await?;
                     }
                 }
                 Ok(())

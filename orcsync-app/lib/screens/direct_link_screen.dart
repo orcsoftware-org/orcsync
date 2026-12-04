@@ -287,7 +287,12 @@ class _DirectLinkScreenState extends State<DirectLinkScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  scrollBottomPadding(context),
+                ),
                 children: [
                   SegmentedButton<int>(
                     segments: const [

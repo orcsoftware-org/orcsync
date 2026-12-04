@@ -1358,6 +1358,7 @@ async fn e17_forged_or_unsolicited_refresh_offer_is_rejected_unauthorized() {
         refresh_request_id: Some(orcsync_core::domain::RefreshRequestId::generate()),
         replaces_archive_entry_id: Some(entry.archive_entry_id.clone()),
         provenance_hops: Vec::new(),
+        rename_from_delivery_id: None,
     };
 
     let err = agent

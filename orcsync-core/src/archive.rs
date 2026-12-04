@@ -78,6 +78,18 @@ impl CollisionPathIndex {
             .or_default()
             .push((Some(delivery_id), path, digest));
     }
+
+    fn remove_path(&mut self, path: &str, policy: &crate::domain::TargetNamingPolicy) {
+        let key = path.to_lowercase();
+        if let Some(vec) = self.by_lower.get_mut(&key) {
+            vec.retain(|(_, existing_path, _)| {
+                !paths_equivalent_under_policy(existing_path, path, policy)
+            });
+            if vec.is_empty() {
+                self.by_lower.remove(&key);
+            }
+        }
+    }
 }
 
 pub const RECOVERY_RECORD_SCHEMA_VERSION: u32 = 3;
@@ -104,6 +116,9 @@ pub struct DeliveryManifestOffer {
     /// Ordered list of device IDs whose exact bytes have already passed through this provenance chain (ADR-0006 D4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub provenance_hops: Vec<DeviceId>,
+    /// Optional prior committed delivery ID for the same source file when `RenameHandlingPolicy::RenameExisting` is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rename_from_delivery_id: Option<DeliveryId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -607,6 +622,29 @@ impl ArchiveManager {
         let incoming_ts = resolve_routing_timestamp_utc(&effective_routing_rule, &offer.metadata)
             .unwrap_or_else(Utc::now);
         let concrete_storage_root = target_adapter.root_identifier();
+
+        // Fast-path for `RenameHandlingPolicy::RenameExisting`: if this offer renames a
+        // previously committed entry from the same contract with identical content, move/rename
+        // the existing file on disk instead of transferring bytes or duplicating storage.
+        if authorized_refresh.is_none() {
+            if let Some(ref prev_delivery_id) = offer.rename_from_delivery_id {
+                if let Some(renamed_outcome) = self
+                    .try_admit_rename_from_delivery(
+                        offer,
+                        prev_delivery_id,
+                        &archive_entry_id,
+                        &base_routed_path,
+                        &terms,
+                        target_adapter.as_ref(),
+                        &concrete_storage_root,
+                        collision_index,
+                    )
+                    .await?
+                {
+                    return Ok(renamed_outcome);
+                }
+            }
+        }
 
         // Check existing catalog entries, active stagings, and on-disk occupancy.
         let index_conflict = collision_index.has_conflict(
@@ -1730,6 +1768,222 @@ impl ArchiveManager {
         } else {
             Ok(None)
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn try_admit_rename_from_delivery(
+        &self,
+        offer: &DeliveryManifestOffer,
+        prev_delivery_id: &DeliveryId,
+        new_archive_entry_id: &ArchiveEntryId,
+        base_routed_path: &str,
+        terms: &TargetMappingTerms,
+        target_adapter: &dyn TargetAdapter,
+        concrete_storage_root: &str,
+        collision_index: &mut CollisionPathIndex,
+    ) -> Result<Option<ManifestAdmissionOutcome>, CoreError> {
+        let _gate = self.commit_revocation_gate.lock().await;
+        // Re-check contract activation under commit_revocation_gate before mutating disk/catalog.
+        self.validate_active_contract_and_mapping(
+            &offer.source_device_id,
+            &offer.contract_id,
+            offer.contract_revision,
+            &offer.contract_digest,
+            &offer.mapping_id,
+        )
+        .await?;
+
+        let Some(old_entry) = self
+            .store
+            .get_archive_entry_by_delivery(prev_delivery_id)
+            .await?
+        else {
+            return Ok(None);
+        };
+
+        if old_entry.entry_state != ArchiveEntryState::Active
+            || old_entry.contract_id != offer.contract_id
+            || old_entry.mapping_id != offer.mapping_id
+            || old_entry.byte_len != offer.byte_len
+            || old_entry.content_digest != offer.content_digest
+            || old_entry.storage_root != concrete_storage_root
+        {
+            return Ok(None);
+        }
+
+        if !target_adapter
+            .verify_published(
+                &old_entry.routed_relative_path,
+                old_entry.byte_len,
+                &old_entry.content_digest,
+            )
+            .await
+            .unwrap_or(false)
+        {
+            return Ok(None);
+        }
+
+        let same_routed_path = paths_equivalent_under_policy(
+            &old_entry.routed_relative_path,
+            base_routed_path,
+            &terms.naming_policy,
+        );
+
+        let durable = terms
+            .required_guarantees
+            .contains(&DurabilityGuarantee::PowerLossDurable);
+
+        if !same_routed_path {
+            if target_adapter.adapter_kind() == "android_saf_target"
+                && !target_adapter
+                    .capabilities()
+                    .migration
+                    .supports_atomic_noreplace_rename
+            {
+                return Ok(None);
+            }
+            let shared_count = self
+                .store
+                .count_other_archive_entries_sharing_physical_file(
+                    concrete_storage_root,
+                    &old_entry.routed_relative_path,
+                    &offer.contract_id,
+                )
+                .await?;
+            if shared_count > 0 {
+                return Ok(None);
+            }
+            if collision_index.has_conflict(
+                base_routed_path,
+                &offer.delivery_id,
+                &offer.content_digest,
+                &terms.naming_policy,
+            ) {
+                return Ok(None);
+            }
+            if matches!(
+                target_adapter.stat_published(base_routed_path).await,
+                Ok(Some(_))
+            ) {
+                return Ok(None);
+            }
+            match target_adapter
+                .rename_published_noreplace(
+                    &old_entry.routed_relative_path,
+                    base_routed_path,
+                    durable,
+                )
+                .await
+            {
+                Ok(()) => {}
+                Err(e)
+                    if matches!(
+                        e.code,
+                        ErrorCode::UnsupportedCapability | ErrorCode::Conflict | ErrorCode::NotFound
+                    ) =>
+                {
+                    return Ok(None);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+
+        let committed_at = Utc::now();
+        let active_policy_seq = self
+            .store
+            .get_latest_storage_policy_history(&offer.contract_id, &offer.mapping_id)
+            .await?
+            .map(|h| h.policy_seq);
+        let metadata_json = serde_json::to_string(&offer.metadata).map_err(|e| {
+            CoreError::new(
+                ErrorCode::InternalFailure,
+                format!("Metadata serialization failed: {e}"),
+            )
+        })?;
+        let effective_provenance_hops =
+            merge_provenance_hops(&offer.provenance_hops, &offer.source_device_id);
+        let provenance_hop_strings: Vec<String> = effective_provenance_hops
+            .iter()
+            .map(|d| d.as_str().to_string())
+            .collect();
+
+        let recovery_rec = DurableRecoveryRecord {
+            schema_version: RECOVERY_RECORD_SCHEMA_VERSION,
+            archive_entry_id: new_archive_entry_id.as_str().to_string(),
+            delivery_id: offer.delivery_id.as_str().to_string(),
+            source_device_id: offer.source_device_id.as_str().to_string(),
+            contract_id: offer.contract_id.as_str().to_string(),
+            contract_revision: offer.contract_revision,
+            contract_digest: offer.contract_digest.clone(),
+            mapping_id: offer.mapping_id.as_str().to_string(),
+            source_relative_path: offer.source_relative_path.clone(),
+            captured_version_id: offer.captured_version_id.as_str().to_string(),
+            routed_relative_path: base_routed_path.to_string(),
+            byte_len: offer.byte_len,
+            content_digest: offer.content_digest.clone(),
+            metadata_json,
+            committed_at,
+            storage_root: if concrete_storage_root.is_empty() {
+                None
+            } else {
+                Some(concrete_storage_root.to_string())
+            },
+            migrated_at: None,
+            refreshed_at: None,
+            supersedes_archive_entry_id: Some(old_entry.archive_entry_id.as_str().to_string()),
+            provenance_hops: provenance_hop_strings,
+        };
+        let recovery_ref = target_adapter
+            .write_recovery_record(&recovery_rec, durable)
+            .await?;
+
+        let new_entry = ArchiveEntryRecord {
+            archive_entry_id: new_archive_entry_id.clone(),
+            delivery_id: offer.delivery_id.clone(),
+            source_device_id: offer.source_device_id.clone(),
+            contract_id: offer.contract_id.clone(),
+            contract_revision: offer.contract_revision,
+            contract_digest: offer.contract_digest.clone(),
+            mapping_id: offer.mapping_id.clone(),
+            source_relative_path: offer.source_relative_path.clone(),
+            captured_version_id: offer.captured_version_id.clone(),
+            routed_relative_path: base_routed_path.to_string(),
+            byte_len: offer.byte_len,
+            content_digest: offer.content_digest.clone(),
+            metadata: offer.metadata.clone(),
+            recovery_record_ref: recovery_ref,
+            committed_at,
+            storage_root: concrete_storage_root.to_string(),
+            policy_seq: active_policy_seq,
+            migrated_at: None,
+            refreshed_at: None,
+            entry_state: ArchiveEntryState::Active,
+            superseded_by_entry_id: None,
+            missing_acknowledged_at: None,
+            provenance_hops: effective_provenance_hops,
+        };
+
+        self.store
+            .commit_archive_entry_with_collision_transition(
+                &new_entry,
+                Some(&old_entry.archive_entry_id),
+                None,
+            )
+            .await?;
+
+        if !same_routed_path {
+            collision_index.remove_path(&old_entry.routed_relative_path, &terms.naming_policy);
+        }
+        collision_index.record_staging(
+            offer.delivery_id.clone(),
+            base_routed_path.to_string(),
+            offer.content_digest.clone(),
+        );
+
+        Ok(Some(ManifestAdmissionOutcome::AlreadyCommitted {
+            archive_entry_id: new_entry.archive_entry_id,
+            routed_relative_path: base_routed_path.to_string(),
+        }))
     }
 
     /// Allocates a collision-free `_YYYYMMDDHHMMSS` path checking both SQLite active entries and

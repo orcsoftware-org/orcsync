@@ -1091,6 +1091,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-normalization",
  "uuid",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

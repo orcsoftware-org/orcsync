@@ -54,5 +54,8 @@ uuid = { version = "=1.16.0", features = ["v4", "v5", "serde"] }
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 tempfile = "=3.19.1"

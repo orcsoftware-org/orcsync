@@ -1,6 +1,6 @@
 # Orcsync Project History & Issue Log
 
-This file tracks all major milestones, architecture changes, and bugs discovered and fixed across `orcsync-core`, `orcsync-app`, and `superapp`.
+This file tracks all major milestones, architecture changes, and bugs discovered and fixed in `orcsync`.
 
 ---
 
@@ -11,6 +11,7 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 Bugfix release for `orcsync-app` (`0.4.1+9`) and `orcsync-core` (`0.4.1`):
 - **Fix Windows receiver `PermissionDenied` on file staging verification (`orcsync-core`)**:
   - Updated `LocalFilesystemTargetAdapter::verify_staging` (and `AndroidSafTargetAdapter::verify_staging` for parity) to open staging files with `OpenOptions::new().read(true).write(durable)` instead of read-only `File::open` before calling `sync_all()`. On Windows, `FlushFileBuffers` requires `GENERIC_WRITE`, so opening read-only caused every incoming transfer to a Windows receiver to fail with `ERROR_ACCESS_DENIED` (`MissingPermission`).
+  - Added Windows file-identity extraction via `GetFileInformationByHandle` (`vol:<serial>:idx:<file_index>`) in `LocalFilesystemSourceAdapter` so `RenameHandlingPolicy::RenameExisting` detects in-place file renames on Windows without re-transferring bytes, and silenced the unused `PathBuf` import warning on Windows in `src/migration/mod.rs`.
   - Added cross-platform regression test `test_local_target_durable_verify_staging_and_publish_cross_platform` and enabled running Rust core tests (`spec_compliance_tests` + `adr0006_core_features_tests` + unit tests) directly on `windows-latest` in `.github/workflows/release-packages.yml`.
 - **Distinguish remote receiver errors from local folder permissions (`orcsync-core`, `orcsync-app`)**:
   - Annotated remote peer `MissingPermission`, `UnavailableSource`, and `InternalFailure` errors returned during mTLS ingestion with a `"Remote peer: "` prefix in `TransferEngine`, and added receiver-side `tracing::warn!` logging in `PeerTargetServer` when `OfferManifests`, `StreamDelivery`, or finalization fails.

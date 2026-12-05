@@ -18,7 +18,6 @@ use crate::domain::{
 use crate::persistence::{ArchiveEntryRecord, PersistenceStore};
 use crate::platform::{CancellationFlag, DurableRecoveryRecord};
 use chrono::{DateTime, Utc};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -208,6 +207,7 @@ pub(super) fn same_filesystem_roots(src_root: Option<&str>, target_root: &str) -
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        use std::path::PathBuf;
         let Some(sr) = src_root else {
             return false;
         };

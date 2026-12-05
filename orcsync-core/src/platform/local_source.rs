@@ -60,6 +60,7 @@ impl LocalFilesystemSourceAdapter {
 
     fn build_descriptor(
         &self,
+        full_path: &Path,
         rel_path: String,
         meta: &std::fs::Metadata,
     ) -> Result<SourceEntryDescriptor, CoreError> {
@@ -80,7 +81,7 @@ impl LocalFilesystemSourceAdapter {
             .map(DateTime::<Utc>::from)
             .map(PreservedTimestamp::from_utc);
 
-        let provider_identity = extract_platform_file_identity(meta);
+        let provider_identity = extract_platform_file_identity(full_path, meta);
         let mtime_nanos = meta
             .modified()
             .ok()
@@ -131,13 +132,41 @@ impl LocalFilesystemSourceAdapter {
 }
 
 #[cfg(unix)]
-fn extract_platform_file_identity(meta: &std::fs::Metadata) -> Option<String> {
+fn extract_platform_file_identity(_path: &Path, meta: &std::fs::Metadata) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     Some(format!("dev:{}:ino:{}", meta.dev(), meta.ino()))
 }
 
-#[cfg(not(unix))]
-fn extract_platform_file_identity(_meta: &std::fs::Metadata) -> Option<String> {
+#[cfg(windows)]
+fn extract_platform_file_identity(path: &Path, _meta: &std::fs::Metadata) -> Option<String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
+    };
+
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut info) };
+    if ok == 0 {
+        return None;
+    }
+    let file_index = ((info.nFileIndexHigh as u64) << 32) | (info.nFileIndexLow as u64);
+    if info.dwVolumeSerialNumber == 0 && file_index == 0 {
+        return None;
+    }
+    Some(format!("vol:{}:idx:{file_index}", info.dwVolumeSerialNumber))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn extract_platform_file_identity(_path: &Path, _meta: &std::fs::Metadata) -> Option<String> {
     None
 }
 
@@ -333,7 +362,7 @@ impl SourceAdapter for LocalFilesystemSourceAdapter {
                 if ft.is_dir() {
                     stack.push((entry_path, rel_path));
                 } else if ft.is_file() {
-                    let desc = self.build_descriptor(rel_path, &meta)?;
+                    let desc = self.build_descriptor(&entry_path, rel_path, &meta)?;
                     entries.push(desc);
                 }
             }
@@ -389,7 +418,7 @@ impl SourceAdapter for LocalFilesystemSourceAdapter {
                 "Source entry is not a regular file",
             ));
         }
-        self.build_descriptor(entry_ref.0.clone(), &meta)
+        self.build_descriptor(&path, entry_ref.0.clone(), &meta)
     }
 
     async fn open_read_stream(

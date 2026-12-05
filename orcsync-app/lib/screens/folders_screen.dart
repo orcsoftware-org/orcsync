@@ -228,7 +228,14 @@ class _FoldersScreenState extends State<FoldersScreen> {
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(
+            e,
+            peerName: controller.peerNameFor(contract.targetDeviceId),
+          ).detail,
+          isError: true,
+        );
       }
     }
   }

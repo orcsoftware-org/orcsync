@@ -190,6 +190,10 @@ jobs:
         working-directory: orcsync-app
         run: flutter pub get
 
+      - name: Run Rust core tests on Windows
+        working-directory: orcsync-core
+        run: cargo test --lib --test spec_compliance_tests --test adr0006_core_features_tests
+
       - name: Build portable Windows archive
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Rebuild

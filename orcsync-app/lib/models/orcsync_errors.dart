@@ -1,5 +1,5 @@
 /// Semantic version of `orcsync-app` (synchronized with `pubspec.yaml`).
-const String kOrcsyncAppVersion = '0.4.0';
+const String kOrcsyncAppVersion = '0.4.1';
 
 class OrcsyncBackendException implements Exception {
   final String code;
@@ -37,8 +37,11 @@ class ErrorTranslator {
     String? folderName,
   }) {
     final peer = peerName ?? 'this device';
+    final remotePeer = peerName ?? 'the other device';
     final folder = folderName ?? 'this folder';
     if (error is OrcsyncBackendException) {
+      final isRemotePeerError =
+          error.message.trim().toLowerCase().startsWith('remote peer:');
       switch (error.code) {
         case 'peer_unavailable':
           return FriendlyError(
@@ -48,6 +51,15 @@ class ErrorTranslator {
             rawCode: error.code,
           );
         case 'missing_permission':
+          if (isRemotePeerError) {
+            return FriendlyError(
+              title: 'Destination permission denied',
+              detail:
+                  'ORCSync on $remotePeer could not write to its destination folder (${error.message}).',
+              actionLabel: 'View Logs',
+              rawCode: error.code,
+            );
+          }
           return FriendlyError(
             title: 'Folder access needed',
             detail: 'ORCSync no longer has permission to read $folder.',
@@ -55,6 +67,15 @@ class ErrorTranslator {
             rawCode: error.code,
           );
         case 'unavailable_source':
+          if (isRemotePeerError) {
+            return FriendlyError(
+              title: 'Destination unavailable',
+              detail:
+                  'The destination folder on $remotePeer is not available right now.',
+              actionLabel: 'Retry',
+              rawCode: error.code,
+            );
+          }
           return FriendlyError(
             title: 'Folder unavailable',
             detail: '$folder is not available right now.',

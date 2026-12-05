@@ -187,6 +187,45 @@ void main() {
     expect(doc, contains('[ERROR] [app] Manual failure test'));
   });
 
+  test('ErrorTranslator distinguishes local folder permission errors from remote peer errors', () {
+    final localErr = ErrorTranslator.translate(
+      const OrcsyncBackendException(
+        code: 'missing_permission',
+        disposition: 'terminal',
+        message: 'Android folder permission denied',
+      ),
+      peerName: 'win-skikk',
+      folderName: 'Shared',
+    );
+    expect(localErr.title, equals('Folder access needed'));
+    expect(localErr.detail, contains('read Shared'));
+    expect(localErr.actionLabel, equals('Re-grant Access'));
+
+    final remoteErr = ErrorTranslator.translate(
+      const OrcsyncBackendException(
+        code: 'missing_permission',
+        disposition: 'terminal',
+        message: 'Remote peer: I/O error (PermissionDenied)',
+      ),
+      peerName: 'win-skikk',
+    );
+    expect(remoteErr.title, equals('Destination permission denied'));
+    expect(remoteErr.detail, contains('win-skikk'));
+    expect(remoteErr.detail, contains('Remote peer: I/O error (PermissionDenied)'));
+    expect(remoteErr.actionLabel, equals('View Logs'));
+
+    final remoteUnavailable = ErrorTranslator.translate(
+      const OrcsyncBackendException(
+        code: 'unavailable_source',
+        disposition: 'retryable',
+        message: 'Remote peer: Target destination migration in progress',
+      ),
+      peerName: 'win-skikk',
+    );
+    expect(remoteUnavailable.title, equals('Destination unavailable'));
+    expect(remoteUnavailable.detail, contains('win-skikk'));
+  });
+
   testWidgets('Mobile portrait viewport uses Bottom NavigationBar and Logs download works',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);

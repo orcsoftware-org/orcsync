@@ -268,7 +268,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
       }
     } catch (e) {
       if (context.mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(
+            e,
+            peerName: controller.peerNameFor(contract.targetDeviceId),
+          ).detail,
+          isError: true,
+        );
       }
     }
   }

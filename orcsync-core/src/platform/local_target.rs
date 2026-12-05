@@ -618,7 +618,13 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         {
             tokio::fs::write(&path, b"corrupted").await?;
         }
-        let mut file = tokio::fs::File::open(&path).await?;
+        // Windows `FlushFileBuffers` (`sync_all`) requires GENERIC_WRITE on the handle;
+        // opening read-only with `File::open` fails with ERROR_ACCESS_DENIED (PermissionDenied).
+        let mut file = tokio::fs::OpenOptions::new()
+            .read(true)
+            .write(durable)
+            .open(&path)
+            .await?;
         let meta = file.metadata().await?;
         if meta.len() != expected_len {
             return Err(CoreError::new(

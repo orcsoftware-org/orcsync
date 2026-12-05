@@ -247,7 +247,11 @@ impl TargetAdapter for AndroidSafTargetAdapter {
         durable: bool,
     ) -> Result<(), CoreError> {
         let path = self.staging_path(staging_id)?;
-        let mut file = tokio::fs::File::open(&path).await?;
+        let mut file = tokio::fs::OpenOptions::new()
+            .read(true)
+            .write(durable)
+            .open(&path)
+            .await?;
         if durable {
             file.sync_all().await?;
         }

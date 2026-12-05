@@ -1132,6 +1132,11 @@ impl PeerTargetServer {
                                 .await?;
                             }
                             Err(error) => {
+                                tracing::warn!(
+                                    code = ?error.code,
+                                    message = %error.message,
+                                    "Incoming OfferManifests failed"
+                                );
                                 write_frame(&mut stream, &PeerResponse::Error { error }).await?;
                             }
                         }
@@ -1177,6 +1182,11 @@ impl PeerTargetServer {
                     {
                         Ok(res) => res,
                         Err(error) => {
+                            tracing::warn!(
+                                code = ?error.code,
+                                message = %error.message,
+                                "Incoming StreamDelivery staging setup failed"
+                            );
                             write_frame(&mut stream, &PeerResponse::Error { error }).await?;
                             // Stream position is now desynchronized because raw bytes follow; close cleanly.
                             break;
@@ -1269,6 +1279,11 @@ impl PeerTargetServer {
                     drop(open_file);
 
                     if let Some(error) = stream_err {
+                        tracing::warn!(
+                            code = ?error.code,
+                            message = %error.message,
+                            "Incoming StreamDelivery interrupted"
+                        );
                         let _ = self
                             .archive
                             .record_staging_bytes_received(&mut staging_rec, write_offset)
@@ -1325,6 +1340,11 @@ impl PeerTargetServer {
                             .await?;
                         }
                         Err(error) => {
+                            tracing::warn!(
+                                code = ?error.code,
+                                message = %error.message,
+                                "Incoming delivery finalization failed"
+                            );
                             write_frame(&mut stream, &PeerResponse::Error { error }).await?;
                         }
                     }

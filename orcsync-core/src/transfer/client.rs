@@ -28,6 +28,17 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
+fn annotate_remote_peer_error(mut err: CoreError) -> CoreError {
+    if matches!(
+        err.code,
+        ErrorCode::MissingPermission | ErrorCode::UnavailableSource | ErrorCode::InternalFailure
+    ) && !err.message.starts_with("Remote peer")
+    {
+        err.message = format!("Remote peer: {}", err.message);
+    }
+    err
+}
+
 impl TransferEngine {
     async fn resolve_rename_from_delivery_id(
         &self,
@@ -398,7 +409,7 @@ impl TransferEngine {
                         )
                         .await;
                 }
-                return Err(error);
+                return Err(annotate_remote_peer_error(error));
             }
             _ => {
                 return Err(CoreError::new(
@@ -470,7 +481,9 @@ impl TransferEngine {
 
             let outcomes = match offer_resp {
                 Some(PeerResponse::ManifestAdmissionReport { outcomes }) => outcomes,
-                Some(PeerResponse::Error { error }) => return Err(error),
+                Some(PeerResponse::Error { error }) => {
+                    return Err(annotate_remote_peer_error(error));
+                }
                 _ => {
                     return Err(CoreError::new(
                         ErrorCode::PeerUnavailable,
@@ -776,8 +789,9 @@ impl TransferEngine {
                             committed_count += 1;
                         }
                         Some(PeerResponse::Error { error }) => {
-                            self.record_remote_delivery_error(d, &error).await?;
-                            return Err(error);
+                            let annotated = annotate_remote_peer_error(error);
+                            self.record_remote_delivery_error(d, &annotated).await?;
+                            return Err(annotated);
                         }
                         None => {
                             let err = CoreError::new(
@@ -939,3 +953,29 @@ impl TransferEngine {
         })?
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::annotate_remote_peer_error;
+    use crate::domain::{CoreError, ErrorCode};
+
+    #[test]
+    fn annotates_remote_permission_and_io_errors_without_double_prefixing() {
+        let perm = annotate_remote_peer_error(CoreError::new(
+            ErrorCode::MissingPermission,
+            "I/O error (PermissionDenied)",
+        ));
+        assert_eq!(perm.code, ErrorCode::MissingPermission);
+        assert_eq!(perm.message, "Remote peer: I/O error (PermissionDenied)");
+
+        let already = annotate_remote_peer_error(perm.clone());
+        assert_eq!(already.message, perm.message);
+
+        let revoked = annotate_remote_peer_error(CoreError::new(
+            ErrorCode::Revoked,
+            "Contract revision has been revoked",
+        ));
+        assert_eq!(revoked.message, "Contract revision has been revoked");
+    }
+}
+

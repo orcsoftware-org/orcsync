@@ -1843,4 +1843,52 @@ async fn test_from_activation_and_include_existing_coexisting_on_same_folder() {
     assert_eq!(planned_inc_2.len(), 3);
 }
 
+#[tokio::test]
+async fn test_local_target_durable_verify_staging_and_publish_cross_platform() {
+    use orcsync_core::platform::TargetAdapter;
+
+    let archive_dir = TempDir::new().unwrap();
+    let adapter = LocalFilesystemTargetAdapter::with_default_desktop_capabilities(archive_dir.path());
+    let payload = b"durable-windows-flush-test-payload";
+    let digest = ContentDigest::blake3_from_bytes(payload);
+
+    let offset = adapter.prepare_staging("stg_win_durable").await.unwrap();
+    assert_eq!(offset, 0);
+    let written = adapter
+        .append_staging_chunk("stg_win_durable", 0, payload)
+        .await
+        .unwrap();
+    assert_eq!(written, payload.len() as u64);
+
+    // Must open with write access when durable=true so Windows FlushFileBuffers succeeds.
+    adapter
+        .verify_staging("stg_win_durable", payload.len() as u64, &digest, true)
+        .await
+        .expect("durable verify_staging must succeed across Linux/macOS/Windows");
+
+    let mut guarantees = BTreeSet::new();
+    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
+    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
+    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
+    adapter
+        .publish_staged(
+            "stg_win_durable",
+            "Shared/(invalid).txt",
+            payload.len() as u64,
+            &digest,
+            &guarantees,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        adapter
+            .read_published_bytes("Shared/(invalid).txt")
+            .await
+            .unwrap(),
+        payload
+    );
+}
+
+
 

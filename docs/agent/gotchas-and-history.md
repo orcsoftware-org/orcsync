@@ -43,6 +43,8 @@ Compressed memory of real-world bugs already solved (do not regress them!) and t
   - Opening folders on Android requires the `<queries>` intent declarations in `AndroidManifest.xml` (`vnd.android.document/directory`, `vnd.android.document/root`, `resource/folder`, `ACTION_OPEN_DOCUMENT_TREE`).
 
 ### Desktop Daemon & Transfers
+- **Windows `sync_all()` (`FlushFileBuffers`) requires write access**: Never call `file.sync_all()` on a handle opened read-only via `File::open()` — it succeeds on Linux/macOS/Android but fails on Windows with `ERROR_ACCESS_DENIED` (`PermissionDenied`). Always open with `OpenOptions::new().read(true).write(durable)` when durability flushing is requested (`LocalFilesystemTargetAdapter::verify_staging`, `AndroidSafTargetAdapter::verify_staging`).
+- **Remote vs local transfer errors**: `TransferEngine` prefixes remote receiver `MissingPermission` / `UnavailableSource` / `InternalFailure` errors with `"Remote peer: "` so `ErrorTranslator` never misattributes a remote receiver failure to a local Android SAF folder permission issue.
 - **Stale daemon auto-replacement**: `orcsync-daemon` writes `pid` and `binary_mtime_ms` into `<data_dir>/daemon_info.json`. `DesktopIpcBackend` compares `binary_mtime_ms` against the resolved daemon binary and terminates/respawns outdated daemons automatically.
 - **Release daemon preference**: `DesktopIpcBackend` and `scripts/run-ubuntu-instance.sh` prefer `target/release/orcsync-daemon` for full streaming throughput (256 KiB raw binary `StreamDelivery`, zero base64 inflation).
 - **Linux GUI env**: Launchers set `GDK_BACKEND=${GDK_BACKEND:-x11}`.

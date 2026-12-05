@@ -32,40 +32,122 @@ class DesktopIpcBackend extends OrcsyncBackend {
   @override
   String get backendLabel => 'Desktop Daemon (IPC)';
 
+  static String get daemonExecutableName =>
+      Platform.isWindows ? 'orcsync-daemon.exe' : 'orcsync-daemon';
+
   static String resolveDefaultDaemonBinary() {
-    final envOverride = Platform.environment['ORCSYNC_DAEMON_BIN'];
-    if (envOverride != null && envOverride.isNotEmpty && File(envOverride).existsSync()) {
+    return resolveDaemonBinaryForPlatform(
+      environment: Platform.environment,
+      resolvedExecutablePath: Platform.resolvedExecutable,
+      currentDirectoryPath: Directory.current.path,
+      isWindows: Platform.isWindows,
+      isMacOS: Platform.isMacOS,
+    );
+  }
+
+  static String resolveDaemonBinaryForPlatform({
+    required Map<String, String> environment,
+    required String resolvedExecutablePath,
+    required String currentDirectoryPath,
+    required bool isWindows,
+    required bool isMacOS,
+    bool Function(String path)? fileExistsSync,
+  }) {
+    final exists = fileExistsSync ?? ((String path) => File(path).existsSync());
+    final envOverride = environment['ORCSYNC_DAEMON_BIN'];
+    if (envOverride != null && envOverride.isNotEmpty && exists(envOverride)) {
       return envOverride;
     }
+    final exeName = isWindows ? 'orcsync-daemon.exe' : 'orcsync-daemon';
+    final sep = isWindows ? r'\' : '/';
+    String parentOf(String path) {
+      final normalized = path.replaceAll(RegExp(r'[\\/]+$'), '');
+      final idx = isWindows
+          ? normalized.lastIndexOf(RegExp(r'[\\/]'))
+          : normalized.lastIndexOf('/');
+      if (idx <= 0) return idx == 0 ? '/' : '';
+      final parent = normalized.substring(0, idx);
+      if (isWindows && parent.length == 2 && parent[1] == ':') {
+        return '$parent\\';
+      }
+      return parent;
+    }
+
+    final exeDir = parentOf(resolvedExecutablePath);
+    final exeParentDir = parentOf(exeDir);
     final candidates = <String>[
-      '${File(Platform.resolvedExecutable).parent.path}/orcsync-daemon',
-      '${Directory.current.path}/../orcsync-core/target/release/orcsync-daemon',
-      '${Directory.current.path}/orcsync-core/target/release/orcsync-daemon',
-      '${Directory.current.path}/../orcsync-core/target/debug/orcsync-daemon',
-      '${Directory.current.path}/orcsync-core/target/debug/orcsync-daemon',
+      '$exeDir$sep$exeName',
+      if (isMacOS && exeParentDir.isNotEmpty) '$exeParentDir/Resources/$exeName',
+      '$currentDirectoryPath$sep..${sep}orcsync-core${sep}target${sep}release$sep$exeName',
+      '$currentDirectoryPath${sep}orcsync-core${sep}target${sep}release$sep$exeName',
+      '$currentDirectoryPath$sep..${sep}orcsync-core${sep}target${sep}debug$sep$exeName',
+      '$currentDirectoryPath${sep}orcsync-core${sep}target${sep}debug$sep$exeName',
     ];
     // Walk up from the executable directory so launching a built desktop bundle
     // directly from `orcsync-app/build/...` still locates `orcsync-core/target/`.
-    var dir = File(Platform.resolvedExecutable).parent;
-    for (var i = 0; i < 8; i++) {
-      candidates.add('${dir.path}/orcsync-core/target/release/orcsync-daemon');
-      candidates.add('${dir.path}/orcsync-core/target/debug/orcsync-daemon');
-      final parent = dir.parent;
-      if (parent.path == dir.path) break;
+    var dir = exeDir;
+    for (var i = 0; i < 8 && dir.isNotEmpty; i++) {
+      final prefix = (dir == '/' || (isWindows && dir.endsWith('\\'))) ? dir : '$dir$sep';
+      candidates.add('${prefix}orcsync-core${sep}target${sep}release$sep$exeName');
+      candidates.add('${prefix}orcsync-core${sep}target${sep}debug$sep$exeName');
+      final parent = parentOf(dir);
+      if (parent == dir || parent.isEmpty) break;
       dir = parent;
     }
     for (final c in candidates) {
-      final f = File(c);
-      if (f.existsSync()) return f.absolute.path;
+      if (exists(c)) {
+        return fileExistsSync == null ? File(c).absolute.path : c;
+      }
     }
     return candidates.first;
   }
 
   static String resolveDefaultDataDir() {
-    final envDir = Platform.environment['ORCSYNC_DATA_DIR'];
-    if (envDir != null && envDir.trim().isNotEmpty) return envDir.trim();
-    final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
-    return '$home/.local/share/orcsync';
+    return resolveDataDirForPlatform(
+      environment: Platform.environment,
+      isWindows: Platform.isWindows,
+      isMacOS: Platform.isMacOS,
+      fallbackTempPath: Directory.systemTemp.path,
+    );
+  }
+
+  static String resolveDataDirForPlatform({
+    required Map<String, String> environment,
+    required bool isWindows,
+    required bool isMacOS,
+    required String fallbackTempPath,
+  }) {
+    String? nonEmptyEnv(String key) {
+      final value = environment[key]?.trim();
+      return (value != null && value.isNotEmpty) ? value : null;
+    }
+
+    final envDir = nonEmptyEnv('ORCSYNC_DATA_DIR');
+    if (envDir != null) return envDir;
+
+    if (isWindows) {
+      final base = nonEmptyEnv('LOCALAPPDATA') ??
+          nonEmptyEnv('APPDATA') ??
+          nonEmptyEnv('USERPROFILE') ??
+          fallbackTempPath;
+      final trimmed = base.replaceAll(RegExp(r'[\\/]+$'), '');
+      return '$trimmed\\orcsync';
+    }
+
+    if (isMacOS) {
+      final home = nonEmptyEnv('HOME') ?? fallbackTempPath;
+      final trimmed = home.replaceAll(RegExp(r'/+$'), '');
+      return '$trimmed/Library/Application Support/orcsync';
+    }
+
+    final xdgData = nonEmptyEnv('XDG_DATA_HOME');
+    if (xdgData != null) {
+      final trimmed = xdgData.replaceAll(RegExp(r'/+$'), '');
+      return '$trimmed/orcsync';
+    }
+    final home = nonEmptyEnv('HOME') ?? fallbackTempPath;
+    final trimmed = home.replaceAll(RegExp(r'/+$'), '');
+    return '$trimmed/.local/share/orcsync';
   }
 
   static String resolveDefaultDisplayName() {
@@ -73,6 +155,8 @@ class DesktopIpcBackend extends OrcsyncBackend {
     if (envName != null && envName.trim().isNotEmpty) return envName.trim();
     final host = Platform.localHostname.trim();
     if (host.isNotEmpty) return host;
+    if (Platform.isWindows) return 'Windows Desktop';
+    if (Platform.isMacOS) return 'macOS Desktop';
     return 'Linux Desktop';
   }
 
@@ -181,11 +265,25 @@ class DesktopIpcBackend extends OrcsyncBackend {
   }
 
   Future<void> _terminatePidAndWait(int pid) async {
-    Process.killPid(pid, ProcessSignal.sigterm);
+    final sent = Process.killPid(pid, ProcessSignal.sigterm);
+    if (!sent) return;
+    if (Platform.isWindows) {
+      // On Windows, Process.killPid calls TerminateProcess directly.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      return;
+    }
     final deadline = DateTime.now().add(const Duration(seconds: 2));
     while (DateTime.now().isBefore(deadline)) {
       if (Platform.isLinux && !Directory('/proc/$pid').existsSync()) {
         return;
+      }
+      if (Platform.isMacOS) {
+        try {
+          final check = await Process.run('kill', ['-0', '$pid']);
+          if (check.exitCode != 0) return;
+        } catch (_) {
+          return;
+        }
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }

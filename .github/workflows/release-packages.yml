@@ -164,6 +164,123 @@ jobs:
             dist/linux/ORCSync-*.zip.sha256
           if-no-files-found: error
 
+  build-windows:
+    name: Windows Portable (x86_64)
+    needs: [prepare]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: orcsync-core
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Fetch Flutter dependencies
+        working-directory: orcsync-app
+        run: flutter pub get
+
+      - name: Build portable Windows archive
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Rebuild
+
+      - name: Verify portable Windows archive
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem -Path "dist\windows\ORCSync-*.zip" | Select-Object -First 1
+          if (-not $archive) { throw "Missing Windows zip archive" }
+          $shaLine = (Get-Content "$($archive.FullName).sha256" -Raw).Trim()
+          $expectedHash = ($shaLine -split '\s+')[0].ToLowerInvariant()
+          $actualHash = (Get-FileHash -Path $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expectedHash -ne $actualHash) { throw "SHA256 mismatch: $expectedHash != $actualHash" }
+
+          $tmpDir = Join-Path $env:RUNNER_TEMP ("verify-win-" + [System.Guid]::NewGuid().ToString("N"))
+          Expand-Archive -Path $archive.FullName -DestinationPath $tmpDir -Force
+          $pkgDir = (Get-ChildItem -Path $tmpDir -Directory | Select-Object -First 1).FullName
+          foreach ($rel in @("orcsync_app.exe", "orcsync-daemon.exe", "flutter_windows.dll", "vcruntime140.dll", "msvcp140.dll", "data", "README.txt")) {
+            if (-not (Test-Path (Join-Path $pkgDir $rel))) {
+              throw "Missing expected file in Windows package: $rel"
+            }
+          }
+          & (Join-Path $pkgDir "orcsync-daemon.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "orcsync-daemon.exe --version failed" }
+          Remove-Item -Path $tmpDir -Recurse -Force
+
+      - name: Upload Windows portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orcsync-windows-x86_64
+          path: |
+            dist/windows/ORCSync-*.zip
+            dist/windows/ORCSync-*.zip.sha256
+          if-no-files-found: error
+
+  build-macos:
+    name: macOS Portable (Universal)
+    needs: [prepare]
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain (arm64 + x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: orcsync-core
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Fetch Flutter dependencies
+        working-directory: orcsync-app
+        run: flutter pub get
+
+      - name: Build portable macOS archive
+        run: ./scripts/package-macos.sh --rebuild
+
+      - name: Verify portable macOS archive
+        run: |
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          ARCHIVE="$(echo dist/macos/ORCSync-*.zip)"
+          (cd dist/macos && shasum -a 256 -c "$(basename "${ARCHIVE}.sha256")")
+          ditto -x -k "$ARCHIVE" "$TMP_DIR"
+          PKG_DIR="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          test -d "$PKG_DIR/ORCSync.app"
+          test -x "$PKG_DIR/ORCSync.app/Contents/MacOS/ORCSync"
+          test -x "$PKG_DIR/ORCSync.app/Contents/MacOS/orcsync-daemon"
+          test -f "$PKG_DIR/README.txt"
+          lipo -archs "$PKG_DIR/ORCSync.app/Contents/MacOS/orcsync-daemon"
+          codesign --verify --deep --strict "$PKG_DIR/ORCSync.app"
+          "$PKG_DIR/ORCSync.app/Contents/MacOS/orcsync-daemon" --version
+
+      - name: Upload macOS portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orcsync-macos-universal
+          path: |
+            dist/macos/ORCSync-*.zip
+            dist/macos/ORCSync-*.zip.sha256
+          if-no-files-found: error
+
   build-android:
     name: Android APK (arm64-v8a)
     needs: [prepare]
@@ -250,7 +367,7 @@ jobs:
 
   release:
     name: Tag & Publish GitHub Release
-    needs: [prepare, check, build-linux, build-android]
+    needs: [prepare, check, build-linux, build-windows, build-macos, build-android]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:

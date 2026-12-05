@@ -762,4 +762,76 @@ void main() {
 
     expect(find.text('Family Vacation'), findsOneWidget);
   });
+
+  group('DesktopIpcBackend cross-platform path resolution', () {
+    test('resolves daemon binary for Windows, macOS, and Linux bundles', () {
+      expect(
+        DesktopIpcBackend.resolveDaemonBinaryForPlatform(
+          environment: const {},
+          resolvedExecutablePath: r'C:\Program Files\ORCSync\orcsync_app.exe',
+          currentDirectoryPath: r'C:\Program Files\ORCSync',
+          isWindows: true,
+          isMacOS: false,
+          fileExistsSync: (p) => p == r'C:\Program Files\ORCSync\orcsync-daemon.exe',
+        ),
+        equals(r'C:\Program Files\ORCSync\orcsync-daemon.exe'),
+      );
+
+      expect(
+        DesktopIpcBackend.resolveDaemonBinaryForPlatform(
+          environment: const {},
+          resolvedExecutablePath: '/Applications/ORCSync.app/Contents/MacOS/ORCSync',
+          currentDirectoryPath: '/',
+          isWindows: false,
+          isMacOS: true,
+          fileExistsSync: (p) => p == '/Applications/ORCSync.app/Contents/MacOS/orcsync-daemon',
+        ),
+        equals('/Applications/ORCSync.app/Contents/MacOS/orcsync-daemon'),
+      );
+
+      expect(
+        DesktopIpcBackend.resolveDaemonBinaryForPlatform(
+          environment: const {'ORCSYNC_DAEMON_BIN': '/custom/orcsync-daemon.exe'},
+          resolvedExecutablePath: r'C:\ORCSync\orcsync_app.exe',
+          currentDirectoryPath: r'C:\ORCSync',
+          isWindows: true,
+          isMacOS: false,
+          fileExistsSync: (p) => p == '/custom/orcsync-daemon.exe',
+        ),
+        equals('/custom/orcsync-daemon.exe'),
+      );
+    });
+
+    test('resolves OS-appropriate default data directories', () {
+      expect(
+        DesktopIpcBackend.resolveDataDirForPlatform(
+          environment: const {'LOCALAPPDATA': r'C:\Users\Alex\AppData\Local'},
+          isWindows: true,
+          isMacOS: false,
+          fallbackTempPath: r'C:\Temp',
+        ),
+        equals(r'C:\Users\Alex\AppData\Local\orcsync'),
+      );
+
+      expect(
+        DesktopIpcBackend.resolveDataDirForPlatform(
+          environment: const {'HOME': '/Users/alex'},
+          isWindows: false,
+          isMacOS: true,
+          fallbackTempPath: '/tmp',
+        ),
+        equals('/Users/alex/Library/Application Support/orcsync'),
+      );
+
+      expect(
+        DesktopIpcBackend.resolveDataDirForPlatform(
+          environment: const {'HOME': '/home/alex'},
+          isWindows: false,
+          isMacOS: false,
+          fallbackTempPath: '/tmp',
+        ),
+        equals('/home/alex/.local/share/orcsync'),
+      );
+    });
+  });
 }

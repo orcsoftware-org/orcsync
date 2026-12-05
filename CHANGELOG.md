@@ -6,6 +6,14 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.4.0] — 2026-12-05
+
+- **Windows & macOS portable desktop builds (`orcsync-app`, `orcsync-core`, `scripts/`, `.github/workflows/release-packages.yml`)**:
+  - Generated Flutter desktop runners in `orcsync-app/windows/` and `orcsync-app/macos/` with `ORCSync` branding, multi-resolution icons, non-sandboxed macOS entitlements (for launching `orcsync-daemon`, LAN discovery, and user-chosen sync folders), and `NSLocalNetworkUsageDescription`.
+  - Updated `DesktopIpcBackend` (`resolveDaemonBinaryForPlatform`, `resolveDataDirForPlatform`, `_terminatePidAndWait`) and `PlatformIoService` (`exportTextFile` fallback) for `.exe` daemon resolution, Windows `%LOCALAPPDATA%\orcsync`, and macOS `~/Library/Application Support/orcsync`.
+  - Added Windows cross-device/unsupported-hardlink fallback in `orcsync-core/src/platform/local_target.rs`.
+  - Added `scripts/package-windows.ps1` (bundling MSVC CRT runtime DLLs for dependency-free portable execution on Windows 10/11 x64), `scripts/package-macos.sh` (universal `arm64` + `x86_64` `ORCSync.app` with embedded `orcsync-daemon` and ad-hoc deep codesign), `Makefile` targets (`windows-package`, `macos-package`), and `build-windows` / `build-macos` jobs in `.github/workflows/release-packages.yml`.
+
 ### [0.3.4] — 2026-12-05
 
 UX and defaults release for `orcsync-app` (`0.3.4+7`) and `orcsync-core` (`0.3.4`):

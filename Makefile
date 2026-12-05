@@ -7,7 +7,7 @@ DATA_DIR ?=
 
 CORE_BUILD_FLAGS := $(if $(filter 1 true yes,$(REBUILD)),--rebuild,)
 
-.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux linux-package android-core android-apk clean-android-core
+.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux linux-package windows-package macos-package android-core android-apk clean-android-core
 
 help: ## Show available targets
 	@echo "ORCSync build & development targets:"
@@ -44,6 +44,12 @@ run-linux: ## Build (if stale) and run Linux desktop app (optional: REBUILD=1 IN
 
 linux-package: ## Build portable Linux x86_64 zip bundle into dist/linux/ (optional: REBUILD=1)
 	./scripts/package-linux.sh $(CORE_BUILD_FLAGS)
+
+windows-package: ## Build portable Windows x86_64 zip bundle into dist/windows/ (run on Windows; optional: REBUILD=1)
+	pwsh -File ./scripts/package-windows.ps1 $(if $(filter 1 true yes,$(REBUILD)),-Rebuild,)
+
+macos-package: ## Build portable macOS universal zip bundle into dist/macos/ (run on macOS; optional: REBUILD=1)
+	./scripts/package-macos.sh $(CORE_BUILD_FLAGS)
 
 android-core: ## Cross-compile liborcsync_core.so (arm64-v8a) into orcsync-app jniLibs (optional: REBUILD=1)
 	./scripts/build-android-core.sh --core-only $(CORE_BUILD_FLAGS)

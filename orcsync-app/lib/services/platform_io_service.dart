@@ -133,8 +133,10 @@ class PlatformIoService {
       }
     }
 
-    final baseDir = fallbackDir ??
-        '${Platform.environment['HOME'] ?? Directory.systemTemp.path}/Downloads';
+    final homeDir = Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'] ??
+        Directory.systemTemp.path;
+    final baseDir = fallbackDir ?? '$homeDir${Platform.pathSeparator}Downloads';
     await Directory(baseDir).create(recursive: true);
     final outFile = File('$baseDir/$suggestedFilename');
     await outFile.writeAsString(content);

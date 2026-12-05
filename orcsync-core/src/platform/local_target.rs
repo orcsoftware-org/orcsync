@@ -323,6 +323,16 @@ pub async fn try_same_fs_noreplace_link_or_move(
                     }
                 }
             }
+            #[cfg(windows)]
+            {
+                // ERROR_INVALID_FUNCTION (1), ERROR_ACCESS_DENIED (5),
+                // ERROR_NOT_SAME_DEVICE (17), ERROR_NOT_SUPPORTED (50)
+                if e.kind() == std::io::ErrorKind::CrossesDevices
+                    || matches!(e.raw_os_error(), Some(1) | Some(5) | Some(17) | Some(50))
+                {
+                    return Ok(SameFsMoveOutcome::NeedsCrossFsCopy);
+                }
+            }
             Err(CoreError::from(e))
         }
     }

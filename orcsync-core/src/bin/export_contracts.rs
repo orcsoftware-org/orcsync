@@ -878,7 +878,7 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             trusted_peers_count: 1,
             archive_entries_count: 42,
             schedule_policy: SchedulePolicy::default(),
-            core_version: "0.3.4".to_string(),
+            core_version: env!("CARGO_PKG_VERSION").to_string(),
             default_destination_root: Some("/home/user/ORCSync".to_string()),
             default_destination_is_configured: true,
             default_destination_is_app_private: false,

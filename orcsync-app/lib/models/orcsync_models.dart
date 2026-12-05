@@ -362,6 +362,8 @@ class PeerReachabilityInfo {
   final DateTime? lastCheckedAt;
   final String? activeEndpoint;
   final bool hasDirectCredentials;
+  final DateTime? lastUdpBeaconAt;
+  final String? lastUdpEndpoint;
 
   const PeerReachabilityInfo({
     required this.state,
@@ -369,11 +371,23 @@ class PeerReachabilityInfo {
     this.lastCheckedAt,
     this.activeEndpoint,
     this.hasDirectCredentials = false,
+    this.lastUdpBeaconAt,
+    this.lastUdpEndpoint,
   });
 
   bool get isReachable =>
       state == PeerReachabilityState.directLink ||
       state == PeerReachabilityState.onlineWifi;
+
+  /// True when a UDP discovery packet arrived recently (< 2 minutes) yet mTLS TCP
+  /// reachability is currently offline (typically caused by an inbound firewall on the peer).
+  bool get udpHeardRecently {
+    if (state != PeerReachabilityState.offline) return false;
+    final seenAt = lastUdpBeaconAt;
+    if (seenAt == null) return false;
+    return DateTime.now().toUtc().difference(seenAt) <=
+        const Duration(minutes: 2);
+  }
 
   String get statusLabel => switch (state) {
         PeerReachabilityState.directLink => 'Direct Link',
@@ -399,6 +413,8 @@ class PeerReachabilityInfo {
     String? activeEndpoint,
     bool clearActiveEndpoint = false,
     bool? hasDirectCredentials,
+    DateTime? lastUdpBeaconAt,
+    String? lastUdpEndpoint,
   }) =>
       PeerReachabilityInfo(
         state: state ?? this.state,
@@ -411,6 +427,8 @@ class PeerReachabilityInfo {
             : (activeEndpoint ?? this.activeEndpoint),
         hasDirectCredentials:
             hasDirectCredentials ?? this.hasDirectCredentials,
+        lastUdpBeaconAt: lastUdpBeaconAt ?? this.lastUdpBeaconAt,
+        lastUdpEndpoint: lastUdpEndpoint ?? this.lastUdpEndpoint,
       );
 }
 
@@ -1373,3 +1391,28 @@ class SyncFeedEventModel {
     );
   }
 }
+
+class ProposeSyncResult {
+  final String contractId;
+  final bool deliveredToPeer;
+  final Object? deliveryError;
+
+  const ProposeSyncResult({
+    required this.contractId,
+    required this.deliveredToPeer,
+    this.deliveryError,
+  });
+}
+
+class ConfirmSyncResult {
+  final bool activatedLocally;
+  final bool confirmedOnPeer;
+  final Object? peerError;
+
+  const ConfirmSyncResult({
+    required this.activatedLocally,
+    required this.confirmedOnPeer,
+    this.peerError,
+  });
+}
+

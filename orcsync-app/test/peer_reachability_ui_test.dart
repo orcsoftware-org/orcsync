@@ -229,4 +229,112 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets(
+    'UDP discovery beacon does not blink firewalled peer green and shows firewall hint in DeviceDetailScreen',
+    (tester) async {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      late FakeOrcsyncBackend backend;
+      backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_win',
+            'display_name': 'Windows PC',
+            'cert_fingerprint_blake3': '5' * 64,
+            'endpoint_addr': '192.168.1.50:49210',
+            'revoked': false,
+          }),
+        ],
+        handler: (req) async {
+          final cmd = req['cmd'] as String?;
+          if (cmd == 'discover_lan_peers') {
+            return {
+              'status': 'lan_peers_discovered',
+              'discovery_port': 42024,
+              'peers_discovered': [
+                {
+                  'device_id': 'dev_win',
+                  'display_name': 'Windows PC',
+                  'protocol_version': 1,
+                  'endpoint_addr': '192.168.1.50:49210',
+                  'cert_fingerprint_blake3': '5' * 64,
+                  'observed_at': nowIso,
+                },
+              ],
+              'trusted_endpoints_updated': 0,
+            };
+          }
+          if (cmd == 'list_discovered_peers') {
+            return {
+              'status': 'discovered_peers',
+              'items': [
+                {
+                  'device_id': 'dev_win',
+                  'display_name': 'Windows PC',
+                  'protocol_version': 1,
+                  'endpoint_addr': '192.168.1.50:49210',
+                  'cert_fingerprint_blake3': '5' * 64,
+                  'observed_at': nowIso,
+                },
+              ],
+            };
+          }
+          if (cmd == 'query_peer_capabilities') {
+            return const {
+              'status': 'error',
+              'code': 'peer_unavailable',
+              'disposition': 'retryable',
+              'message': 'Timed out connecting to 192.168.1.50:49210',
+            };
+          }
+          if (cmd == 'reconcile_peer_contracts') {
+            return const ContractsReconciledResponseDto(
+              peersContacted: 0,
+              contractsUpdated: 0,
+            ).toJson();
+          }
+          return backend.defaultHandle(req);
+        },
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      // Run UDP discovery without triggering refresh: peer must stay Offline, never blink Online.
+      await controller.discoverLanPeers(
+        reason: 'manual',
+        triggerRefresh: false,
+      );
+      expect(
+        controller.peerReachabilityByDeviceId('dev_win')?.state,
+        PeerReachabilityState.offline,
+      );
+      expect(
+        controller.peerReachabilityByDeviceId('dev_win')?.udpHeardRecently,
+        isTrue,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceDetailScreen(
+            controller: controller,
+            peerDeviceId: 'dev_win',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Online'), findsNothing);
+      expect(
+        find.byKey(const Key('peer_udp_firewall_hint_banner')),
+        findsOneWidget,
+      );
+
+      controller.dispose();
+    },
+  );
 }

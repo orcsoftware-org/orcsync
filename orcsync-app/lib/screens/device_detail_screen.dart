@@ -158,6 +158,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       ),
     );
     if (reorganize != true || !mounted) return;
+    var started = 0;
+    var failed = 0;
     for (final cid in affectedContractIds) {
       ContractModel? match;
       for (final c in widget.controller.contracts) {
@@ -169,11 +171,24 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       if (match != null) {
         try {
           await widget.controller.validateContractDestination(match);
-        } catch (_) {}
+          started++;
+        } catch (_) {
+          failed++;
+        }
       }
     }
     if (mounted) {
-      showAppSnack(context, 'Started checking saved files for updated alias');
+      if (failed > 0) {
+        showAppSnack(
+          context,
+          started > 0
+              ? 'Started checking $started sync rule(s), but $failed failed to start'
+              : 'Could not start reorganizing saved files',
+          isError: true,
+        );
+      } else {
+        showAppSnack(context, 'Started checking saved files for updated alias');
+      }
     }
   }
 
@@ -594,6 +609,31 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                                       style: OrcTypography.mono(
                                         fontSize: 11.5,
                                         color: t.statusGreen,
+                                      ),
+                                    ),
+                                  ],
+                                  if (!peer.revoked &&
+                                      reachability.udpHeardRecently) ...[
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      key: const Key(
+                                        'peer_udp_firewall_hint_banner',
+                                      ),
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: t.amberTint,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: t.amberBorder,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Heard on Wi-Fi (${reachability.lastUdpEndpoint ?? activeAddr ?? 'LAN'}), '
+                                        'but its sync port could not be reached. Check firewall rules on ${peer.effectiveDisplayName}.',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: t.amberText,
+                                        ),
                                       ),
                                     ),
                                   ],

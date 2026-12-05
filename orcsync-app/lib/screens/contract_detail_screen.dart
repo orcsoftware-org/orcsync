@@ -388,15 +388,67 @@ class ContractDetailScreen extends StatelessWidget {
                                 ),
                               if (contract.state == 'active')
                                 OutlinedButton.icon(
-                                  onPressed: () => controller.pauseContract(contract),
+                                  onPressed: () async {
+                                    try {
+                                      await controller.pauseContract(contract);
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        showAppSnack(
+                                          context,
+                                          ErrorTranslator.translate(e).detail,
+                                          isError: true,
+                                        );
+                                      }
+                                    }
+                                  },
                                   icon: const Icon(Icons.pause),
                                   label: const Text('Pause'),
                                 ),
                               if (contract.state == 'paused')
                                 FilledButton.tonalIcon(
-                                  onPressed: () => controller.resumeContract(contract),
+                                  onPressed: () async {
+                                    try {
+                                      await controller.resumeContract(contract);
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        showAppSnack(
+                                          context,
+                                          ErrorTranslator.translate(e).detail,
+                                          isError: true,
+                                        );
+                                      }
+                                    }
+                                  },
                                   icon: const Icon(Icons.play_arrow),
                                   label: const Text('Resume'),
+                                ),
+                              if (isSending &&
+                                  contract.state == 'proposed' &&
+                                  !contract.targetApprovedReadyToConfirm)
+                                FilledButton.tonalIcon(
+                                  key: const Key('resend_invite_button'),
+                                  onPressed: () async {
+                                    try {
+                                      await controller.resendProposal(contract);
+                                      if (context.mounted) {
+                                        showAppSnack(
+                                          context,
+                                          'Sent sync invite to $peerName',
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        showAppSnack(
+                                          context,
+                                          ErrorTranslator.translate(e, peerName: peerName)
+                                              .detail,
+                                          isError: true,
+                                        );
+                                      }
+                                    }
+                                  },
+                                  icon: const Icon(Icons.send_outlined),
+                                  label: const Text('Resend Invite'),
                                 ),
                               if (!isSending && contract.state == 'proposed')
                                 FilledButton.icon(
@@ -420,15 +472,23 @@ class ContractDetailScreen extends StatelessWidget {
                                 FilledButton.icon(
                                   onPressed: () async {
                                     try {
-                                      await controller.confirmAndActivateSync(contract);
+                                      final res = await controller.confirmAndActivateSync(contract);
                                       if (context.mounted) {
-                                        showAppSnack(context, 'Sync activated!');
+                                        if (res.confirmedOnPeer) {
+                                          showAppSnack(context, 'Sync activated!');
+                                        } else {
+                                          showAppSnack(
+                                            context,
+                                            'Sync activated locally, but $peerName couldn\'t be reached to confirm.',
+                                            isError: true,
+                                          );
+                                        }
                                       }
                                     } catch (e) {
                                       if (context.mounted) {
                                         showAppSnack(
                                           context,
-                                          ErrorTranslator.translate(e).detail,
+                                          ErrorTranslator.translate(e, peerName: peerName).detail,
                                           isError: true,
                                         );
                                       }
@@ -606,17 +666,27 @@ class ContractDetailScreen extends StatelessWidget {
                                   ),
                                 );
                                 if (res != null && context.mounted) {
-                                  final mig = await controller.updateContractLocalPolicy(
-                                    contract: contract,
-                                    destinationRoot:
-                                        res.destinationCleared ? '' : res.destinationRoot,
-                                    presetId: res.savedPreset?.presetId,
-                                    routingTemplate: res.template,
-                                    calendarTimezone: res.calendarTimezone,
-                                    fallbackTemplate: res.fallbackTemplate,
-                                  );
-                                  if (context.mounted) {
-                                    showAppSnack(context, _postSaveMigrationMessage(mig));
+                                  try {
+                                    final mig = await controller.updateContractLocalPolicy(
+                                      contract: contract,
+                                      destinationRoot:
+                                          res.destinationCleared ? '' : res.destinationRoot,
+                                      presetId: res.savedPreset?.presetId,
+                                      routingTemplate: res.template,
+                                      calendarTimezone: res.calendarTimezone,
+                                      fallbackTemplate: res.fallbackTemplate,
+                                    );
+                                    if (context.mounted) {
+                                      showAppSnack(context, _postSaveMigrationMessage(mig));
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      showAppSnack(
+                                        context,
+                                        ErrorTranslator.translate(e).detail,
+                                        isError: true,
+                                      );
+                                    }
                                   }
                                 }
                               },
@@ -661,10 +731,22 @@ class ContractDetailScreen extends StatelessWidget {
                               'Off by default. Lets the sender view a preview of your layout.',
                             ),
                             value: contract.localPolicy?.shareLayoutPreviewWithSender ?? false,
-                            onChanged: (v) => controller.updateContractLocalPolicy(
-                              contract: contract,
-                              shareLayoutPreviewWithSender: v,
-                            ),
+                            onChanged: (v) async {
+                              try {
+                                await controller.updateContractLocalPolicy(
+                                  contract: contract,
+                                  shareLayoutPreviewWithSender: v,
+                                );
+                              } catch (e) {
+                                if (context.mounted) {
+                                  showAppSnack(
+                                    context,
+                                    ErrorTranslator.translate(e).detail,
+                                    isError: true,
+                                  );
+                                }
+                              }
+                            },
                           ),
                         ] else ...[
                           const Divider(height: 1),

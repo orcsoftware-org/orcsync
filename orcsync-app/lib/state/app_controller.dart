@@ -150,6 +150,8 @@ class AppController extends ChangeNotifier {
   final Map<String, String> _directLinkEndpointsByPeerId = {};
   final Set<String> _coreEphemeralPeerIds = {};
   final Map<String, String> _knownContractBindings = {};
+  final Map<String, DateTime> _lastUdpTriggeredProbeAt = {};
+  final Set<String> _loggedUdpFirewallHintPeers = {};
   bool isSyncingAll = false;
   bool isDiscoveringPeers = false;
   bool isRefreshingPeerReachability = false;
@@ -393,6 +395,7 @@ class AppController extends ChangeNotifier {
     final isRevoked =
         peers.any((p) => p.deviceId == peerDeviceId && p.revoked);
     if (isRevoked) return false;
+    _loggedUdpFirewallHintPeers.remove(peerDeviceId);
     final directEp = _directLinkEndpointsByPeerId[peerDeviceId];
     final nextState = directEp != null
         ? PeerReachabilityState.directLink
@@ -406,6 +409,8 @@ class AppController extends ChangeNotifier {
       activeEndpoint: directEp ?? activeEndpoint ?? prev?.activeEndpoint,
       hasDirectCredentials:
           peerIdsWithDirectCredentials.contains(peerDeviceId),
+      lastUdpBeaconAt: prev?.lastUdpBeaconAt,
+      lastUdpEndpoint: prev?.lastUdpEndpoint,
     );
     final changed = prev == null ||
         prev.state != next.state ||
@@ -431,7 +436,18 @@ class AppController extends ChangeNotifier {
       activeEndpoint: prev?.activeEndpoint,
       hasDirectCredentials:
           peerIdsWithDirectCredentials.contains(peerDeviceId),
+      lastUdpBeaconAt: prev?.lastUdpBeaconAt,
+      lastUdpEndpoint: prev?.lastUdpEndpoint,
     );
+    if (next.udpHeardRecently &&
+        _loggedUdpFirewallHintPeers.add(peerDeviceId)) {
+      final ep = next.lastUdpEndpoint ?? next.activeEndpoint ?? 'LAN';
+      logStore.addAppLog(
+        LogLevel.warn,
+        'network',
+        'Heard UDP beacon from ${peerNameFor(peerDeviceId)} ($ep), but mTLS TCP connection failed — check firewall on the other device.',
+      );
+    }
     final changed = prev == null ||
         prev.state != next.state ||
         prev.availableCapacityBytes != next.availableCapacityBytes ||
@@ -440,10 +456,52 @@ class AppController extends ChangeNotifier {
     return changed;
   }
 
+  /// Records a UDP 42024 beacon sighting/endpoint hint WITHOUT promoting an offline peer to
+  /// `onlineWifi` (green). Actual mTLS TCP reachability must be verified before marking Online,
+  /// preventing blinking when a peer's outbound UDP reaches us while its inbound TCP port is blocked.
+  bool _recordPeerUdpHint(
+    String peerDeviceId, {
+    required String endpointAddr,
+    DateTime? observedAt,
+  }) {
+    final isRevoked =
+        peers.any((p) => p.deviceId == peerDeviceId && p.revoked);
+    if (isRevoked) return false;
+    final hasCreds = peerIdsWithDirectCredentials.contains(peerDeviceId);
+    final prev = peerReachabilityById[peerDeviceId];
+    final isDirect = _directLinkEndpointsByPeerId.containsKey(peerDeviceId);
+    final cleanEndpoint = endpointAddr.trim();
+    final nextBeaconAt = observedAt ?? prev?.lastUdpBeaconAt;
+    final next = (prev ??
+            PeerReachabilityInfo(
+              state: isDirect
+                  ? PeerReachabilityState.directLink
+                  : PeerReachabilityState.offline,
+              hasDirectCredentials: hasCreds,
+            ))
+        .copyWith(
+      activeEndpoint: isDirect
+          ? _directLinkEndpointsByPeerId[peerDeviceId]
+          : (cleanEndpoint.isNotEmpty ? cleanEndpoint : prev?.activeEndpoint),
+      hasDirectCredentials: hasCreds,
+      lastUdpBeaconAt: nextBeaconAt,
+      lastUdpEndpoint:
+          cleanEndpoint.isNotEmpty ? cleanEndpoint : prev?.lastUdpEndpoint,
+    );
+    final changed = prev == null ||
+        prev.activeEndpoint != next.activeEndpoint ||
+        prev.lastUdpBeaconAt != next.lastUdpBeaconAt ||
+        prev.lastUdpEndpoint != next.lastUdpEndpoint;
+    peerReachabilityById[peerDeviceId] = next;
+    return changed;
+  }
+
   void _syncReachabilityMetadataFromLocalState() {
     final knownIds = peers.map((p) => p.deviceId).toSet();
     peerReachabilityById.removeWhere((id, _) => !knownIds.contains(id));
     _directLinkEndpointsByPeerId.removeWhere((id, _) => !knownIds.contains(id));
+    _lastUdpTriggeredProbeAt.removeWhere((id, _) => !knownIds.contains(id));
+    _loggedUdpFirewallHintPeers.removeWhere((id) => !knownIds.contains(id));
 
     for (final peer in peers) {
       if (peer.revoked) {
@@ -475,8 +533,9 @@ class AppController extends ChangeNotifier {
       }
     }
 
-    // Passively promote trusted peers observed via recent UDP 42024 beacons if
-    // the beacon is fresher than our last reachability check.
+    // Record recent UDP 42024 beacon hints and, only for a genuinely newer beacon
+    // on a currently-offline peer, schedule a single foreground mTLS probe rather than
+    // blindly blinking the peer green before TCP/mTLS is verified.
     final now = DateTime.now().toUtc();
     for (final beacon in discoveredPeers) {
       final match = peers.where((p) => p.deviceId == beacon.deviceId);
@@ -486,11 +545,30 @@ class AppController extends ChangeNotifier {
       if (observed == null || now.difference(observed) > const Duration(seconds: 60)) {
         continue;
       }
+      _recordPeerUdpHint(
+        beacon.deviceId,
+        endpointAddr: beacon.endpointAddr,
+        observedAt: observed,
+      );
       final prev = peerReachabilityById[beacon.deviceId];
-      if (prev?.lastCheckedAt == null || observed.isAfter(prev!.lastCheckedAt!)) {
-        _recordPeerReachable(
-          beacon.deviceId,
-          activeEndpoint: beacon.endpointAddr,
+      final lastTriggered = _lastUdpTriggeredProbeAt[beacon.deviceId];
+      final isOffline = prev == null || prev.state == PeerReachabilityState.offline;
+      final newerThanCheck =
+          prev?.lastCheckedAt == null || observed.isAfter(prev!.lastCheckedAt!);
+      final newerThanTrigger =
+          lastTriggered == null || observed.isAfter(lastTriggered);
+      if (isOffline &&
+          newerThanCheck &&
+          newerThanTrigger &&
+          _isAppForeground &&
+          !isRefreshingPeerReachability &&
+          !_isSyncingControlPlane) {
+        _lastUdpTriggeredProbeAt[beacon.deviceId] = observed;
+        unawaited(
+          refreshPeerReachability(
+            peerDeviceId: beacon.deviceId,
+            discoverIfNeeded: false,
+          ),
         );
       }
     }
@@ -988,9 +1066,13 @@ class AppController extends ChangeNotifier {
       for (final beacon in discoveredPeers) {
         final match = peers.where((p) => p.deviceId == beacon.deviceId);
         if (match.isNotEmpty && !match.first.revoked) {
-          _recordPeerReachable(
+          final observed = beacon.observedAt != null
+              ? DateTime.tryParse(beacon.observedAt!)?.toUtc()
+              : null;
+          _recordPeerUdpHint(
             beacon.deviceId,
-            activeEndpoint: beacon.endpointAddr,
+            endpointAddr: beacon.endpointAddr,
+            observedAt: observed,
           );
         }
       }
@@ -1446,6 +1528,22 @@ class AppController extends ChangeNotifier {
               _remoteContractHints[c.key] = nextHint;
               hintsChanged = true;
             }
+          } on OrcsyncBackendException catch (e) {
+            // If this reachable peer has never seen our locally-saved proposal (not_found,
+            // as opposed to revoked/contract_mismatch from a tombstone), deliver it now.
+            if (e.code == 'not_found') {
+              try {
+                await api.submitProposalToPeer(
+                  contractId: c.contractId,
+                  revision: c.revision,
+                );
+                logStore.addAppLog(
+                  LogLevel.info,
+                  'contract',
+                  'Delivered pending sync "${c.mappingLabel}" to ${peerNameFor(c.targetDeviceId)}',
+                );
+              } catch (_) {}
+            }
           } catch (_) {
             // Peer offline or not yet approved — stay quietly in pending state.
           }
@@ -1822,7 +1920,7 @@ class AppController extends ChangeNotifier {
     return dtos.map(IndexedFileModel.fromDto).toList();
   }
 
-  Future<void> proposeSync({
+  Future<ProposeSyncResult> proposeSync({
     required String targetDeviceId,
     required String collectionId,
     required String syncTitle,
@@ -1878,18 +1976,56 @@ class AppController extends ChangeNotifier {
       localSourceBindings: {mappingId: collectionId},
     );
     _knownContractBindings[contractId] = collectionId;
-    await api.submitProposalToPeer(
-      contractId: contractId,
-      revision: 1,
-    );
 
-    await suggestionCache.recordSourceProposal(
+    var deliveredToPeer = false;
+    Object? deliveryError;
+    try {
+      await api.submitProposalToPeer(
+        contractId: contractId,
+        revision: 1,
+      );
+      deliveredToPeer = true;
+    } catch (e) {
+      deliveryError = e;
+      logStore.addAppLog(
+        LogLevel.warn,
+        'contract',
+        'Saved sync "$syncTitle" locally, but delivery to ${peerNameFor(targetDeviceId)} failed: $e',
+      );
+    }
+
+    try {
+      await suggestionCache.recordSourceProposal(
+        contractId: contractId,
+        title: syncTitle,
+        includeExtensions: normalizedExts,
+        selectionStartMode: selectionStartMode,
+        renamePolicy: renamePolicy,
+        maxFileBytes: maxFileBytes,
+      );
+    } catch (_) {}
+
+    await refreshLocalState();
+    if (!_disposed && deliveredToPeer) {
+      unawaited(syncPeerControlPlane(force: true));
+    }
+
+    return ProposeSyncResult(
       contractId: contractId,
-      title: syncTitle,
-      includeExtensions: normalizedExts,
-      selectionStartMode: selectionStartMode,
-      renamePolicy: renamePolicy,
-      maxFileBytes: maxFileBytes,
+      deliveredToPeer: deliveredToPeer,
+      deliveryError: deliveryError,
+    );
+  }
+
+  Future<void> resendProposal(ContractModel contract) async {
+    logStore.addAppLog(
+      LogLevel.info,
+      'contract',
+      'Resending sync invite "${contract.mappingLabel}" to ${peerNameFor(contract.targetDeviceId)}',
+    );
+    await api.submitProposalToPeer(
+      contractId: contract.contractId,
+      revision: contract.revision,
     );
     await refreshAll();
   }
@@ -2217,16 +2353,18 @@ class AppController extends ChangeNotifier {
       collisionPolicy: collisionPolicy,
     );
     if (cleanedRoot != null && cleanedRoot.isNotEmpty && cleanedRoot != 'default_archive') {
-      await suggestionCache.recordTargetApproval(
-        contractId: contract.contractId,
-        title: contract.mappingLabel,
-        archiveRoot: cleanedRoot,
-        routingTemplate: routingTemplate,
-        calendarTimezone: calendarTimezone,
-        fallbackTemplate: fallbackTemplate,
-        categoryOverrides: categoryOverrides,
-        maxAcceptedFileBytes: maxAcceptedFileBytes,
-      );
+      try {
+        await suggestionCache.recordTargetApproval(
+          contractId: contract.contractId,
+          title: contract.mappingLabel,
+          archiveRoot: cleanedRoot,
+          routingTemplate: routingTemplate,
+          calendarTimezone: calendarTimezone,
+          fallbackTemplate: fallbackTemplate,
+          categoryOverrides: categoryOverrides,
+          maxAcceptedFileBytes: maxAcceptedFileBytes,
+        );
+      } catch (_) {}
     }
     await refreshAll();
   }
@@ -2430,21 +2568,50 @@ class AppController extends ChangeNotifier {
     await refreshAll();
   }
 
-  Future<void> confirmAndActivateSync(ContractModel contract) async {
+  Future<ConfirmSyncResult> confirmAndActivateSync(ContractModel contract) async {
     logStore.addAppLog(
       LogLevel.info,
       'contract',
       'Confirming & activating sync "${contract.mappingLabel}" over mTLS…',
     );
-    await api.syncAndConfirmContractWithPeer(
-      contractId: contract.contractId,
-      revision: contract.revision,
-    );
-    await refreshAll();
-    if (autoSyncEnabled && enablePeriodicRefresh) {
-      Future<void>.delayed(const Duration(seconds: 1), () {
-        _runBackgroundAutoSyncTick();
-      });
+    try {
+      await api.syncAndConfirmContractWithPeer(
+        contractId: contract.contractId,
+        revision: contract.revision,
+      );
+      await refreshAll();
+      if (autoSyncEnabled && enablePeriodicRefresh) {
+        Future<void>.delayed(const Duration(seconds: 1), () {
+          _runBackgroundAutoSyncTick();
+        });
+      }
+      return const ConfirmSyncResult(
+        activatedLocally: true,
+        confirmedOnPeer: true,
+      );
+    } catch (e) {
+      await refreshLocalState(silent: true);
+      final activatedLocally = contracts.any(
+        (c) => c.key == contract.key && c.state == 'active',
+      );
+      if (activatedLocally) {
+        logStore.addAppLog(
+          LogLevel.warn,
+          'contract',
+          'Activated "${contract.mappingLabel}" locally, but peer confirmation failed: $e',
+        );
+        if (autoSyncEnabled && enablePeriodicRefresh) {
+          Future<void>.delayed(const Duration(seconds: 1), () {
+            _runBackgroundAutoSyncTick();
+          });
+        }
+        return ConfirmSyncResult(
+          activatedLocally: true,
+          confirmedOnPeer: false,
+          peerError: e,
+        );
+      }
+      rethrow;
     }
   }
 

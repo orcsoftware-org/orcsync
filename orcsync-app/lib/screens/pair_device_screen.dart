@@ -348,17 +348,26 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
       _outboundStatus = 'waiting';
     });
     // Persist trust for the peer whose 6-digit SAS code we just verified!
-    await widget.controller.pairPeer(
-      PairingOfferModel(
-        deviceId: session.peerDeviceId,
-        displayName: session.peerDisplayName,
-        certPem: session.peerCertPem,
-        certFingerprintBlake3: session.peerCertFingerprintBlake3,
-        endpointAddr: session.endpointAddr,
-      ),
-    );
-    if (!mounted) return;
-    _beginPollingOutbound(session, autoTrustOnApproved: false);
+    try {
+      await widget.controller.pairPeer(
+        PairingOfferModel(
+          deviceId: session.peerDeviceId,
+          displayName: session.peerDisplayName,
+          certPem: session.peerCertPem,
+          certFingerprintBlake3: session.peerCertFingerprintBlake3,
+          endpointAddr: session.endpointAddr,
+        ),
+      );
+      if (!mounted) return;
+      _beginPollingOutbound(session, autoTrustOnApproved: false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sasLocallyConfirmed = false;
+        _outboundStatus = 'sas_verify';
+      });
+      showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+    }
   }
 
   void _beginPollingOutbound(
@@ -378,15 +387,20 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
           _outboundPollTimer?.cancel();
           final pendingDirect = _pendingDirectLinkJoin;
           _pendingDirectLinkJoin = null;
+          String? directSetupWarning;
           if (pendingDirect != null) {
-            await widget.controller.completeDirectLinkPairingAfterApproval(
-              peerDeviceId: pendingDirect.peerDeviceId,
-              peerDisplayName: pendingDirect.peerDisplayName,
-              hostIp: pendingDirect.hostIp ?? '192.168.49.1',
-              peerPort: pendingDirect.peerPort,
-              ssid: pendingDirect.directSsid ?? '',
-              passphrase: pendingDirect.directPassphrase ?? '',
-            );
+            try {
+              await widget.controller.completeDirectLinkPairingAfterApproval(
+                peerDeviceId: pendingDirect.peerDeviceId,
+                peerDisplayName: pendingDirect.peerDisplayName,
+                hostIp: pendingDirect.hostIp ?? '192.168.49.1',
+                peerPort: pendingDirect.peerPort,
+                ssid: pendingDirect.directSsid ?? '',
+                passphrase: pendingDirect.directPassphrase ?? '',
+              );
+            } catch (e) {
+              directSetupWarning = ErrorTranslator.translate(e).detail;
+            }
           }
           if (!mounted) return;
           setState(() {
@@ -395,12 +409,20 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
             _justPairedName = session.peerDisplayName;
             _pasteCtrl.clear();
           });
-          showAppSnack(
-            context,
-            pendingDirect != null
-                ? 'Paired & connected directly to ${session.peerDisplayName}!'
-                : 'Mutually paired with ${session.peerDisplayName}!',
-          );
+          if (directSetupWarning != null) {
+            showAppSnack(
+              context,
+              'Paired with ${session.peerDisplayName}, but Direct Link setup hit an issue: $directSetupWarning',
+              isError: true,
+            );
+          } else {
+            showAppSnack(
+              context,
+              pendingDirect != null
+                  ? 'Paired & connected directly to ${session.peerDisplayName}!'
+                  : 'Mutually paired with ${session.peerDisplayName}!',
+            );
+          }
         } else if (st == 'rejected' || st == 'expired') {
           _outboundPollTimer?.cancel();
           _pendingDirectLinkJoin = null;

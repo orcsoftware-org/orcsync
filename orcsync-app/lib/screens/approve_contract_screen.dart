@@ -311,16 +311,12 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
       return;
     }
     setState(() => _submitting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final errorBg = Theme.of(context).colorScheme.error;
     try {
       final wasOnboarding = _needsSharedFolderOnboarding;
       final defaultBase =
           widget.controller.diagnostics?.effectiveDefaultDestinationRoot.trim() ?? '';
-
-      // If onboarding on Android and the user chose a shared folder with "Set as default" checked,
-      // persist it as the default received folder before resolving the sync subfolder.
-      if (wasOnboarding && _alsoSetAsDefault && chosenDest.isNotEmpty) {
-        await widget.controller.setDefaultDestinationRoot(chosenDest);
-      }
 
       // If saving under the configured Android SAF default root (unmodified), create/use a clean
       // per-sync subfolder (`<Default SAF Folder>/<SyncName>`) so different syncs stay organized.
@@ -350,12 +346,33 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
         categoryOverrides: _categoryOverrides,
         collisionPolicy: _collisionPolicy,
       );
+
+      // Persist default folder only after the contract approval itself succeeded;
+      // if saving the default fails, still exit because the sync was accepted.
+      String? defaultWarning;
+      if (wasOnboarding && _alsoSetAsDefault && chosenDest.isNotEmpty) {
+        try {
+          await widget.controller.setDefaultDestinationRoot(chosenDest);
+        } catch (e) {
+          defaultWarning = ErrorTranslator.translate(e).detail;
+        }
+      }
+
       if (mounted) {
         Navigator.of(context).pop(true);
-        showAppSnack(
-          context,
-          'Accepted "${widget.contract.mappingLabel}".',
-        );
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                defaultWarning == null
+                    ? 'Accepted "${widget.contract.mappingLabel}".'
+                    : 'Accepted "${widget.contract.mappingLabel}", but could not save default folder ($defaultWarning)',
+              ),
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: defaultWarning != null ? errorBg : null,
+            ),
+          );
       }
     } catch (e) {
       if (mounted) {

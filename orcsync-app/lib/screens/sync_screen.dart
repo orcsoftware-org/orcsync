@@ -279,9 +279,17 @@ class _SyncScreenState extends State<SyncScreen> {
 
     if (confirmed == true && mounted) {
       try {
-        await widget.controller.confirmAndActivateSync(contract);
+        final res = await widget.controller.confirmAndActivateSync(contract);
         if (mounted) {
-          showAppSnack(context, '"${contract.mappingLabel}" is now active!');
+          if (res.confirmedOnPeer) {
+            showAppSnack(context, '"${contract.mappingLabel}" is now active!');
+          } else {
+            showAppSnack(
+              context,
+              '"${contract.mappingLabel}" activated locally, but $targetName couldn\'t be reached to confirm.',
+              isError: true,
+            );
+          }
         }
       } catch (e) {
         if (mounted) {

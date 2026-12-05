@@ -189,21 +189,29 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Future<void> _scanLan(BuildContext context) async {
-    final found = await controller.discoverLanPeers(reason: 'manual');
-    unawaited(controller.refreshPeerReachability());
+    final found = await controller.discoverLanPeers(
+      reason: 'manual',
+      triggerRefresh: false,
+    );
+    await controller.refreshLocalState(silent: true);
+    unawaited(controller.refreshPeerReachability(discoverIfNeeded: false));
     if (context.mounted) {
       showAppSnack(
         context,
         found == 0
             ? 'No nearby ORCSync devices replied on Wi-Fi (UDP 42024)'
-            : 'Found $found device(s) on Wi-Fi — addresses updated',
+            : 'Found $found device(s) on Wi-Fi — checking reachability…',
       );
     }
   }
 
   Future<void> _onPullToRefresh() async {
-    await controller.discoverLanPeers(reason: 'manual');
-    await controller.refreshPeerReachability();
+    await controller.discoverLanPeers(
+      reason: 'manual',
+      triggerRefresh: false,
+    );
+    await controller.refreshLocalState(silent: true);
+    await controller.refreshPeerReachability(discoverIfNeeded: false);
   }
 
   Future<void> _openContractFolder(

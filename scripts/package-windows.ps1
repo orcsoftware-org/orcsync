@@ -165,6 +165,9 @@ Notes:
     orcsync-daemon.exe, and MSVC runtime DLLs. No installation or external
     dependencies are required on Windows 10/11 (x64).
   - Data is stored under %LOCALAPPDATA%\orcsync by default.
+  - Firewall: If other devices on Wi-Fi cannot connect to this PC, allow
+    orcsync-daemon.exe (inbound TCP port 49210 and UDP port 42024) on both
+    Private and Public networks in Windows Defender Firewall.
 "@
     Set-Content -Path (Join-Path $StageDir "README.txt") -Value $ReadmeContent -Encoding UTF8
 

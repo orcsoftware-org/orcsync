@@ -1776,4 +1776,279 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets(
+    'NewSyncWizardScreen exits and shows created sync when submit_proposal_to_peer fails with peer_unavailable',
+    (tester) async {
+      late FakeOrcsyncBackend backend;
+      backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_win',
+            'display_name': 'Windows PC',
+            'cert_fingerprint_blake3': '5' * 64,
+            'endpoint_addr': '192.168.1.50:49210',
+          }),
+        ],
+        collections: [
+          normalizeTestCollectionJson({
+            'collection_id': 'col_cam',
+            'label': 'Camera',
+            'local_path': '/storage/emulated/0/DCIM/Camera',
+          }),
+        ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_existing',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_win',
+            label: 'Existing',
+            state: 'active',
+          ),
+        ],
+        bindingsByContract: {
+          'ctr_existing': {
+            'source_bindings': {'map_existing': 'col_cam'},
+            'target_endpoints': <String, String>{},
+          },
+        },
+        handler: (req) async {
+          final cmd = req['cmd'] as String?;
+          if (cmd == 'propose_contract') {
+            final prop = Map<String, dynamic>.from(req['proposal'] as Map);
+            backend.contracts.add(
+              normalizeTestContractJson({
+                'contract_id': prop['contract_id'],
+                'revision': prop['revision'],
+                'source_device_id': prop['source_device_id'],
+                'target_device_id': prop['target_device_id'],
+                'state': 'proposed',
+                'document_json': jsonEncode(prop),
+              }),
+            );
+            return backend.defaultHandle(req);
+          }
+          if (cmd == 'submit_proposal_to_peer') {
+            return const {
+              'status': 'error',
+              'code': 'peer_unavailable',
+              'disposition': 'retryable',
+              'message': 'Timed out connecting to 192.168.1.50:49210',
+            };
+          }
+          if (cmd == 'reconcile_peer_contracts') {
+            return const ContractsReconciledResponseDto(
+              peersContacted: 0,
+              contractsUpdated: 0,
+            ).toJson();
+          }
+          return backend.defaultHandle(req);
+        },
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  key: const Key('open_wizard_btn'),
+                  onPressed: () {
+                    Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => NewSyncWizardScreen(
+                          controller: controller,
+                          initialPeerId: 'dev_win',
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_wizard_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NewSyncWizardScreen), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('send_sync_request_button')),
+      );
+      await tester.tap(find.byKey(const Key('send_sync_request_button')));
+      await tester.pumpAndSettle();
+
+      // Wizard MUST pop back to parent screen so user does not tap again and create duplicates.
+      expect(find.byType(NewSyncWizardScreen), findsNothing);
+      expect(
+        controller.contracts.where((c) => c.state == 'proposed').length,
+        equals(1),
+      );
+      expect(find.textContaining('Saved sync "Camera"'), findsOneWidget);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'NewSyncWizardScreen stays open when propose_contract fails with validation_error',
+    (tester) async {
+      late FakeOrcsyncBackend backend;
+      backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_win',
+            'display_name': 'Windows PC',
+            'cert_fingerprint_blake3': '5' * 64,
+            'endpoint_addr': '192.168.1.50:49210',
+          }),
+        ],
+        collections: [
+          normalizeTestCollectionJson({
+            'collection_id': 'col_cam',
+            'label': 'Camera',
+            'local_path': '/storage/emulated/0/DCIM/Camera',
+          }),
+        ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_existing',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_win',
+            label: 'Existing',
+            state: 'active',
+          ),
+        ],
+        bindingsByContract: {
+          'ctr_existing': {
+            'source_bindings': {'map_existing': 'col_cam'},
+            'target_endpoints': <String, String>{},
+          },
+        },
+        handler: (req) async {
+          if (req['cmd'] == 'propose_contract') {
+            return const {
+              'status': 'error',
+              'code': 'validation_error',
+              'disposition': 'terminal',
+              'message': 'Invalid sync configuration',
+            };
+          }
+          return backend.defaultHandle(req);
+        },
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  key: const Key('open_wizard_btn_fail'),
+                  onPressed: () {
+                    Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => NewSyncWizardScreen(
+                          controller: controller,
+                          initialPeerId: 'dev_win',
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('open_wizard_btn_fail')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('send_sync_request_button')),
+      );
+      await tester.tap(find.byKey(const Key('send_sync_request_button')));
+      await tester.pumpAndSettle();
+
+      // Zero changes persisted: wizard MUST stay open and display the error.
+      expect(find.byType(NewSyncWizardScreen), findsOneWidget);
+      expect(find.textContaining('Invalid sync configuration'), findsOneWidget);
+
+      controller.dispose();
+    },
+  );
+
+  test(
+    'confirmAndActivateSync returns activatedLocally=true when remote ConfirmContractRevision fails after local commit',
+    () async {
+      late FakeOrcsyncBackend backend;
+      backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_win',
+            'display_name': 'Windows PC',
+            'cert_fingerprint_blake3': '5' * 64,
+            'endpoint_addr': '192.168.1.50:49210',
+          }),
+        ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_confirm_partial',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_win',
+            label: 'Docs',
+            state: 'needs_confirmation',
+          ),
+        ],
+        handler: (req) async {
+          if (req['cmd'] == 'sync_and_confirm_contract_with_peer') {
+            // Simulate step 2 persisting 'active' locally before step 3 remote confirm fails.
+            backend.contracts[0]['state'] = 'active';
+            return const {
+              'status': 'error',
+              'code': 'peer_unavailable',
+              'disposition': 'retryable',
+              'message': 'Peer unreachable during ConfirmContractRevision',
+            };
+          }
+          return backend.defaultHandle(req);
+        },
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      final result = await controller.confirmAndActivateSync(
+        controller.contracts.first,
+      );
+      expect(result.activatedLocally, isTrue);
+      expect(result.confirmedOnPeer, isFalse);
+      expect(controller.contracts.first.state, equals('active'));
+
+      controller.dispose();
+    },
+  );
 }

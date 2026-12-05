@@ -235,12 +235,16 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
   Future<void> _submit() async {
     if (_selectedPeerId == null || _selectedCollectionId == null) return;
     setState(() => _submitting = true);
+    final peerId = _selectedPeerId!;
+    final peerName = widget.controller.peerNameFor(peerId);
+    final messenger = ScaffoldMessenger.of(context);
+    final errorBg = Theme.of(context).colorScheme.error;
     try {
       final title = _titleCtrl.text.trim().isEmpty
           ? widget.controller.collectionNameFor(_selectedCollectionId)
           : _titleCtrl.text.trim();
-      await widget.controller.proposeSync(
-        targetDeviceId: _selectedPeerId!,
+      final result = await widget.controller.proposeSync(
+        targetDeviceId: peerId,
         collectionId: _selectedCollectionId!,
         syncTitle: title,
         includeExtensions: _extensions,
@@ -251,17 +255,36 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       );
       if (mounted) {
         Navigator.of(context).pop(true);
-        showAppSnack(
-          context,
-          'Sent sync request "$title" to ${widget.controller.peerNameFor(_selectedPeerId!)}',
-        );
+        if (result.deliveredToPeer) {
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('Sent sync request "$title" to $peerName'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        } else {
+          final friendly = ErrorTranslator.translate(
+            result.deliveryError ?? 'Peer unreachable',
+            peerName: peerName,
+          );
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Saved sync "$title", but $peerName couldn\'t be reached (${friendly.detail})',
+                ),
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: errorBg,
+              ),
+            );
+        }
       }
     } catch (e) {
       if (mounted) {
-        final friendly = ErrorTranslator.translate(
-          e,
-          peerName: widget.controller.peerNameFor(_selectedPeerId!),
-        );
+        final friendly = ErrorTranslator.translate(e, peerName: peerName);
         if (friendly.detail.toLowerCase().contains('sync loop') ||
             friendly.detail.toLowerCase().contains('overlaps')) {
           setState(() => _submitOverlapError = friendly.detail);

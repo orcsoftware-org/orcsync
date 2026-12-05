@@ -82,7 +82,7 @@ fi
 echo "Building ORCSync Android APK..."
 (cd "$ROOT_DIR/orcsync-app" && flutter build apk --release)
 
-APP_VERSION_RAW="$(grep -E '^version:' "$ROOT_DIR/orcsync-app/pubspec.yaml" | head -n 1 | sed -E 's/^version:\s*([^ #]+).*/\1/')"
+APP_VERSION_RAW="$(grep -E '^version:' "$ROOT_DIR/orcsync-app/pubspec.yaml" | head -n 1 | sed -E 's/^version:[[:space:]]*([^ #]+).*/\1/')"
 VERSION="${APP_VERSION_RAW%%+*}"
 if [ -z "$VERSION" ]; then
   VERSION="0.0.0"

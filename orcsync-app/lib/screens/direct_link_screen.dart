@@ -240,20 +240,33 @@ class _DirectLinkScreenState extends State<DirectLinkScreen> {
           if (!mounted) return;
           if (status == 'approved') {
             _outboundPollTimer?.cancel();
-            await c.completeDirectLinkPairingAfterApproval(
-              peerDeviceId: join.peerDeviceId,
-              peerDisplayName: join.peerDisplayName,
-              hostIp: join.hostIp ?? '192.168.49.1',
-              peerPort: join.peerPort,
-              ssid: join.directSsid ?? '',
-              passphrase: join.directPassphrase ?? '',
-            );
-            if (mounted) {
-              setState(() => _pendingUnpairedJoin = null);
-              showAppSnack(
-                context,
-                'Paired & connected directly to ${join.peerDisplayName}!',
+            String? directSetupWarning;
+            try {
+              await c.completeDirectLinkPairingAfterApproval(
+                peerDeviceId: join.peerDeviceId,
+                peerDisplayName: join.peerDisplayName,
+                hostIp: join.hostIp ?? '192.168.49.1',
+                peerPort: join.peerPort,
+                ssid: join.directSsid ?? '',
+                passphrase: join.directPassphrase ?? '',
               );
+            } catch (e) {
+              directSetupWarning = _friendlyMessage(e);
+            }
+            if (mounted) {
+              setState(() {
+                _pendingUnpairedJoin = null;
+                if (directSetupWarning != null) {
+                  _errorText =
+                      'Paired with ${join.peerDisplayName}, but Direct Link setup failed: $directSetupWarning';
+                }
+              });
+              if (directSetupWarning == null) {
+                showAppSnack(
+                  context,
+                  'Paired & connected directly to ${join.peerDisplayName}!',
+                );
+              }
             }
           } else if (status == 'rejected' || status == 'expired') {
             _outboundPollTimer?.cancel();

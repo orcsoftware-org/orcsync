@@ -7,8 +7,10 @@ use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use tokio::sync::RwLock;
 
 /// Detects the primary non-loopback LAN IPv4 address using the OS routing table without sending packets.
+/// Probes the default internet route first so virtual/VPN `10.x` adapters (e.g. WSL/Tailscale on Windows)
+/// do not shadow the primary Wi-Fi/Ethernet LAN adapter, falling back to private-subnet probes for offline LANs.
 pub fn detect_primary_lan_ipv4() -> Option<Ipv4Addr> {
-    for probe in ["10.255.255.255:1", "192.168.0.1:80", "1.1.1.1:80"] {
+    for probe in ["1.1.1.1:80", "192.168.0.1:80", "10.255.255.255:1"] {
         if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
             if sock.connect(probe).is_ok() {
                 if let Ok(SocketAddr::V4(v4)) = sock.local_addr() {

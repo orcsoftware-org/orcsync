@@ -26,9 +26,10 @@ for arg in "$@"; do
   esac
 done
 
-VERSION="$(grep -E '^version\s*=' "$ROOT_DIR/orcsync-core/Cargo.toml" | head -n 1 | sed -E 's/^version\s*=\s*"([^"]+)".*/\1/')"
-if [ -z "$VERSION" ]; then
-  VERSION="0.0.0"
+VERSION="$(grep -E '^version[[:space:]]*=' "$ROOT_DIR/orcsync-core/Cargo.toml" | head -n 1 | sed -E 's/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/')"
+if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z._-]+)?$'; then
+  echo "Error: failed to parse valid version from orcsync-core/Cargo.toml (got: '$VERSION')" >&2
+  exit 1
 fi
 
 ARCH="$(uname -m)"

@@ -41,7 +41,10 @@ To avoid confusion with compressed archive files (`.zip`, `.tar.gz`), **the word
 4. **Intentional User-Owned Presets (No Ghost Clutter)**: Receiver organization is powered by user-managed **Organization Presets** (starter defaults that can be viewed, edited, icon-customized, or deleted) and a customizable **File Types** registry — never auto-populated from deleted or revoked syncs.
 5. **Private by Default**: Receiver destination folders and organization layouts stay strictly local to the receiving device unless the receiver explicitly opts in per sync to share a layout preview.
 6. **Honest, Plain-Language Status**: Protocol states and `CoreError` codes are translated into clear, actionable human messages (e.g., *"Can't reach Home PC on Wi-Fi"*, *"Folder access needed"*).
-7. **Transparent Diagnostics When Needed**: A dedicated **Logs** page keeps full, detailed plain-text logs with a one-tap **Download / Export** button so real-network testing and bug reports remain effortless.
+7. **Post-Mutation Navigation & Partial-Success Policy**: Whenever a user submits a form, wizard, or confirmation action that persists a local change (e.g., creating a sync invite, approving/confirming a sync, pairing a device, updating rules) and a secondary or remote step fails (such as the peer being unreachable over mTLS):
+   - Always refresh local state, **exit the creation/edit form or dialog** so the user sees the saved result on the parent screen immediately, and display a clear partial-outcome snackbar/banner explaining both what succeeded and what failed.
+   - **Never** leave the user on the creation form showing an error after local state was already persisted (which causes users to assume nothing happened and submit duplicates). Only stay on the form/dialog when the primary action persisted zero changes (e.g., validation failure or cycle-overlap rejection).
+8. **Transparent Diagnostics When Needed**: A dedicated **Logs** page keeps full, detailed plain-text logs with a one-tap **Download / Export** button so real-network testing and bug reports remain effortless.
 
 ---
 

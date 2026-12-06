@@ -192,11 +192,32 @@ jobs:
 
       - name: Run Rust core tests on Windows
         working-directory: orcsync-core
-        run: cargo test --lib --test spec_compliance_tests --test adr0006_core_features_tests
+        run: cargo test
+
+      - name: Verify contract schemas & Dart codegen on Windows
+        shell: pwsh
+        run: |
+          Push-Location orcsync-core
+          cargo run --features contract-schema --bin export_contracts -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Push-Location orcsync-app
+          dart run tool/gen_contracts.dart --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
 
       - name: Build portable Windows archive
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Rebuild
+
+      - name: Run Flutter analyze and tests on Windows
+        working-directory: orcsync-app
+        shell: pwsh
+        run: |
+          flutter analyze
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable Windows archive
         shell: pwsh

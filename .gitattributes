@@ -1,0 +1,8 @@
+# Keep repository line endings consistent across Windows, Linux, and macOS.
+# Prevents Git for Windows (core.autocrlf=true) from converting generated
+# contract JSON/Dart files and shell scripts to CRLF, which causes false
+# drift in `export_contracts --check` and `tool/gen_contracts.dart --check`.
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf

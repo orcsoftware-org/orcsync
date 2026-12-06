@@ -308,6 +308,8 @@ pub struct StoredContractRevision {
     pub source_confirmed_at: Option<DateTime<Utc>>,
     pub activated_at_seq_no: i64,
     pub updated_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_alias: Option<String>,
 }
 
 /// Lightweight tombstone kept when a disabled (`revoked` or `rejected`) contract revision is

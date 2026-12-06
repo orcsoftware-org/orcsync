@@ -583,6 +583,40 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
           isAppPrivateFallback: defaultIsAppPrivate!,
           availableBytes: availableArchiveBytes,
         ).toJson();
+      case 'register_local_source_collection':
+        final colLabel = req['label']?.toString().trim() ?? 'Folder';
+        final colPath = req['path']?.toString().trim() ?? '';
+        final newCol = normalizeTestCollectionJson({
+          'collection_id': 'col_${collections.length + 1}',
+          'label': colLabel,
+          'local_path': colPath,
+          'adapter_kind': colPath.startsWith('content://')
+              ? 'android_saf_source'
+              : 'local_filesystem_source',
+        });
+        collections = [...collections, newCol];
+        return {
+          'status': 'source_collection_registered',
+          ...newCol,
+        };
+      case 'set_contract_alias':
+        final cid = req['contract_id']?.toString() ?? '';
+        final rawAlias = req['alias']?.toString().trim();
+        final nextAlias =
+            (rawAlias != null && rawAlias.isNotEmpty) ? rawAlias : null;
+        for (final c in contracts) {
+          if (c['contract_id'] == cid) {
+            if (nextAlias != null) {
+              c['local_alias'] = nextAlias;
+            } else {
+              c.remove('local_alias');
+            }
+          }
+        }
+        return ContractAliasUpdatedResponseDto(
+          contractId: cid,
+          localAlias: nextAlias,
+        ).toJson();
       case 'resolve_saf_subfolder':
         final root = req['root_uri']?.toString() ?? '';
         final sub = req['subfolder_name']?.toString() ?? 'Sync';

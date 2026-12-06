@@ -176,6 +176,7 @@ fn sample_stored_contract() -> StoredContractRevision {
         source_confirmed_at: Some(fixed_dt()),
         activated_at_seq_no: 42,
         updated_at: fixed_dt(),
+        local_alias: Some("Camera Backup".to_string()),
     }
 }
 
@@ -378,6 +379,7 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::UpdateDisplayName { .. } => "display_name_updated",
         ManagementRequest::UpdatePeerEndpoint { .. } => "peer_endpoint_updated",
         ManagementRequest::SetPeerAlias { .. } => "peer_alias_updated",
+        ManagementRequest::SetContractAlias { .. } => "contract_alias_updated",
         ManagementRequest::AcknowledgeMissingEntries { .. } => "migration_status",
         ManagementRequest::FetchPeerContractRevision { .. } => "peer_contract_revision",
         ManagementRequest::GetContractBindings { .. } => "contract_bindings",
@@ -402,6 +404,7 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::AnnounceDirectPresence { .. } => "direct_presence_announced",
         ManagementRequest::QuerySyncFeed { .. } => "sync_feed_page",
         ManagementRequest::DismissFeedEvent { .. } => "sync_feed_event_updated",
+        ManagementRequest::ShutdownDaemon => "daemon_shutting_down",
     }
 }
 
@@ -451,6 +454,7 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::DisplayNameUpdated { .. } => "display_name_updated",
         ManagementResponse::PeerEndpointUpdated(_) => "peer_endpoint_updated",
         ManagementResponse::PeerAliasUpdated { .. } => "peer_alias_updated",
+        ManagementResponse::ContractAliasUpdated { .. } => "contract_alias_updated",
         ManagementResponse::PeerContractRevision { .. } => "peer_contract_revision",
         ManagementResponse::ContractBindings { .. } => "contract_bindings",
         ManagementResponse::ContractTargetRootUpdated { .. } => "contract_target_root_updated",
@@ -480,6 +484,7 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::DirectPresenceAnnounced { .. } => "direct_presence_announced",
         ManagementResponse::SyncFeedPage { .. } => "sync_feed_page",
         ManagementResponse::SyncFeedEventUpdated(_) => "sync_feed_event_updated",
+        ManagementResponse::DaemonShuttingDown => "daemon_shutting_down",
         ManagementResponse::Error(_) => "error",
     }
 }
@@ -741,6 +746,10 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
             peer_device_id: dev_id.clone(),
             alias: Some("Workstation".to_string()),
         },
+        ManagementRequest::SetContractAlias {
+            contract_id: cid.clone(),
+            alias: Some("Camera Backup".to_string()),
+        },
         ManagementRequest::AcknowledgeMissingEntries {
             contract_id: cid.clone(),
             archive_entry_ids: Some(vec![arc_id.clone()]),
@@ -816,6 +825,7 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
         ManagementRequest::DismissFeedEvent {
             event_id: "fev_1".to_string(),
         },
+        ManagementRequest::ShutdownDaemon,
     ]
 }
 
@@ -1135,6 +1145,10 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             peer,
             affected_contract_ids: vec![cid.clone()],
         },
+        ManagementResponse::ContractAliasUpdated {
+            contract_id: cid.clone(),
+            local_alias: Some("Camera Backup".to_string()),
+        },
         ManagementResponse::PeerContractRevision {
             contract_id: cid.clone(),
             revision: 1,
@@ -1285,6 +1299,7 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             open_attention_count: 0,
         },
         ManagementResponse::SyncFeedEventUpdated(sample_sync_feed_event()),
+        ManagementResponse::DaemonShuttingDown,
         ManagementResponse::Error(CoreError::new(
             ErrorCode::ValidationError,
             "Sample validation error",

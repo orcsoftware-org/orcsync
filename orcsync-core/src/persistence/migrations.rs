@@ -560,6 +560,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_feed_open_dedup
     WHERE dedup_key IS NOT NULL AND action_state = 'open';
 "#,
     },
+    MigrationStep {
+        version: 11,
+        name: "0011_contract_local_alias",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS contract_aliases (
+    contract_id TEXT PRIMARY KEY,
+    local_alias TEXT,
+    updated_at TEXT NOT NULL
+);
+"#,
+    },
 ];
 
 impl PersistenceStore {

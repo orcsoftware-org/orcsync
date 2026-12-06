@@ -338,7 +338,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NewSyncWizardScreen), findsOneWidget);
-    expect(find.text('Vacation RAW'), findsOneWidget);
+    expect(find.byKey(const Key('new_sync_examples_section')), findsNothing);
     expect(find.textContaining('cr3, jpg'), findsOneWidget);
 
     // Also verify ApproveContractScreen shows cached target routing suggestion + live preview
@@ -407,10 +407,12 @@ void main() {
     final backendA = DesktopIpcBackend(
       dataDir: '${tmp.path}/node-a',
       defaultDisplayName: 'Phone Sim',
+      archiveDirOverride: '${tmp.path}/node-a/archive',
     );
     final backendB = DesktopIpcBackend(
       dataDir: '${tmp.path}/node-b',
       defaultDisplayName: 'Home Server',
+      archiveDirOverride: '${tmp.path}/node-b/archive',
     );
     final ioA = _TestPlatformIo();
     final ctrlA = AppController(
@@ -539,6 +541,13 @@ void main() {
       expect(ctrlA.peers.first.revoked, isTrue);
       await ctrlA.deletePeer(ctrlA.peers.first);
       expect(ctrlA.peers, isEmpty);
+
+      // 12. Graceful daemon shutdown cleans up daemon_info.json
+      await backendA.shutdownDaemon();
+      expect(
+        File('${backendA.dataDir}/daemon_info.json').existsSync(),
+        isFalse,
+      );
     } finally {
       ctrlA.dispose();
       ctrlB.dispose();

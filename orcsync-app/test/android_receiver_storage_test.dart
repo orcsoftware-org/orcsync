@@ -28,7 +28,10 @@ class _FakePlatformIoService extends PlatformIoService {
         );
 
   @override
-  Future<PickedFolderResult?> pickFolder({bool writable = false}) async {
+  Future<PickedFolderResult?> pickFolder({
+    bool writable = false,
+    bool preferDownloadOrSync = false,
+  }) async {
     lastPickWritable = writable;
     return nextPick;
   }

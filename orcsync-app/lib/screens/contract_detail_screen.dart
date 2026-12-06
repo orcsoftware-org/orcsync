@@ -31,6 +31,68 @@ class ContractDetailScreen extends StatelessWidget {
     return null;
   }
 
+  Future<void> _editAlias(BuildContext context, ContractModel contract) async {
+    final ctrl = TextEditingController(text: contract.localAlias ?? '');
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Sync Alias'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Give "${contract.rawMappingLabel}" a local nickname on this device (leave empty to reset).',
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('contract_alias_text_field'),
+              controller: ctrl,
+              autofocus: true,
+              maxLength: 64,
+              decoration: InputDecoration(
+                labelText: 'Custom alias',
+                hintText: contract.rawMappingLabel,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('contract_alias_save_button'),
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Save Alias'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !context.mounted) return;
+    try {
+      final saved = await controller.setContractAlias(
+        contract.contractId,
+        result.isEmpty ? null : result,
+      );
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          saved != null
+              ? 'Sync renamed to "$saved"'
+              : 'Sync alias cleared — using "${contract.rawMappingLabel}"',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+      }
+    }
+  }
+
   Future<void> _confirmRevoke(BuildContext context, ContractModel contract) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -156,10 +218,12 @@ class ContractDetailScreen extends StatelessWidget {
                 TextField(
                   controller: ctrl,
                   autofocus: true,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Destination folder (leave empty for default)',
-                    hintText: '/home/user/Pictures/Shared',
-                    border: OutlineInputBorder(),
+                    hintText: Platform.isWindows
+                        ? r'C:\Users\you\ORCSync\Camera'
+                        : '/home/user/ORCSync/Camera',
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ],
@@ -298,7 +362,17 @@ class ContractDetailScreen extends StatelessWidget {
         final scheme = Theme.of(context).colorScheme;
 
         return Scaffold(
-          appBar: AppBar(title: Text(contract.mappingLabel)),
+          appBar: AppBar(
+            title: Text(contract.mappingLabel),
+            actions: [
+              IconButton(
+                key: const Key('contract_edit_alias_button'),
+                tooltip: contract.hasCustomAlias ? 'Edit Sync Alias' : 'Rename Sync',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => _editAlias(context, contract),
+              ),
+            ],
+          ),
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
@@ -331,6 +405,15 @@ class ContractDetailScreen extends StatelessWidget {
                               ),
                             ],
                           ),
+                          if (contract.hasCustomAlias) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Original name: ${contract.rawMappingLabel}',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
                           if (contract.progress != null) ...[
                             const SizedBox(height: 12),
                             Text(
@@ -564,7 +647,7 @@ class ContractDetailScreen extends StatelessWidget {
                                                     title: const Text('Saved in App-Private Storage'),
                                                     content: const Text(
                                                       'Android file managers cannot browse app-private storage. '
-                                                      'Move this sync to a shared folder (such as Documents/ORCSync) to open and view your files directly.',
+                                                      'Move this sync to a shared folder (such as Download/ORCSync) to open and view your files directly.',
                                                     ),
                                                     actions: [
                                                       TextButton(

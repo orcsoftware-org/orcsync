@@ -121,7 +121,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
     }
     final cleanName = _sanitizedSyncFolderName();
     if (cleanName.isEmpty) return base;
-    return '$base/$cleanName';
+    return joinLocalFolder(base, cleanName);
   }
 
   @override
@@ -196,10 +196,12 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
           content: TextField(
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Destination folder path',
-              hintText: '/home/user/Pictures/Shared',
-              border: OutlineInputBorder(),
+              hintText: Platform.isWindows
+                  ? r'C:\Users\you\ORCSync\Camera'
+                  : '/home/user/ORCSync/Camera',
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
@@ -617,7 +619,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Choose where to save received files on this device (such as Documents/ORCSync). Files are saved directly in your chosen folder, never hidden in app storage.',
+                                'Choose where to save received files on this device (such as Download/ORCSync). Files are saved directly in your chosen folder, never hidden in app storage.',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),

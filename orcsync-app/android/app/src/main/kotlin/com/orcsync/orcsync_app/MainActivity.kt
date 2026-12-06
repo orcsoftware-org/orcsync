@@ -184,6 +184,8 @@ class MainActivity : FlutterActivity() {
 
                     "pickSafFolder" -> {
                         val writable = call.argument<Boolean>("writable") ?: false
+                        val preferDownloadOrSync =
+                            call.argument<Boolean>("prefer_download_orcsync") ?: false
                         pendingSafResult = result
                         pendingSafWritable = writable
                         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -192,6 +194,32 @@ class MainActivity : FlutterActivity() {
                             if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                             addFlags(flags)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                (writable || preferDownloadOrSync)
+                            ) {
+                                var initialDocId = "primary:Download"
+                                try {
+                                    val dlDir = Environment.getExternalStoragePublicDirectory(
+                                        Environment.DIRECTORY_DOWNLOADS
+                                    )
+                                    val orcDir = File(dlDir, "ORCSync")
+                                    if (!orcDir.exists()) {
+                                        orcDir.mkdirs()
+                                    }
+                                    if (orcDir.exists() && orcDir.isDirectory) {
+                                        initialDocId = "primary:Download/ORCSync"
+                                    }
+                                } catch (_: Exception) {
+                                }
+                                try {
+                                    val initialUri = DocumentsContract.buildDocumentUri(
+                                        "com.android.externalstorage.documents",
+                                        initialDocId
+                                    )
+                                    putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri)
+                                } catch (_: Exception) {
+                                }
+                            }
                         }
                         startActivityForResult(intent, REQ_PICK_SAF_FOLDER)
                     }

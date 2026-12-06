@@ -3318,6 +3318,7 @@ async fn wave2_remote_ingestion_skips_connect_when_zero_pending() {
             source_confirmed_at: Some(chrono::Utc::now()),
             activated_at_seq_no: 0,
             updated_at: chrono::Utc::now(),
+            local_alias: None,
         })
         .await
         .unwrap();
@@ -3541,6 +3542,7 @@ async fn wave2_cancel_active_transfers_and_bounded_connect_timeout() {
             source_confirmed_at: Some(chrono::Utc::now()),
             activated_at_seq_no: 0,
             updated_at: chrono::Utc::now(),
+            local_alias: None,
         })
         .await
         .unwrap();

@@ -70,6 +70,7 @@ if [ $# -ge 1 ]; then
   INSTANCE_ID="$1"
   DISPLAY_NAME="${2:-ORCSync ($INSTANCE_ID)}"
   DATA_DIR="${3:-$HOME/.local/share/orcsync-instances/$INSTANCE_ID}"
+  export ORCSYNC_ARCHIVE_DIR="${ORCSYNC_ARCHIVE_DIR:-$DATA_DIR/ORCSync}"
   echo "Starting ORCSync App for instance '$INSTANCE_ID' ($DISPLAY_NAME) -> $DATA_DIR"
   exec "$APP_BUNDLE" --display-name "$DISPLAY_NAME" --data-dir "$DATA_DIR"
 else

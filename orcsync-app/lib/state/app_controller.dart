@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
+import '../backend/desktop_ipc_backend.dart';
 import '../backend/generated/orcsync_api_client.g.dart';
 import '../backend/orcsync_backend.dart';
 import '../models/orcsync_models.dart';
@@ -187,6 +189,12 @@ class AppController extends ChangeNotifier {
 
   @visibleForTesting
   final Duration wifiSettleDelay;
+  @visibleForTesting
+  final bool enableStartupFolderPrompt;
+  bool _dismissedStartupFolderPrompt = false;
+  bool _isQuittingDesktopApp = false;
+  static const MethodChannel _desktopTrayChannel =
+      MethodChannel('com.orcsync.app/desktop_tray');
   int _lastRuntimeLogSeq = 0;
   int _lastAuditSeq = 0;
   bool _autoSyncRunning = false;
@@ -213,15 +221,18 @@ class AppController extends ChangeNotifier {
     AppLogStore? logStore,
     ContractSuggestionCache? suggestionCache,
     this.enablePeriodicRefresh = true,
+    bool? enableStartupFolderPrompt,
     @visibleForTesting this.wifiSettleDelay = const Duration(milliseconds: 1200),
     @visibleForTesting this.directLinkIdleTimeout = const Duration(minutes: 10),
   })  : platformIo = platformIo ?? PlatformIoService(),
         wifiDirect = wifiDirect ?? WifiDirectService(),
-        logStore = logStore ?? AppLogStore() {
+        logStore = logStore ?? AppLogStore(),
+        enableStartupFolderPrompt =
+            enableStartupFolderPrompt ?? Platform.isAndroid {
     this.suggestionCache = suggestionCache ??
         ContractSuggestionCache(
           storageFile: backend.dataDir.isNotEmpty
-              ? File('${backend.dataDir}/contract_suggestions.json')
+              ? File(joinLocalFolder(backend.dataDir, 'contract_suggestions.json'))
               : null,
         );
     _lifecycle = SyncLifecycleCoordinator(
@@ -833,6 +844,20 @@ class AppController extends ChangeNotifier {
   bool get requireSafTargetsOnly =>
       diagnostics?.requireSafTargetsOnly ?? Platform.isAndroid;
 
+  bool get shouldPromptStartupSaveFolder =>
+      enableStartupFolderPrompt &&
+      !_dismissedStartupFolderPrompt &&
+      !isInitializing &&
+      startupError == null &&
+      requireSafTargetsOnly &&
+      diagnostics != null &&
+      (!diagnostics!.defaultDestinationIsConfigured ||
+          diagnostics!.defaultDestinationIsAppPrivate);
+
+  void dismissStartupFolderPrompt() {
+    _dismissedStartupFolderPrompt = true;
+  }
+
   /// Returns deduplicated, smartly disambiguated save destination options for
   /// dropdowns and folder pickers across the app.
   List<FolderDestinationOption> saveDestinationOptions({
@@ -871,6 +896,15 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      if (Platform.isWindows) {
+        try {
+          _desktopTrayChannel.setMethodCallHandler((call) async {
+            if (call.method == 'requestQuit') {
+              await quitDesktopApplication();
+            }
+          });
+        } catch (_) {}
+      }
       logStore.addAppLog(LogLevel.info, 'app', 'Starting ORCSync (${backend.backendLabel})…');
       await backend.initialize(fixedPeerPort: fixedPeerPort);
       await _loadLocalSettings();
@@ -915,7 +949,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _loadLocalSettings() async {
     if (backend.dataDir.isEmpty) return;
-    final f = File('${backend.dataDir}/app_prefs.json');
+    final f = File(joinLocalFolder(backend.dataDir, 'app_prefs.json'));
     if (await f.exists()) {
       try {
         final raw = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
@@ -938,7 +972,7 @@ class AppController extends ChangeNotifier {
   Future<void> _saveLocalSettings() async {
     if (backend.dataDir.isEmpty) return;
     try {
-      final f = File('${backend.dataDir}/app_prefs.json');
+      final f = File(joinLocalFolder(backend.dataDir, 'app_prefs.json'));
       await f.parent.create(recursive: true);
       await f.writeAsString(jsonEncode({
         'fixed_peer_port': fixedPeerPort,
@@ -1842,6 +1876,34 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     await refreshLocalState(silent: true);
     return result;
+  }
+
+  Future<String?> setContractAlias(String contractId, String? alias) async {
+    final trimmed = alias?.trim();
+    final resp = await api.setContractAlias(
+      contractId: contractId,
+      alias: (trimmed != null && trimmed.isNotEmpty) ? trimmed : null,
+    );
+    final updatedAlias = resp.localAlias?.trim();
+    contracts = contracts
+        .map(
+          (c) => c.contractId == contractId
+              ? c.copyWithAlias(updatedAlias)
+              : c,
+        )
+        .toList(growable: false);
+    logStore.addAppLog(
+      LogLevel.info,
+      'contract',
+      (updatedAlias != null && updatedAlias.isNotEmpty)
+          ? 'Renamed sync $contractId to "$updatedAlias"'
+          : 'Cleared custom alias for sync $contractId',
+    );
+    notifyListeners();
+    await refreshLocalState(silent: true);
+    return (updatedAlias != null && updatedAlias.isNotEmpty)
+        ? updatedAlias
+        : null;
   }
 
   Future<void> updatePeerEndpoint(String peerDeviceId, String? endpointAddr) async {
@@ -3034,7 +3096,7 @@ class AppController extends ChangeNotifier {
   Future<String?> exportArchiveEntry(ArchiveEntryModel entry) async {
     final dest = await platformIo.pickExportFilePath(
       suggestedFilename: entry.filename,
-      fallbackDir: '${backend.dataDir}/exports',
+      fallbackDir: joinLocalFolder(backend.dataDir, 'exports'),
     );
     if (dest == null) return null;
     await api.exportArchiveEntry(
@@ -3060,13 +3122,35 @@ class AppController extends ChangeNotifier {
     final savedPath = await platformIo.exportTextFile(
       suggestedFilename: filename,
       content: content,
-      fallbackDir: backend.dataDir.isNotEmpty ? '${backend.dataDir}/log_exports' : null,
+      fallbackDir: backend.dataDir.isNotEmpty
+          ? joinLocalFolder(backend.dataDir, 'log_exports')
+          : null,
     );
     if (savedPath != null) {
       logStore.addAppLog(LogLevel.info, 'logs', 'Exported diagnostic logs to $savedPath');
       notifyListeners();
     }
     return savedPath;
+  }
+
+  /// Gracefully shuts down the local desktop daemon (`orcsync-daemon`) and
+  /// closes the desktop application completely (removing any tray icon).
+  Future<void> quitDesktopApplication() async {
+    if (_isQuittingDesktopApp) return;
+    _isQuittingDesktopApp = true;
+    try {
+      final b = backend;
+      if (b is DesktopIpcBackend) {
+        await b.shutdownDaemon();
+      }
+    } catch (_) {}
+    if (Platform.isWindows) {
+      try {
+        await _desktopTrayChannel.invokeMethod<void>('quitApp');
+        return;
+      } catch (_) {}
+    }
+    exit(0);
   }
 
   Future<void> updateDisplayName(String newName) async {
@@ -3693,6 +3777,11 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (Platform.isWindows) {
+      try {
+        _desktopTrayChannel.setMethodCallHandler(null);
+      } catch (_) {}
+    }
     _cancelDirectLinkIdleTimer();
     _directLinkEventSub?.cancel();
     _directLinkEventSub = null;

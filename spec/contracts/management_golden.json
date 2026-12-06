@@ -69,10 +69,12 @@
     "run_remote_ingestion": "transfer_completed",
     "run_scan_and_capture": "scan_completed",
     "save_peer_direct_credentials": "peer_direct_credentials_saved",
+    "set_contract_alias": "contract_alias_updated",
     "set_default_destination_root": "default_destination_root",
     "set_ephemeral_peer_endpoint": "ephemeral_peer_endpoint_updated",
     "set_lan_discovery_responder": "lan_discovery_responder_state",
     "set_peer_alias": "peer_alias_updated",
+    "shutdown_daemon": "daemon_shutting_down",
     "source_confirm_contract": "contract_revision",
     "start_pairing_session_v2": "pairing_offer_v2",
     "submit_proposal_to_peer": "contract_revision",
@@ -722,6 +724,11 @@
       "peer_device_id": "dev_peer_1"
     },
     {
+      "alias": "Camera Backup",
+      "cmd": "set_contract_alias",
+      "contract_id": "ctr_sample_1"
+    },
+    {
       "archive_entry_ids": [
         "arc_1"
       ],
@@ -830,6 +837,9 @@
     {
       "cmd": "dismiss_feed_event",
       "event_id": "fev_1"
+    },
+    {
+      "cmd": "shutdown_daemon"
     }
   ],
   "responses": [
@@ -838,7 +848,7 @@
       "archive_entries_count": 42,
       "available_archive_bytes": 10737418240,
       "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "core_version": "0.4.1",
+      "core_version": "0.4.2",
       "default_destination_is_app_private": false,
       "default_destination_is_configured": true,
       "default_destination_root": "/home/user/ORCSync",
@@ -1091,6 +1101,7 @@
             "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
           },
           "document_json": "{\"schema_version\":2,\"protocol_version\":1,\"contract_id\":\"ctr_sample_1\",\"revision\":1,\"source_device_id\":\"dev_source_1\",\"target_device_id\":\"dev_target_1\",\"expires_at\":\"2026-12-01T12:00:00Z\",\"source_mappings\":[{\"mapping_id\":\"map_1\",\"label\":\"Camera\",\"selection_start_mode\":\"include_existing\",\"rename_policy\":\"create_new_entry\",\"include_extensions\":[\"jpg\",\"mp4\"],\"max_file_bytes\":524288000,\"offered_metadata_fields\":[\"exif.capture_time\",\"fs.mtime\"]}],\"target_terms\":{\"map_1\":{\"mapping_id\":\"map_1\",\"naming_policy\":{\"case_sensitivity\":\"case_insensitive_preserving\",\"unicode_normalization\":\"nfc\",\"max_component_bytes\":200,\"max_relative_path_bytes\":1024,\"reject_windows_reserved_names\":true,\"reject_trailing_dots_and_spaces\":true},\"required_guarantees\":[\"atomic_visibility\"],\"max_accepted_file_bytes\":524288000}}}",
+          "local_alias": "Camera Backup",
           "revision": 1,
           "source_approved_at": "2026-12-01T12:00:00Z",
           "source_confirmed_at": "2026-12-01T12:00:00Z",
@@ -1289,6 +1300,7 @@
         "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
       },
       "document_json": "{\"schema_version\":2,\"protocol_version\":1,\"contract_id\":\"ctr_sample_1\",\"revision\":1,\"source_device_id\":\"dev_source_1\",\"target_device_id\":\"dev_target_1\",\"expires_at\":\"2026-12-01T12:00:00Z\",\"source_mappings\":[{\"mapping_id\":\"map_1\",\"label\":\"Camera\",\"selection_start_mode\":\"include_existing\",\"rename_policy\":\"create_new_entry\",\"include_extensions\":[\"jpg\",\"mp4\"],\"max_file_bytes\":524288000,\"offered_metadata_fields\":[\"exif.capture_time\",\"fs.mtime\"]}],\"target_terms\":{\"map_1\":{\"mapping_id\":\"map_1\",\"naming_policy\":{\"case_sensitivity\":\"case_insensitive_preserving\",\"unicode_normalization\":\"nfc\",\"max_component_bytes\":200,\"max_relative_path_bytes\":1024,\"reject_windows_reserved_names\":true,\"reject_trailing_dots_and_spaces\":true},\"required_guarantees\":[\"atomic_visibility\"],\"max_accepted_file_bytes\":524288000}}}",
+      "local_alias": "Camera Backup",
       "revision": 1,
       "source_approved_at": "2026-12-01T12:00:00Z",
       "source_confirmed_at": "2026-12-01T12:00:00Z",
@@ -1609,6 +1621,11 @@
         "revoked": false
       },
       "status": "peer_alias_updated"
+    },
+    {
+      "contract_id": "ctr_sample_1",
+      "local_alias": "Camera Backup",
+      "status": "contract_alias_updated"
     },
     {
       "contract_id": "ctr_sample_1",
@@ -1989,6 +2006,9 @@
       "status": "sync_feed_event_updated",
       "title": "Received 4 files",
       "updated_at": "2026-12-01T12:00:00Z"
+    },
+    {
+      "status": "daemon_shutting_down"
     },
     {
       "code": "validation_error",

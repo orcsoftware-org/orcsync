@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/orcsync_models.dart';
+import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
+import '../utils/folder_display_utils.dart';
 import '../widgets/common_widgets.dart';
 import 'devices_screen.dart';
 import 'direct_link_screen.dart';
@@ -26,6 +29,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _selectedIndex = 1; // Center Sync tab is default (ADR-0007 D1)
   String? _focusedPeerId;
   int _focusPeerNonce = 0;
+  bool _startupFolderDialogShown = false;
 
   static const _titles = ['Devices', 'ORCSync', 'Folders'];
 
@@ -33,12 +37,79 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.controller.addListener(_maybePromptStartupSaveFolder);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybePromptStartupSaveFolder());
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_maybePromptStartupSaveFolder);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _maybePromptStartupSaveFolder() {
+    if (!mounted || _startupFolderDialogShown) return;
+    if (!widget.controller.shouldPromptStartupSaveFolder) return;
+    _startupFolderDialogShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !widget.controller.shouldPromptStartupSaveFolder) return;
+      final grant = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          key: const Key('startup_default_folder_dialog'),
+          title: const Text('Choose Save Folder'),
+          content: const Text(
+            'ORCSync recommends saving received files in Download/ORCSync on this device. Grant folder access now so incoming syncs work right away.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('startup_default_folder_later'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              key: const Key('startup_default_folder_grant'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Grant Access'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (grant != true) {
+        widget.controller.dismissStartupFolderPrompt();
+        return;
+      }
+      try {
+        final picked = await widget.controller.platformIo.pickFolder(
+          writable: true,
+          preferDownloadOrSync: true,
+        );
+        if (!mounted) return;
+        if (picked == null || picked.pathOrUri.trim().isEmpty) {
+          widget.controller.dismissStartupFolderPrompt();
+          return;
+        }
+        await widget.controller.setDefaultDestinationRoot(picked.pathOrUri.trim());
+        if (mounted) {
+          showAppSnack(
+            context,
+            'Default save folder set to ${formatReadableFolderPath(picked.pathOrUri)}',
+          );
+        }
+      } on SafWritePermissionDeniedException catch (e) {
+        widget.controller.dismissStartupFolderPrompt();
+        if (mounted) {
+          showAppSnack(context, e.message, isError: true);
+        }
+      } catch (e) {
+        widget.controller.dismissStartupFolderPrompt();
+        if (mounted) {
+          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        }
+      }
+    });
   }
 
   @override

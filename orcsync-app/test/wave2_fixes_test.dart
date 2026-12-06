@@ -82,7 +82,10 @@ class _Wave2PlatformIo extends PlatformIoService {
   _Wave2PlatformIo({this.onPickFolder});
 
   @override
-  Future<PickedFolderResult?> pickFolder({bool writable = false}) async {
+  Future<PickedFolderResult?> pickFolder({
+    bool writable = false,
+    bool preferDownloadOrSync = false,
+  }) async {
     if (onPickFolder != null) return onPickFolder!();
     return null;
   }

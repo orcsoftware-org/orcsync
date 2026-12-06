@@ -374,6 +374,11 @@ pub enum ManagementRequest {
         #[serde(default)]
         alias: Option<String>,
     },
+    SetContractAlias {
+        contract_id: ContractId,
+        #[serde(default)]
+        alias: Option<String>,
+    },
     AcknowledgeMissingEntries {
         contract_id: ContractId,
         #[serde(default)]
@@ -462,6 +467,7 @@ pub enum ManagementRequest {
     DismissFeedEvent {
         event_id: String,
     },
+    ShutdownDaemon,
 }
 
 fn default_true_bool() -> bool {
@@ -585,6 +591,11 @@ pub enum ManagementResponse {
         peer: TrustedPeerRecord,
         affected_contract_ids: Vec<ContractId>,
     },
+    ContractAliasUpdated {
+        contract_id: ContractId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        local_alias: Option<String>,
+    },
     PeerContractRevision {
         contract_id: ContractId,
         revision: u64,
@@ -685,6 +696,7 @@ pub enum ManagementResponse {
         open_attention_count: u64,
     },
     SyncFeedEventUpdated(crate::persistence::SyncFeedEventRecord),
+    DaemonShuttingDown,
     Error(CoreError),
 }
 
@@ -741,7 +753,8 @@ pub(super) fn required_scope_for_request(req: &ManagementRequest) -> &'static st
         | ManagementRequest::GetOrCreateDirectLinkCredentials
         | ManagementRequest::RotateDirectLinkCredentials
         | ManagementRequest::SavePeerDirectCredentials { .. }
-        | ManagementRequest::GetPeerDirectCredentials { .. } => "admin",
+        | ManagementRequest::GetPeerDirectCredentials { .. }
+        | ManagementRequest::ShutdownDaemon => "admin",
         _ => "write",
     }
 }

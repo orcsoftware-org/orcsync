@@ -920,7 +920,7 @@ final class AgentDiagnosticsReportDto {
     required this.archiveEntriesCount,
     this.availableArchiveBytes,
     required this.certFingerprintBlake3,
-    this.coreVersion = '0.4.1',
+    this.coreVersion = '0.4.2',
     this.defaultDestinationIsAppPrivate = false,
     this.defaultDestinationIsConfigured = false,
     this.defaultDestinationRoot,
@@ -943,7 +943,7 @@ final class AgentDiagnosticsReportDto {
       availableArchiveBytes: (json['available_archive_bytes'] as num?)?.toInt(),
       certFingerprintBlake3: json['cert_fingerprint_blake3'].toString(),
       coreVersion: json['core_version'] == null
-          ? '0.4.1'
+          ? '0.4.2'
           : json['core_version'].toString(),
       defaultDestinationIsAppPrivate:
           json['default_destination_is_app_private'] == null
@@ -2854,6 +2854,7 @@ final class StoredContractRevisionDto {
   final String contractId;
   final ContentDigestDto documentDigest;
   final String documentJson;
+  final String? localAlias;
   final int revision;
   final String? sourceApprovedAt;
   final String? sourceConfirmedAt;
@@ -2868,6 +2869,7 @@ final class StoredContractRevisionDto {
     required this.contractId,
     required this.documentDigest,
     required this.documentJson,
+    this.localAlias,
     required this.revision,
     this.sourceApprovedAt,
     this.sourceConfirmedAt,
@@ -2886,6 +2888,7 @@ final class StoredContractRevisionDto {
         Map<String, dynamic>.from(json['document_digest'] as Map),
       ),
       documentJson: json['document_json'].toString(),
+      localAlias: json['local_alias']?.toString(),
       revision: (json['revision'] as num).toInt(),
       sourceApprovedAt: json['source_approved_at']?.toString(),
       sourceConfirmedAt: json['source_confirmed_at']?.toString(),
@@ -2902,6 +2905,7 @@ final class StoredContractRevisionDto {
     'contract_id': contractId,
     'document_digest': documentDigest.toJson(),
     'document_json': documentJson,
+    if (localAlias != null) 'local_alias': localAlias,
     'revision': revision,
     if (sourceApprovedAt != null) 'source_approved_at': sourceApprovedAt,
     if (sourceConfirmedAt != null) 'source_confirmed_at': sourceConfirmedAt,
@@ -3330,6 +3334,8 @@ sealed class ManagementRequestDto {
         return UpdatePeerEndpointRequestDto.fromJson(json);
       case 'set_peer_alias':
         return SetPeerAliasRequestDto.fromJson(json);
+      case 'set_contract_alias':
+        return SetContractAliasRequestDto.fromJson(json);
       case 'acknowledge_missing_entries':
         return AcknowledgeMissingEntriesRequestDto.fromJson(json);
       case 'fetch_peer_contract_revision':
@@ -3378,6 +3384,8 @@ sealed class ManagementRequestDto {
         return QuerySyncFeedRequestDto.fromJson(json);
       case 'dismiss_feed_event':
         return DismissFeedEventRequestDto.fromJson(json);
+      case 'shutdown_daemon':
+        return ShutdownDaemonRequestDto.fromJson(json);
       default:
         throw FormatException('Unknown ManagementRequest cmd: $cmd');
     }
@@ -5007,6 +5015,30 @@ final class SetPeerAliasRequestDto extends ManagementRequestDto {
   };
 }
 
+final class SetContractAliasRequestDto extends ManagementRequestDto {
+  final String? alias;
+  final String contractId;
+
+  const SetContractAliasRequestDto({this.alias, required this.contractId});
+
+  @override
+  String get cmd => 'set_contract_alias';
+
+  factory SetContractAliasRequestDto.fromJson(Map<String, dynamic> json) {
+    return SetContractAliasRequestDto(
+      alias: json['alias']?.toString(),
+      contractId: json['contract_id'].toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'set_contract_alias',
+    if (alias != null) 'alias': alias,
+    'contract_id': contractId,
+  };
+}
+
 final class AcknowledgeMissingEntriesRequestDto extends ManagementRequestDto {
   final List<String>? archiveEntryIds;
   final String contractId;
@@ -5608,6 +5640,20 @@ final class DismissFeedEventRequestDto extends ManagementRequestDto {
   };
 }
 
+final class ShutdownDaemonRequestDto extends ManagementRequestDto {
+  const ShutdownDaemonRequestDto();
+
+  @override
+  String get cmd => 'shutdown_daemon';
+
+  factory ShutdownDaemonRequestDto.fromJson(Map<String, dynamic> json) {
+    return const ShutdownDaemonRequestDto();
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'cmd': 'shutdown_daemon'};
+}
+
 sealed class ManagementResponseDto {
   const ManagementResponseDto();
   String get status;
@@ -5698,6 +5744,8 @@ sealed class ManagementResponseDto {
         return PeerEndpointUpdatedResponseDto.fromJson(json);
       case 'peer_alias_updated':
         return PeerAliasUpdatedResponseDto.fromJson(json);
+      case 'contract_alias_updated':
+        return ContractAliasUpdatedResponseDto.fromJson(json);
       case 'peer_contract_revision':
         return PeerContractRevisionResponseDto.fromJson(json);
       case 'contract_bindings':
@@ -5748,6 +5796,8 @@ sealed class ManagementResponseDto {
         return SyncFeedPageResponseDto.fromJson(json);
       case 'sync_feed_event_updated':
         return SyncFeedEventUpdatedResponseDto.fromJson(json);
+      case 'daemon_shutting_down':
+        return DaemonShuttingDownResponseDto.fromJson(json);
       case 'error':
         return ErrorResponseDto.fromJson(json);
       default:
@@ -6739,6 +6789,33 @@ final class PeerAliasUpdatedResponseDto extends ManagementResponseDto {
   };
 }
 
+final class ContractAliasUpdatedResponseDto extends ManagementResponseDto {
+  final String contractId;
+  final String? localAlias;
+
+  const ContractAliasUpdatedResponseDto({
+    required this.contractId,
+    this.localAlias,
+  });
+
+  @override
+  String get status => 'contract_alias_updated';
+
+  factory ContractAliasUpdatedResponseDto.fromJson(Map<String, dynamic> json) {
+    return ContractAliasUpdatedResponseDto(
+      contractId: json['contract_id'].toString(),
+      localAlias: json['local_alias']?.toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'status': 'contract_alias_updated',
+    'contract_id': contractId,
+    if (localAlias != null) 'local_alias': localAlias,
+  };
+}
+
 final class PeerContractRevisionResponseDto extends ManagementResponseDto {
   final String contractId;
   final ContentDigestDto digest;
@@ -7465,6 +7542,20 @@ final class SyncFeedEventUpdatedResponseDto extends ManagementResponseDto {
     'status': 'sync_feed_event_updated',
     ...value.toJson(),
   };
+}
+
+final class DaemonShuttingDownResponseDto extends ManagementResponseDto {
+  const DaemonShuttingDownResponseDto();
+
+  @override
+  String get status => 'daemon_shutting_down';
+
+  factory DaemonShuttingDownResponseDto.fromJson(Map<String, dynamic> json) {
+    return const DaemonShuttingDownResponseDto();
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'status': 'daemon_shutting_down'};
 }
 
 final class ErrorResponseDto extends ManagementResponseDto {

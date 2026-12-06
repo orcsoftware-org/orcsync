@@ -214,7 +214,7 @@ async fn test_sqlite_migrations_tamper_protection_and_constraints() {
     let reopened = PersistenceStore::open(&db_path).await.unwrap();
     let val: Option<String> = reopened.get_node_setting("sample_key").await.unwrap();
     assert_eq!(val.as_deref(), Some("preserved_value"));
-    assert_eq!(MIGRATIONS.len(), 10);
+    assert_eq!(MIGRATIONS.len(), 11);
 }
 
 #[tokio::test]

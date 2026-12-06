@@ -279,6 +279,7 @@ async fn legacy_duplicate_source_collections_are_deduplicated_and_pruned_on_dele
             source_confirmed_at: None,
             activated_at_seq_no: 0,
             updated_at: chrono::Utc::now(),
+            local_alias: None,
         })
         .await
         .unwrap();
@@ -436,6 +437,7 @@ async fn received_destinations_exclude_expired_and_empty_revoked_and_collapse_du
                     source_confirmed_at: Some(chrono::Utc::now()),
                     activated_at_seq_no: 0,
                     updated_at: chrono::Utc::now(),
+                    local_alias: None,
                 })
                 .await
                 .unwrap();

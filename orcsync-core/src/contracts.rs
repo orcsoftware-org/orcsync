@@ -351,6 +351,7 @@ impl ContractManager {
             source_confirmed_at: None,
             activated_at_seq_no: 0,
             updated_at: now,
+            local_alias: None,
         };
         self.store.upsert_contract_revision(&stored).await?;
         self.store
@@ -498,6 +499,7 @@ impl ContractManager {
             source_confirmed_at: None,
             activated_at_seq_no: 0,
             updated_at: now,
+            local_alias: None,
         };
         self.store.upsert_contract_revision(&stored).await?;
         self.store
@@ -558,6 +560,7 @@ impl ContractManager {
             source_confirmed_at: None,
             activated_at_seq_no: 0,
             updated_at: now,
+            local_alias: None,
         };
         self.store.upsert_contract_revision(&stored).await?;
         self.store
@@ -631,6 +634,7 @@ impl ContractManager {
             source_confirmed_at: Some(now),
             activated_at_seq_no: current_seq,
             updated_at: now,
+            local_alias: existing.local_alias.clone(),
         };
         self.store.upsert_contract_revision(&stored).await?;
         self.store
@@ -775,6 +779,7 @@ impl ContractManager {
                 source_confirmed_at: None,
                 activated_at_seq_no: 0,
                 updated_at: now,
+                local_alias: existing.local_alias.clone(),
             };
             self.store.upsert_contract_revision(&pending_confirm).await?;
             self.store

@@ -110,6 +110,7 @@ pub struct OrcsyncAgent {
     peer_listen_addr: RwLock<Option<String>>,
     peer_bound_addr: RwLock<Option<SocketAddr>>,
     discovery_responder_cancel: RwLock<Option<CancellationFlag>>,
+    shutdown_cancel: RwLock<Option<CancellationFlag>>,
     capabilities: RwLock<ReceivingCapabilityManifest>,
     schedule_policy: RwLock<SchedulePolicy>,
     log_buffer: Arc<RuntimeLogBuffer>,
@@ -272,12 +273,18 @@ impl OrcsyncAgent {
             peer_listen_addr: RwLock::new(None),
             peer_bound_addr: RwLock::new(None),
             discovery_responder_cancel: RwLock::new(None),
+            shutdown_cancel: RwLock::new(None),
             capabilities: RwLock::new(caps),
             schedule_policy: RwLock::new(SchedulePolicy::default()),
             log_buffer,
             event_seq: AtomicI64::new(0),
             event_tx,
         }))
+    }
+
+    /// Registers the daemon's main cancellation flag so `ShutdownDaemon` triggers a clean exit.
+    pub async fn set_shutdown_flag(&self, cancel: CancellationFlag) {
+        *self.shutdown_cancel.write().await = Some(cancel);
     }
 
     /// Cancels all active in-flight remote/local transfer operations and returns how many were signalled.
@@ -680,7 +687,8 @@ impl OrcsyncAgent {
             | ManagementRequest::SavePeerDirectCredentials { .. }
             | ManagementRequest::GetPeerDirectCredentials { .. }
             | ManagementRequest::ListPeerDirectCredentialIds
-            | ManagementRequest::AnnounceDirectPresence { .. }) => {
+            | ManagementRequest::AnnounceDirectPresence { .. }
+            | ManagementRequest::ShutdownDaemon) => {
                 self.dispatch_peers(r, &actor).await
             }
             r @ (ManagementRequest::RegisterLocalSourceCollection { .. }
@@ -720,7 +728,8 @@ impl OrcsyncAgent {
             | ManagementRequest::DeleteContract { .. }
             | ManagementRequest::ReconcilePeerContracts { .. }
             | ManagementRequest::FetchPeerContractRevision { .. }
-            | ManagementRequest::GetContractBindings { .. }) => {
+            | ManagementRequest::GetContractBindings { .. }
+            | ManagementRequest::SetContractAlias { .. }) => {
                 self.dispatch_contracts(r, &actor, cancel).await
             }
             r @ (ManagementRequest::GetActiveTransfers

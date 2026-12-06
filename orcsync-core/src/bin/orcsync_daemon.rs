@@ -23,6 +23,32 @@ fn parse_arg(args: &[String], flag: &str) -> Option<String> {
         .map(|w| w[1].clone())
 }
 
+fn resolve_user_home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Some(p) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(p));
+        }
+        if let (Some(drive), Some(path)) = (
+            std::env::var_os("HOMEDRIVE").filter(|v| !v.is_empty()),
+            std::env::var_os("HOMEPATH").filter(|v| !v.is_empty()),
+        ) {
+            let mut combined = PathBuf::from(drive);
+            combined.push(path);
+            return Some(combined);
+        }
+        std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -50,7 +76,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::fs::create_dir_all(&data_dir).await?;
     let db_path = data_dir.join("orcsync.db");
     let spool_dir = data_dir.join("spool");
-    let archive_dir = data_dir.join("archive");
+    let archive_dir = parse_arg(&args, "--archive-dir")
+        .or_else(|| std::env::var("ORCSYNC_ARCHIVE_DIR").ok())
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| resolve_user_home_dir().map(|h| h.join("ORCSync")))
+        .unwrap_or_else(|| data_dir.join("ORCSync"));
     let log_file_path = data_dir.join("logs").join("orcsync.log");
     tokio::fs::create_dir_all(&archive_dir).await?;
 
@@ -109,6 +140,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = raw_token;
 
     let cancel = CancellationFlag::new();
+    agent.set_shutdown_flag(cancel.clone()).await;
     let ipc_server = LoopbackManagementServer::new(agent.clone());
     let (bound_ipc, _ipc_handle) = ipc_server.spawn_loopback(ipc_bind, cancel.clone()).await?;
 
@@ -209,21 +241,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if args.iter().any(|a| a == "--smoke-check") {
         cancel.cancel();
+        let _ = tokio::fs::remove_file(data_dir.join("daemon_info.json")).await;
         return Ok(());
     }
 
-    wait_for_shutdown_signal().await;
+    wait_for_shutdown_signal(&cancel).await;
     cancel.cancel();
+    agent.cancel_active_transfers();
+    agent.log_buffer().flush();
+    let _ = tokio::fs::remove_file(data_dir.join("daemon_info.json")).await;
     Ok(())
 }
 
-async fn wait_for_shutdown_signal() {
+async fn wait_for_shutdown_signal(cancel: &CancellationFlag) {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
         let mut sigterm = signal(SignalKind::terminate()).ok();
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
+            _ = cancel.cancelled() => {}
             _ = async {
                 if let Some(ref mut s) = sigterm {
                     let _ = s.recv().await;
@@ -235,7 +272,10 @@ async fn wait_for_shutdown_signal() {
     }
     #[cfg(not(unix))]
     {
-        let _ = tokio::signal::ctrl_c().await;
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = cancel.cancelled() => {}
+        }
     }
 }
 

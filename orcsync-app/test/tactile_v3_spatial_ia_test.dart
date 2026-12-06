@@ -10,13 +10,31 @@ import 'package:orcsync_app/screens/approve_contract_screen.dart';
 import 'package:orcsync_app/screens/device_detail_screen.dart';
 import 'package:orcsync_app/screens/devices_screen.dart';
 import 'package:orcsync_app/screens/folders_screen.dart';
+import 'package:orcsync_app/screens/home_shell.dart';
 import 'package:orcsync_app/screens/new_sync_wizard.dart';
 import 'package:orcsync_app/screens/sync_screen.dart';
+import 'package:orcsync_app/services/platform_io_service.dart';
 import 'package:orcsync_app/state/app_controller.dart';
 import 'package:orcsync_app/theme/orcsync_theme.dart';
 import 'package:orcsync_app/widgets/tactile/tactile_widgets.dart';
 
 import 'helpers/fake_orcsync_backend.dart';
+
+class _FakeWizardPlatformIo extends PlatformIoService {
+  PickedFolderResult? picked;
+  bool lastPreferDownloadOrSync = false;
+
+  _FakeWizardPlatformIo({this.picked});
+
+  @override
+  Future<PickedFolderResult?> pickFolder({
+    bool writable = false,
+    bool preferDownloadOrSync = false,
+  }) async {
+    lastPreferDownloadOrSync = preferDownloadOrSync;
+    return picked;
+  }
+}
 
 Map<String, dynamic> _contractJson({
   required String contractId,
@@ -1517,7 +1535,7 @@ void main() {
   );
 
   testWidgets(
-    'NewSyncWizardScreen visually separates examples and form sections, and confirms before switching examples when partially filled',
+    'NewSyncWizardScreen omits reuse-settings and step numbers, and updates Sync name when switching picked folder',
     (tester) async {
       final backend = FakeOrcsyncBackend(
         peers: [
@@ -1526,44 +1544,49 @@ void main() {
             'display_name': 'Laptop A',
             'cert_fingerprint_blake3': 'a' * 64,
           }),
-          normalizeTestPeerJson({
-            'device_id': 'dev_b',
-            'display_name': 'Phone B',
-            'cert_fingerprint_blake3': 'b' * 64,
-          }),
         ],
         collections: [
           normalizeTestCollectionJson({
             'collection_id': 'col_1',
-            'label': 'Photos',
-            'local_path': '/home/user/Photos',
-          }),
-          normalizeTestCollectionJson({
-            'collection_id': 'col_2',
-            'label': 'Docs',
-            'local_path': '/home/user/Docs',
+            'label': 'Shared',
+            'local_path': '/storage/emulated/0/Shared',
           }),
         ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_existing',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_a',
+            label: 'Shared',
+          ),
+        ],
+        bindingsByContract: const {
+          'ctr_existing': {
+            'source_bindings': {'map_1': 'col_1'},
+            'target_endpoints': <String, dynamic>{},
+          },
+        },
       );
 
+      final fakeIo = _FakeWizardPlatformIo(
+        picked: const PickedFolderResult(
+          pathOrUri:
+              'content://com.android.externalstorage.documents/tree/primary%3ADCIM%2FCamera',
+          suggestedLabel: 'Camera',
+        ),
+      );
       final controller = AppController(
         backend: backend,
+        platformIo: fakeIo,
         enablePeriodicRefresh: false,
       );
       await controller.initialize();
       await controller.suggestionCache.recordSourceProposal(
         contractId: 'prev_raw',
-        title: 'Vacation RAW',
+        title: 'Shared',
         includeExtensions: const ['cr3', 'jpg'],
         selectionStartMode: 'from_activation',
         renamePolicy: 'rename_existing',
-      );
-      await controller.suggestionCache.recordSourceProposal(
-        contractId: 'prev_docs',
-        title: 'Work PDFs',
-        includeExtensions: const ['pdf'],
-        selectionStartMode: 'include_existing',
-        renamePolicy: 'create_new_entry',
       );
 
       await tester.pumpWidget(
@@ -1574,59 +1597,44 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Examples container has a distinct recessed background from the form cards
-      final examplesFinder = find.byKey(const Key('new_sync_examples_section'));
-      expect(examplesFinder, findsOneWidget);
-      final examplesDecoration =
-          tester.widget<Container>(examplesFinder).decoration as BoxDecoration;
-      expect(examplesDecoration.color, equals(OrcThemeTokens.dark.wellBg));
+      // Reuse-settings section is removed
+      expect(find.byKey(const Key('new_sync_examples_section')), findsNothing);
+      expect(find.text('Reuse settings from a previous sync'), findsNothing);
 
-      // Distinct form sections are clearly separated into their own cards
-      expect(find.byKey(const Key('new_sync_device_section')), findsOneWidget);
-      expect(find.byKey(const Key('new_sync_folder_section')), findsOneWidget);
-      expect(find.byKey(const Key('new_sync_name_section')), findsOneWidget);
-      expect(find.byKey(const Key('new_sync_files_section')), findsOneWidget);
-      expect(find.byKey(const Key('new_sync_start_mode_section')), findsOneWidget);
-      expect(find.byKey(const Key('new_sync_more_options_section')), findsOneWidget);
+      // Step captions appear without numbered prefixes
+      expect(find.text('Send to device'), findsOneWidget);
+      expect(find.text('Send from folder'), findsOneWidget);
+      expect(find.text('Sync name'), findsWidgets);
+      expect(find.text('Which files'), findsOneWidget);
+      expect(find.text('Starting point'), findsOneWidget);
+      expect(find.text('1. Send to device'), findsNothing);
+      expect(find.text('2. Send from folder'), findsNothing);
 
-      // On a pristine untouched form, selecting the first example applies immediately without dialog
-      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_raw')));
+      // Picking DCIM/Camera updates Sync name from pre-filled 'Shared' to 'Camera'
+      await tester.tap(find.text('Pick Folder'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('confirm_switch_example_dialog')), findsNothing);
       expect(
         tester
-            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
+            .widget<TextField>(find.byKey(const Key('new_sync_name_field')))
             .controller
             ?.text,
-        equals('cr3, jpg'),
+        equals('Camera'),
       );
 
-      // Switching to another example asks for confirmation; Cancel preserves current values
-      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_docs')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('confirm_switch_example_dialog')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('confirm_switch_example_cancel')));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
-            .controller
-            ?.text,
-        equals('cr3, jpg'),
+      // If user explicitly types a custom name, picking/tapping another folder keeps it
+      await tester.enterText(
+        find.byKey(const Key('new_sync_name_field')),
+        'My Trip Photos',
       );
-
-      // Confirming switches to the new example
-      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_docs')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm_switch_example_apply')));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Shared'));
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
+            .widget<TextField>(find.byKey(const Key('new_sync_name_field')))
             .controller
             ?.text,
-        equals('pdf'),
+        equals('My Trip Photos'),
       );
 
       controller.dispose();
@@ -1634,20 +1642,23 @@ void main() {
   );
 
   testWidgets(
-    'NewSyncWizardScreen confirms before applying example when sync name is partially typed',
+    'FoldersScreen hides Default save folder shortcut and ContractDetailScreen edits sync alias',
     (tester) async {
       final backend = FakeOrcsyncBackend(
         peers: [
           normalizeTestPeerJson({
-            'device_id': 'dev_a',
-            'display_name': 'Laptop A',
+            'device_id': 'dev_win',
+            'display_name': 'Windows PC',
             'cert_fingerprint_blake3': 'a' * 64,
           }),
-          normalizeTestPeerJson({
-            'device_id': 'dev_b',
-            'display_name': 'Phone B',
-            'cert_fingerprint_blake3': 'b' * 64,
-          }),
+        ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_cam_1',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_win',
+            label: 'Shared',
+          ),
         ],
       );
 
@@ -1656,43 +1667,90 @@ void main() {
         enablePeriodicRefresh: false,
       );
       await controller.initialize();
-      await controller.suggestionCache.recordSourceProposal(
-        contractId: 'prev_docs',
-        title: 'Work PDFs',
-        includeExtensions: const ['pdf'],
-        selectionStartMode: 'include_existing',
-        renamePolicy: 'rename_existing',
-      );
 
+      // FoldersScreen no longer shows Default save folder pill
       await tester.pumpWidget(
         MaterialApp(
           theme: OrcTheme.dark(),
-          home: NewSyncWizardScreen(controller: controller),
+          home: Scaffold(body: FoldersScreen(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('folders_default_root_pill')), findsNothing);
+      expect(find.textContaining('Default save folder:'), findsNothing);
+
+      // ContractDetailScreen allows giving the sync a local alias
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: ContractDetailScreen(
+            controller: controller,
+            contractKey: 'ctr_cam_1:1',
+            onOpenLogs: () {},
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Partially fill Sync name
+      await tester.tap(find.byKey(const Key('contract_edit_alias_button')));
+      await tester.pumpAndSettle();
       await tester.enterText(
-        find.byKey(const Key('new_sync_name_field')),
-        'My Notes',
+        find.byKey(const Key('contract_alias_text_field')),
+        'Camera',
+      );
+      await tester.tap(find.byKey(const Key('contract_alias_save_button')));
+      await tester.pumpAndSettle();
+
+      expect(controller.contracts.first.mappingLabel, equals('Camera'));
+      expect(find.text('Camera'), findsOneWidget);
+      expect(find.text('Original name: Shared'), findsOneWidget);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'HomeShell prompts Android user for Download/ORCSync permission at startup when unconfigured',
+    (tester) async {
+      final backend = FakeOrcsyncBackend(
+        platform: 'android',
+        requireSafTargetsOnly: true,
+        defaultIsConfigured: false,
+        defaultIsAppPrivate: true,
+      );
+      const grantedUri =
+          'content://com.android.externalstorage.documents/tree/primary%3ADownload%2FORCSync';
+      final fakeIo = _FakeWizardPlatformIo(
+        picked: const PickedFolderResult(
+          pathOrUri: grantedUri,
+          suggestedLabel: 'ORCSync',
+        ),
+      );
+      final controller = AppController(
+        backend: backend,
+        platformIo: fakeIo,
+        enablePeriodicRefresh: false,
+        enableStartupFolderPrompt: true,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: HomeShell(controller: controller),
+        ),
       );
       await tester.pumpAndSettle();
 
-      // Tapping an example now asks for confirmation
-      await tester.tap(find.byKey(const Key('new_sync_example_chip_src:prev_docs')));
+      expect(find.byKey(const Key('startup_default_folder_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('startup_default_folder_grant')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('confirm_switch_example_dialog')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('confirm_switch_example_cancel')));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('new_sync_custom_ext_field')))
-            .controller
-            ?.text,
-        isEmpty,
+      expect(fakeIo.lastPreferDownloadOrSync, isTrue);
+      final setCmd = backend.sentCommands.firstWhere(
+        (c) => c['cmd'] == 'set_default_destination_root',
       );
+      expect(setCmd['destination_root'], equals(grantedUri));
 
       controller.dispose();
     },

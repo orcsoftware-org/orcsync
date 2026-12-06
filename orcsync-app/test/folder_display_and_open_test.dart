@@ -107,6 +107,31 @@ void main() {
         equals(['primary', 'Café', 'Photos']),
       );
     });
+
+    test('joinLocalFolder and formatReadableFolderPath use OS-specific separators', () {
+      expect(
+        joinLocalFolder(r'C:\Users\alice\ORCSync', 'Camera'),
+        equals(r'C:\Users\alice\ORCSync\Camera'),
+      );
+      expect(
+        joinLocalFolder(r'C:\Users\alice\ORCSync\', r'\Camera'),
+        equals(r'C:\Users\alice\ORCSync\Camera'),
+      );
+      expect(
+        joinLocalFolder('/home/alice/ORCSync/', 'Camera'),
+        equals('/home/alice/ORCSync/Camera'),
+      );
+      expect(
+        formatReadableFolderPath(r'C:\Users\alice\ORCSync/foobar'),
+        equals(r'C:\Users\alice\ORCSync\foobar'),
+      );
+      expect(
+        formatReadableFolderPath(
+          'content://com.android.externalstorage.documents/tree/primary%3ADownload%2FORCSync',
+        ),
+        equals('Download/ORCSync'),
+      );
+    });
   });
 
   group('disambiguateFolderLabels & deduplication', () {

@@ -269,10 +269,12 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
           content: TextField(
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Absolute folder path (optional)',
-              hintText: '/home/user/Pictures/Shared',
-              border: OutlineInputBorder(),
+              hintText: Platform.isWindows
+                  ? r'C:\Users\you\ORCSync\Photos'
+                  : '/home/user/ORCSync/Photos',
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
@@ -550,7 +552,9 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                             : 'Folder path (leave empty for automatic subfolder)',
                         hintText: widget.controller.requireSafTargetsOnly
                             ? 'Tap Browse to choose a shared folder'
-                            : '/home/user/Pictures',
+                            : (Platform.isWindows
+                                ? r'C:\Users\you\ORCSync'
+                                : '/home/user/ORCSync'),
                         border: const OutlineInputBorder(),
                         isDense: true,
                         suffixIcon: _destCtrl.text.trim().isNotEmpty

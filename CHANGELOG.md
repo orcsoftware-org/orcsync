@@ -6,6 +6,19 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.4.2] — 2026-12-06
+
+Feature & UX release for `orcsync-app` (`0.4.2+10`) and `orcsync-core` (`0.4.2`):
+- **Sync aliases, New Sync cleanup, OS-native path separators & default save folders (`orcsync-core`, `orcsync-app`, Android)**:
+  - Added device-local custom sync aliases (`Migration v11: contract_aliases`, `ManagementRequest::SetContractAlias`, `ContractModel.localAlias`, and edit alias dialog in `ContractDetailScreen`).
+  - Fixed `NewSyncWizardScreen` keeping a stale pre-filled sync name when picking/switching folders, removed the `"Reuse settings from a previous sync"` section, and removed numbered step prefixes (`"1. "`, `"2. "`, ...).
+  - Replaced hardcoded `/` path joining/formatting for local filesystem paths with OS-aware helpers (`joinLocalFolder`, `formatLocalPathForOs`, `osPathSeparatorFor`) across `ApproveContractScreen`, `DesktopIpcBackend`, `AppController`, `PlatformIoService`, and `formatReadableFolderPath` so Windows paths display and join cleanly with `\`.
+  - Changed default desktop save folder in `orcsync-daemon` from `<data_dir>/archive` to `<user-home>/ORCSync` (with `--archive-dir` / `ORCSYNC_ARCHIVE_DIR` override for isolated test/dev instances).
+  - Updated Android SAF folder picking (`MainActivity.kt`) to target `Download/ORCSync` as initial folder, added a startup permission prompt in `HomeShell` when Android's default save folder is not yet configured, and removed the redundant `"Default save folder"` shortcut pill from `FoldersScreen`.
+- **Windows system tray, single-instance focus & clean daemon shutdown (`orcsync-core`, `orcsync-app/windows/runner/`, `DesktopIpcBackend`, `SettingsScreen`)**:
+  - Added `ManagementRequest::ShutdownDaemon` (`shutdown_daemon`) so `orcsync-daemon` cancels active transfers, flushes logs, removes `daemon_info.json`, and exits cleanly; wired into `DesktopIpcBackend::shutdownDaemon()` and `AppController::quitDesktopApplication()`.
+  - Added a native Win32 system tray icon (`Shell_NotifyIconW`) in `FlutterWindow`: closing the window hides ORCSync to the tray while background sync continues, clicking/double-clicking the tray icon (or launching `orcsync_app.exe` again via single-instance mutex) restores the window, and `"Quit ORCSync (Stop Background Sync)"` (tray menu & Settings) stops both `orcsync-daemon.exe` and `orcsync_app.exe` cleanly for easy upgrades.
+
 ### [0.4.1] — 2026-12-05
 
 Bugfix release for `orcsync-app` (`0.4.1+9`) and `orcsync-core` (`0.4.1`):

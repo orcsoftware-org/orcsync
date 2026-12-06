@@ -11,7 +11,6 @@ import '../widgets/tactile/tactile_widgets.dart';
 import 'contract_detail_screen.dart';
 import 'logs_screen.dart';
 import 'new_sync_wizard.dart';
-import 'settings_screen.dart';
 
 enum _FolderFilter { all, receiving, sending }
 
@@ -109,18 +108,6 @@ class _FoldersScreenState extends State<FoldersScreen> {
 
   AppController get controller => widget.controller;
 
-  void _openSettings() {
-    if (widget.onOpenSettings != null) {
-      widget.onOpenSettings!();
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(controller: controller),
-      ),
-    );
-  }
-
   void _openLogs() {
     if (widget.onOpenLogs != null) {
       widget.onOpenLogs!();
@@ -188,7 +175,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
           title: const Text('Saved in App-Private Storage'),
           content: const Text(
             'Android file managers cannot browse app-private storage. '
-            'Move this sync to a shared folder (such as Documents/ORCSync) to browse your saved files directly.',
+            'Move this sync to a shared folder (such as Download/ORCSync) to browse your saved files directly.',
           ),
           actions: [
             TextButton(
@@ -502,7 +489,6 @@ class _FoldersScreenState extends State<FoldersScreen> {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
-        final t = context.orc;
         final myId = controller.myDeviceId;
 
         final receivingContracts = controller.contracts
@@ -542,12 +528,6 @@ class _FoldersScreenState extends State<FoldersScreen> {
         final showSending =
             _filter == _FolderFilter.all || _filter == _FolderFilter.sending;
 
-        final defaultRoot =
-            controller.diagnostics?.effectiveDefaultDestinationRoot ?? '';
-        final defaultLabel = defaultRoot.isNotEmpty
-            ? formatReadableFolderPath(defaultRoot)
-            : 'Not set';
-
         return RefreshIndicator(
           onRefresh: () => controller.refreshAll(),
           child: ListView(
@@ -559,7 +539,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
               scrollBottomPadding(context, hasFab: true),
             ),
             children: [
-              // Top bar: segmented filter + clickable Default Save Root indicator
+              // Top bar: segmented filter
               OrcSegmentedControl<_FolderFilter>(
                 key: const Key('folders_filter_control'),
                 expand: true,
@@ -582,44 +562,6 @@ class _FoldersScreenState extends State<FoldersScreen> {
                     label: 'Sending ($sendCount)',
                   ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              InkWell(
-                key: const Key('folders_default_root_pill'),
-                onTap: _openSettings,
-                borderRadius: BorderRadius.circular(8),
-                child: OrcWell(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.folder_special_outlined,
-                        size: 14,
-                        color: t.amberText,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Default save folder: $defaultLabel',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: OrcTypography.mono(
-                            fontSize: 11.5,
-                            color: t.textSecondary,
-                          ),
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: t.textMuted,
-                      ),
-                    ],
-                  ),
-                ),
               ),
               const SizedBox(height: 12),
 

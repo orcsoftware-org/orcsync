@@ -1,5 +1,5 @@
 /// Semantic version of `orcsync-app` (synchronized with `pubspec.yaml`).
-const String kOrcsyncAppVersion = '0.4.1';
+const String kOrcsyncAppVersion = '0.4.2';
 
 class OrcsyncBackendException implements Exception {
   final String code;

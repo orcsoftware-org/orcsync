@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../models/orcsync_models.dart';
+import '../utils/folder_display_utils.dart';
 import 'orcsync_backend.dart';
 
 /// Single-node desktop backend communicating with a local `orcsync-daemon` over loopback IPC,
@@ -13,6 +14,7 @@ class DesktopIpcBackend extends OrcsyncBackend {
   final String dataDir;
   final String defaultDisplayName;
   final String daemonBinaryPath;
+  final String? archiveDirOverride;
 
   String _archiveDir = '';
   String _host = '127.0.0.1';
@@ -24,10 +26,15 @@ class DesktopIpcBackend extends OrcsyncBackend {
     required this.dataDir,
     required this.defaultDisplayName,
     String? daemonBinaryPath,
+    this.archiveDirOverride,
   }) : daemonBinaryPath = daemonBinaryPath ?? resolveDefaultDaemonBinary();
 
   @override
-  String get archiveDir => _archiveDir.isNotEmpty ? _archiveDir : '$dataDir/archive';
+  String get archiveDir => _archiveDir.isNotEmpty
+      ? _archiveDir
+      : (archiveDirOverride != null && archiveDirOverride!.trim().isNotEmpty
+          ? archiveDirOverride!.trim()
+          : joinLocalFolder(dataDir, 'ORCSync'));
 
   @override
   String get backendLabel => 'Desktop Daemon (IPC)';
@@ -163,8 +170,8 @@ class DesktopIpcBackend extends OrcsyncBackend {
   @override
   Future<void> initialize({int? fixedPeerPort}) async {
     await Directory(dataDir).create(recursive: true);
-    final infoFile = File('$dataDir/daemon_info.json');
-    final tokenFile = File('$dataDir/management.token');
+    final infoFile = File(joinLocalFolder(dataDir, 'daemon_info.json'));
+    final tokenFile = File(joinLocalFolder(dataDir, 'management.token'));
 
     if (fixedPeerPort == null && await infoFile.exists() && await tokenFile.exists()) {
       try {
@@ -205,16 +212,21 @@ class DesktopIpcBackend extends OrcsyncBackend {
     }
 
     final peerBind = '0.0.0.0:${fixedPeerPort ?? 49210}';
+    final args = <String>[
+      '--data-dir',
+      dataDir,
+      '--display-name',
+      defaultDisplayName,
+      '--peer-addr',
+      peerBind,
+      if (archiveDirOverride != null && archiveDirOverride!.trim().isNotEmpty) ...[
+        '--archive-dir',
+        archiveDirOverride!.trim(),
+      ],
+    ];
     _spawnedProcess = await Process.start(
       daemonBinaryPath,
-      [
-        '--data-dir',
-        dataDir,
-        '--display-name',
-        defaultDisplayName,
-        '--peer-addr',
-        peerBind,
-      ],
+      args,
       mode: ProcessStartMode.detachedWithStdio,
     );
 
@@ -249,19 +261,43 @@ class DesktopIpcBackend extends OrcsyncBackend {
 
   @override
   Future<void> restartWithPeerPort(int? fixedPeerPort) async {
-    final infoFile = File('$dataDir/daemon_info.json');
+    await shutdownDaemon();
+    await initialize(fixedPeerPort: fixedPeerPort);
+  }
+
+  /// Requests a clean daemon shutdown via IPC and waits briefly for the process
+  /// to exit (falling back to PID termination if it does not exit promptly).
+  Future<void> shutdownDaemon() async {
+    int? pidFromInfo;
+    final infoFile = File(joinLocalFolder(dataDir, 'daemon_info.json'));
     if (await infoFile.exists()) {
       try {
         final info = jsonDecode(await infoFile.readAsString()) as Map<String, dynamic>;
-        final pid = (info['pid'] as num?)?.toInt();
-        if (pid != null && pid > 0) {
-          await _terminatePidAndWait(pid);
+        pidFromInfo = (info['pid'] as num?)?.toInt();
+      } catch (_) {}
+    }
+
+    if (_port > 0 && _authToken.isNotEmpty) {
+      try {
+        await sendCommand({'cmd': 'shutdown_daemon'}).timeout(
+          const Duration(seconds: 2),
+        );
+        // Wait up to 1.5s for clean daemon exit (daemon removes daemon_info.json).
+        final deadline = DateTime.now().add(const Duration(milliseconds: 1500));
+        while (DateTime.now().isBefore(deadline)) {
+          if (!await infoFile.exists()) break;
+          await Future<void>.delayed(const Duration(milliseconds: 75));
         }
       } catch (_) {}
     }
+
+    if (pidFromInfo != null && pidFromInfo > 0 && await infoFile.exists()) {
+      await _terminatePidAndWait(pidFromInfo);
+    }
     _spawnedProcess?.kill();
     _spawnedProcess = null;
-    await initialize(fixedPeerPort: fixedPeerPort);
+    _port = 0;
+    _authToken = '';
   }
 
   Future<void> _terminatePidAndWait(int pid) async {

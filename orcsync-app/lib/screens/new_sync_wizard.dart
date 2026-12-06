@@ -42,14 +42,8 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
   int _inviteExpiryDays = 7;
   bool _showMoreOptions = false;
   bool _submitting = false;
+  bool _userEditedTitle = false;
   String? _submitOverlapError;
-
-  String? _initialPeerId;
-  String? _initialCollectionId;
-  String _initialTitle = '';
-  late String _initialStartMode;
-  late String _initialRenamePolicy;
-  String? _activePresetId;
 
   @override
   void initState() {
@@ -64,16 +58,21 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
     final cols = widget.controller.activeSourceCollections;
     if (cols.length == 1) {
       _selectedCollectionId = cols.first.collectionId;
-      _titleCtrl.text = cols.first.label;
+      _titleCtrl.text = _resolvedFolderTitle(cols.first);
     }
     _startMode = widget.controller.suggestionCache.lastStartMode;
     _renamePolicy = widget.controller.suggestionCache.lastRenamePolicy;
+  }
 
-    _initialPeerId = _selectedPeerId;
-    _initialCollectionId = _selectedCollectionId;
-    _initialTitle = _titleCtrl.text.trim();
-    _initialStartMode = _startMode;
-    _initialRenamePolicy = _renamePolicy;
+  String _resolvedFolderTitle(SourceCollectionModel col, {String? disambiguated}) {
+    final path = col.localPath?.trim() ?? '';
+    if (path.isNotEmpty) {
+      final base = folderBaseName(path, fallbackLabel: col.label);
+      if (base.isNotEmpty && base != 'Folder') return base;
+    }
+    final d = disambiguated?.trim() ?? '';
+    if (d.isNotEmpty) return d;
+    return col.label;
   }
 
   @override
@@ -81,62 +80,6 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
     _titleCtrl.dispose();
     _customExtCtrl.dispose();
     super.dispose();
-  }
-
-  bool get _hasPartialFormInput =>
-      _activePresetId != null ||
-      _titleCtrl.text.trim() != _initialTitle ||
-      _customExtCtrl.text.trim().isNotEmpty ||
-      _extensions.isNotEmpty ||
-      _selectedPeerId != _initialPeerId ||
-      _selectedCollectionId != _initialCollectionId ||
-      _startMode != _initialStartMode ||
-      _renamePolicy != _initialRenamePolicy ||
-      _maxFileBytes != null ||
-      _inviteExpiryDays != 7;
-
-  Future<void> _onSelectPreset(ContractPreset preset) async {
-    if (_hasPartialFormInput) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          key: const Key('confirm_switch_example_dialog'),
-          title: Text('Switch to "${preset.title}"?'),
-          content: const Text(
-            'You already have form inputs filled in. Switching to this example will replace your file filter, starting point, size limit, and rename settings.',
-          ),
-          actions: [
-            TextButton(
-              key: const Key('confirm_switch_example_cancel'),
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const Key('confirm_switch_example_apply'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Switch Example'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-    }
-    _applyPreset(preset);
-  }
-
-  void _applyPreset(ContractPreset preset) {
-    setState(() {
-      _activePresetId = preset.id;
-      _extensions = List.of(preset.includeExtensions);
-      _customExtCtrl.text = _extensions.join(', ');
-      _startMode = preset.selectionStartMode;
-      _renamePolicy = preset.renamePolicy;
-      _maxFileBytes = preset.maxFileBytes;
-      if (_maxFileBytes != null || _renamePolicy != 'rename_existing') {
-        _showMoreOptions = true;
-      }
-    });
-    showAppSnack(context, 'Applied settings from "${preset.title}"');
   }
 
   Future<void> _pickNewFolder() async {
@@ -158,8 +101,11 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
           setState(() {
             _pickedCollectionInSession = col;
             _selectedCollectionId = col.collectionId;
-            if (_titleCtrl.text.trim().isEmpty) {
-              _titleCtrl.text = col.label;
+            if (!_userEditedTitle || _titleCtrl.text.trim().isEmpty) {
+              _titleCtrl.text = _resolvedFolderTitle(
+                col,
+                disambiguated: picked!.suggestedLabel,
+              );
             }
           });
         }
@@ -220,7 +166,9 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
             setState(() {
               _pickedCollectionInSession = col;
               _selectedCollectionId = col.collectionId;
-              _titleCtrl.text = col.label;
+              if (!_userEditedTitle || _titleCtrl.text.trim().isEmpty) {
+                _titleCtrl.text = _resolvedFolderTitle(col);
+              }
             });
           }
         } catch (e) {
@@ -309,7 +257,6 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       baseNameOf: (c) => c.label,
     );
     final cache = widget.controller.suggestionCache;
-    final sourcePresets = cache.sourcePresets();
     final extSuggestions = cache.extensionSuggestions();
     SourceCollectionModel? selectedCol;
     for (final col in cols) {
@@ -346,91 +293,13 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               scrollBottomPadding(context),
             ),
             children: [
-              // Visually distinct examples / saved-settings banner
-              if (sourcePresets.isNotEmpty) ...[
-                Container(
-                  key: const Key('new_sync_examples_section'),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: t.wellBg,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: t.amberBorder, width: 1.2),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.auto_awesome,
-                            size: 16,
-                            color: t.amberText,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Reuse settings from a previous sync',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelLarge
-                                  ?.copyWith(
-                                    color: t.amberText,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Tap an example to pre-fill sync options below.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: t.textSecondary,
-                            ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final preset in sourcePresets)
-                            ActionChip(
-                              key: Key('new_sync_example_chip_${preset.id}'),
-                              avatar: Icon(
-                                _activePresetId == preset.id
-                                    ? Icons.check_circle
-                                    : Icons.auto_awesome,
-                                size: 16,
-                                color: _activePresetId == preset.id
-                                    ? t.amberText
-                                    : null,
-                              ),
-                              backgroundColor: _activePresetId == preset.id
-                                  ? t.amberTint
-                                  : null,
-                              side: _activePresetId == preset.id
-                                  ? BorderSide(color: t.amberBorder)
-                                  : null,
-                              label: Text(preset.title),
-                              onPressed: () => _onSelectPreset(preset),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Divider(height: 1, color: t.borderSubtle),
-                const SizedBox(height: 16),
-              ],
-
-              // Step 1: Target device
+              // Target device
               OrcCard(
                 key: const Key('new_sync_device_section'),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, '1. Send to device'),
+                    _stepTitle(context, 'Send to device'),
                     if (peers.isEmpty)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -472,7 +341,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Step 2: Source folder
+              // Source folder
               OrcCard(
                 key: const Key('new_sync_folder_section'),
                 child: Column(
@@ -481,7 +350,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _stepTitle(context, '2. Send from folder', bottomPadding: 0),
+                        _stepTitle(context, 'Send from folder', bottomPadding: 0),
                         TextButton.icon(
                           onPressed: _pickNewFolder,
                           icon: const Icon(Icons.add, size: 18),
@@ -514,7 +383,13 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                               onSelected: (_) {
                                 setState(() {
                                   _selectedCollectionId = cols[i].collectionId;
-                                  _titleCtrl.text = colLabels[i];
+                                  if (!_userEditedTitle ||
+                                      _titleCtrl.text.trim().isEmpty) {
+                                    _titleCtrl.text = _resolvedFolderTitle(
+                                      cols[i],
+                                      disambiguated: colLabels[i],
+                                    );
+                                  }
                                   _submitOverlapError = null;
                                 });
                               },
@@ -531,16 +406,19 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Step 3: Sync name
+              // Sync name
               OrcCard(
                 key: const Key('new_sync_name_section'),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, '3. Sync name'),
+                    _stepTitle(context, 'Sync name'),
                     TextField(
                       key: const Key('new_sync_name_field'),
                       controller: _titleCtrl,
+                      onChanged: (val) {
+                        _userEditedTitle = val.trim().isNotEmpty;
+                      },
                       decoration: const InputDecoration(
                         labelText: 'Sync name',
                         hintText: 'e.g. Camera Roll',
@@ -552,13 +430,13 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Step 4: Which files
+              // Which files
               OrcCard(
                 key: const Key('new_sync_files_section'),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, '4. Which files'),
+                    _stepTitle(context, 'Which files'),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -604,13 +482,13 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Step 5: Starting point
+              // Starting point
               OrcCard(
                 key: const Key('new_sync_start_mode_section'),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, '5. Starting point'),
+                    _stepTitle(context, 'Starting point'),
                     SegmentedButton<String>(
                       segments: const [
                         ButtonSegment(

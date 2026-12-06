@@ -429,6 +429,7 @@ impl PeerTargetServer {
                                 source_confirmed_at: None,
                                 activated_at_seq_no: 0,
                                 updated_at: now,
+                                local_alias: None,
                             };
                             self.store.upsert_contract_revision(&stored).await?;
                             let mapping_label =

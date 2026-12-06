@@ -4,6 +4,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../utils/folder_display_utils.dart';
+
 class PickedFolderResult {
   final String pathOrUri;
   final String suggestedLabel;
@@ -61,12 +63,18 @@ class PlatformIoService {
             (({String? confirmButtonText}) =>
                 getDirectoryPath(confirmButtonText: confirmButtonText));
 
-  Future<PickedFolderResult?> pickFolder({bool writable = false}) async {
+  Future<PickedFolderResult?> pickFolder({
+    bool writable = false,
+    bool preferDownloadOrSync = false,
+  }) async {
     if (_isAndroid()) {
       try {
         final result = await _androidChannel.invokeMapMethod<String, dynamic>(
           'pickSafFolder',
-          {'writable': writable},
+          {
+            'writable': writable,
+            'prefer_download_orcsync': preferDownloadOrSync,
+          },
         );
         if (result == null) return null;
         final uri = result['uri']?.toString() ?? '';
@@ -77,7 +85,7 @@ class PlatformIoService {
         if (e.code == 'SAF_WRITE_PERMISSION_DENIED') {
           throw SafWritePermissionDeniedException(
             e.message ??
-                'Selected folder does not allow writing files. Please choose a subfolder under Documents, Pictures, Download, or SD card.',
+                'Selected folder does not allow writing files. Please choose a subfolder under Download, Documents, Pictures, or SD card.',
           );
         }
         rethrow;
@@ -136,9 +144,9 @@ class PlatformIoService {
     final homeDir = Platform.environment['USERPROFILE'] ??
         Platform.environment['HOME'] ??
         Directory.systemTemp.path;
-    final baseDir = fallbackDir ?? '$homeDir${Platform.pathSeparator}Downloads';
+    final baseDir = fallbackDir ?? joinLocalFolder(homeDir, 'Downloads');
     await Directory(baseDir).create(recursive: true);
-    final outFile = File('$baseDir/$suggestedFilename');
+    final outFile = File(joinLocalFolder(baseDir, suggestedFilename));
     await outFile.writeAsString(content);
     return outFile.path;
   }
@@ -161,7 +169,7 @@ class PlatformIoService {
     }
 
     await Directory(fallbackDir).create(recursive: true);
-    return '$fallbackDir/$suggestedFilename';
+    return joinLocalFolder(fallbackDir, suggestedFilename);
   }
 
   /// On Android, triggers the system share sheet for an exported file.

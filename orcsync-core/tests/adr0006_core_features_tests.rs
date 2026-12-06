@@ -1659,4 +1659,120 @@ async fn in_place_edit_supersedes_pending_unspooled_delivery_cleanly() {
     assert!(!items.iter().any(|e| e.event_kind == "transfer_error"));
 }
 
+#[tokio::test]
+async fn set_contract_alias_persists_validates_and_updates_summaries() {
+    let (_d_s, sender, tok_s, addr_s) = boot_node("SyncAliasSender").await;
+    let (_d_r, receiver, tok_r, addr_r) = boot_node("SyncAliasRecv").await;
+    pair_bidirectional(&sender, &tok_s, addr_s, &receiver, &tok_r, addr_r).await;
+    let src = TempDir::new().unwrap();
+    let dst = TempDir::new().unwrap();
+    let (cid, _col, _) = create_active_sync(
+        &sender,
+        &tok_s,
+        &receiver,
+        &tok_r,
+        src.path(),
+        dst.path(),
+        "Camera",
+        SelectionStartMode::IncludeExisting,
+        keep_folders_rule(),
+        None,
+    )
+    .await;
+
+    // Validation rejects overly long aliases
+    let long_alias = "a".repeat(65);
+    match exec(
+        &receiver,
+        &tok_r,
+        ManagementRequest::SetContractAlias {
+            contract_id: cid.clone(),
+            alias: Some(long_alias),
+        },
+    )
+    .await
+    {
+        ManagementResponse::Error(e) => assert_eq!(e.code, ErrorCode::ValidationError),
+        other => panic!("expected validation error, got {other:?}"),
+    }
+
+    // Set custom local alias on receiver
+    match exec(
+        &receiver,
+        &tok_r,
+        ManagementRequest::SetContractAlias {
+            contract_id: cid.clone(),
+            alias: Some("  Phone Camera Backup  ".to_string()),
+        },
+    )
+    .await
+    {
+        ManagementResponse::ContractAliasUpdated {
+            contract_id,
+            local_alias,
+        } => {
+            assert_eq!(contract_id, cid);
+            assert_eq!(local_alias.as_deref(), Some("Phone Camera Backup"));
+        }
+        other => panic!("unexpected response: {other:?}"),
+    }
+
+    // ListContracts and QueryReceivedDestinationSummaries reflect the alias
+    let contracts = match exec(&receiver, &tok_r, ManagementRequest::ListContracts).await {
+        ManagementResponse::Contracts { items } => items,
+        other => panic!("unexpected contracts: {other:?}"),
+    };
+    assert_eq!(
+        contracts.iter().find(|c| c.contract_id == cid).unwrap().local_alias.as_deref(),
+        Some("Phone Camera Backup")
+    );
+
+    let summaries = match exec(
+        &receiver,
+        &tok_r,
+        ManagementRequest::QueryReceivedDestinationSummaries,
+    )
+    .await
+    {
+        ManagementResponse::ReceivedDestinationSummaries { items } => items,
+        other => panic!("unexpected summaries: {other:?}"),
+    };
+    assert_eq!(
+        summaries.iter().find(|s| s.contract_id == cid).unwrap().sync_name,
+        "Phone Camera Backup"
+    );
+
+    // Clearing alias resets back to original label
+    match exec(
+        &receiver,
+        &tok_r,
+        ManagementRequest::SetContractAlias {
+            contract_id: cid.clone(),
+            alias: Some("   ".to_string()),
+        },
+    )
+    .await
+    {
+        ManagementResponse::ContractAliasUpdated { local_alias, .. } => {
+            assert!(local_alias.is_none());
+        }
+        other => panic!("unexpected response: {other:?}"),
+    }
+
+    let summaries_after = match exec(
+        &receiver,
+        &tok_r,
+        ManagementRequest::QueryReceivedDestinationSummaries,
+    )
+    .await
+    {
+        ManagementResponse::ReceivedDestinationSummaries { items } => items,
+        other => panic!("unexpected summaries: {other:?}"),
+    };
+    assert_eq!(
+        summaries_after.iter().find(|s| s.contract_id == cid).unwrap().sync_name,
+        "Camera"
+    );
+}
+
 

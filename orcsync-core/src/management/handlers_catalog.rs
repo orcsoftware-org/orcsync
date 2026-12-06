@@ -393,10 +393,17 @@ impl OrcsyncAgent {
                     }
 
                     let doc = ContractManager::parse_stored_document(&rev).ok();
-                    let sync_name = doc
-                        .as_ref()
-                        .and_then(|d| d.source_mappings.first().map(|m| m.label.clone()))
-                        .filter(|s| !s.trim().is_empty())
+                    let sync_name = rev
+                        .local_alias
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .or_else(|| {
+                            doc.as_ref()
+                                .and_then(|d| d.source_mappings.first().map(|m| m.label.clone()))
+                                .filter(|s| !s.trim().is_empty())
+                        })
                         .unwrap_or_else(|| cid.as_str().to_string());
                     let source_device_name = peer_names
                         .get(&rev.source_device_id)

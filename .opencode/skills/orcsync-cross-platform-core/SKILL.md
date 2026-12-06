@@ -17,7 +17,7 @@ Use this skill before editing any files under `orcsync-core/`. Read `docs/agent/
 
 ## Persistence & Migrations (`src/persistence/`)
 - SQLite uses `WAL` mode and `synchronous = FULL`; only one `OrcsyncAgent` owns a DB at a time.
-- `MIGRATIONS` is strictly **append-only** (currently at v10). Never edit applied migration SQL—append a new `MigrationStep`.
+- `MIGRATIONS` is strictly **append-only** (currently at v11). Never edit applied migration SQL—append a new `MigrationStep`.
 - Preserve `archive_entries` immutability and provenance; use `contract_tombstones` when deleting disabled contracts so peer reconciliation never resurrects them.
 
 ## Protocols, Security & Performance

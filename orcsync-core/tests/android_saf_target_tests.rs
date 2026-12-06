@@ -1294,6 +1294,7 @@ async fn parallel_batched_posix_to_saf_migration_handles_150_files_and_conflicts
             source_confirmed_at: Some(now),
             activated_at_seq_no: 1,
             updated_at: now,
+            local_alias: None,
         })
         .await
         .unwrap();

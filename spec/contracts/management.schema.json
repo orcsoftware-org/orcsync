@@ -114,7 +114,7 @@
           "type": "string"
         },
         "core_version": {
-          "default": "0.4.1",
+          "default": "0.4.2",
           "type": "string"
         },
         "default_destination_is_app_private": {
@@ -2525,6 +2525,29 @@
         },
         {
           "properties": {
+            "alias": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "set_contract_alias",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "archive_entry_ids": {
               "default": null,
               "items": {
@@ -2989,6 +3012,18 @@
           "required": [
             "cmd",
             "event_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "shutdown_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
           ],
           "type": "object"
         }
@@ -3727,6 +3762,28 @@
             "contract_id": {
               "type": "string"
             },
+            "local_alias": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "const": "contract_alias_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
             "digest": {
               "$ref": "#/$defs/ContentDigest"
             },
@@ -4277,6 +4334,18 @@
           "properties": {
             "status": {
               "const": "sync_feed_event_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "daemon_shutting_down",
               "type": "string"
             }
           },
@@ -5611,6 +5680,12 @@
         },
         "document_json": {
           "type": "string"
+        },
+        "local_alias": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "revision": {
           "format": "uint64",

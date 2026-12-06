@@ -638,6 +638,7 @@ class ContractModel {
   final String? pendingTargetTemplate;
   final ContractLocalPolicyModel? localPolicy;
   final String? sharedLayoutPreview;
+  final String? localAlias;
 
   const ContractModel({
     required this.contractId,
@@ -656,6 +657,7 @@ class ContractModel {
     this.pendingTargetTemplate,
     this.localPolicy,
     this.sharedLayoutPreview,
+    this.localAlias,
   });
 
   factory ContractModel.fromDto(
@@ -676,6 +678,7 @@ class ContractModel {
     final digestVal = dto.documentDigest.value;
     final digestShort =
         digestVal.length > 12 ? digestVal.substring(0, 12) : digestVal;
+    final trimmedAlias = dto.localAlias?.trim();
 
     return ContractModel(
       contractId: dto.contractId,
@@ -694,6 +697,8 @@ class ContractModel {
       pendingTargetTemplate: pendingTargetTemplate,
       localPolicy: localPolicy,
       sharedLayoutPreview: sharedLayoutPreview,
+      localAlias:
+          (trimmedAlias != null && trimmedAlias.isNotEmpty) ? trimmedAlias : null,
     );
   }
 
@@ -714,7 +719,31 @@ class ContractModel {
         pendingTargetTemplate: pendingTargetTemplate,
         localPolicy: localPolicy,
         sharedLayoutPreview: sharedLayoutPreview,
+        localAlias: localAlias,
       );
+
+  ContractModel copyWithAlias(String? nextAlias) {
+    final trimmed = nextAlias?.trim();
+    return ContractModel(
+      contractId: contractId,
+      revision: revision,
+      sourceDeviceId: sourceDeviceId,
+      targetDeviceId: targetDeviceId,
+      state: state,
+      documentJson: documentJson,
+      parsedDocument: parsedDocument,
+      documentDigestShort: documentDigestShort,
+      localSourceCollectionId: localSourceCollectionId,
+      localTargetArchiveRoot: localTargetArchiveRoot,
+      updatedAt: updatedAt,
+      progress: progress,
+      targetApprovedReadyToConfirm: targetApprovedReadyToConfirm,
+      pendingTargetTemplate: pendingTargetTemplate,
+      localPolicy: localPolicy,
+      sharedLayoutPreview: sharedLayoutPreview,
+      localAlias: (trimmed != null && trimmed.isNotEmpty) ? trimmed : null,
+    );
+  }
 
   String get key => '$contractId:$revision';
 
@@ -734,7 +763,12 @@ class ContractModel {
     return null;
   }
 
-  String get mappingLabel => primaryMapping?['label']?.toString() ?? 'Sync';
+  bool get hasCustomAlias =>
+      localAlias != null && localAlias!.trim().isNotEmpty;
+
+  String get rawMappingLabel => primaryMapping?['label']?.toString() ?? 'Sync';
+
+  String get mappingLabel => hasCustomAlias ? localAlias!.trim() : rawMappingLabel;
 
   String get selectionStartMode =>
       primaryMapping?['selection_start_mode']?.toString() ?? 'include_existing';

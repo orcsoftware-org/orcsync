@@ -47,7 +47,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     PickedFolderResult? picked;
     var pickerUnavailable = false;
     try {
-      picked = await widget.controller.platformIo.pickFolder(writable: true);
+      picked = await widget.controller.platformIo.pickFolder(
+        writable: true,
+        preferDownloadOrSync: true,
+      );
     } on SafWritePermissionDeniedException catch (e) {
       if (mounted) {
         showAppSnack(context, e.message, isError: true);
@@ -69,10 +72,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           content: TextField(
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Destination folder path',
-              hintText: '/home/user/ORCSync',
-              border: OutlineInputBorder(),
+              hintText: Platform.isWindows
+                  ? r'C:\Users\you\ORCSync'
+                  : '/home/user/ORCSync',
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
@@ -694,6 +699,24 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                             );
                           },
                         ),
+                        if (Platform.isWindows ||
+                            Platform.isLinux ||
+                            Platform.isMacOS) ...[
+                          const Divider(height: 1),
+                          ListTile(
+                            key: const Key('settings_quit_app_tile'),
+                            leading: Icon(
+                              Icons.power_settings_new,
+                              color: t.statusRed,
+                            ),
+                            title: const Text('Quit ORCSync Completely'),
+                            subtitle: const Text(
+                              'Stop the background sync service and close the app (useful before upgrading)',
+                            ),
+                            onTap: () =>
+                                widget.controller.quitDesktopApplication(),
+                          ),
+                        ],
                       ],
                     ),
                   ),

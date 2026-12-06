@@ -842,6 +842,78 @@ impl OrcsyncAgent {
                     target_endpoints,
                 })
             }
+            ManagementRequest::SetContractAlias { contract_id, alias } => {
+                let normalized_alias: Option<String> = match alias {
+                    Some(raw) => {
+                        let trimmed = raw.trim();
+                        if trimmed.is_empty() {
+                            None
+                        } else {
+                            if trimmed.chars().count() > 64 {
+                                return Err(CoreError::new(
+                                    ErrorCode::ValidationError,
+                                    "Sync alias must be at most 64 characters",
+                                ));
+                            }
+                            if trimmed.chars().any(|c| c.is_control()) {
+                                return Err(CoreError::new(
+                                    ErrorCode::ValidationError,
+                                    "Sync alias cannot contain control characters",
+                                ));
+                            }
+                            Some(trimmed.to_string())
+                        }
+                    }
+                    None => None,
+                };
+
+                let latest = self
+                    .store
+                    .get_latest_contract_revision(&contract_id)
+                    .await?
+                    .ok_or_else(|| {
+                        CoreError::new(
+                            ErrorCode::NotFound,
+                            format!("Sync contract {contract_id} not found"),
+                        )
+                    })?;
+
+                let prev_effective = latest
+                    .local_alias
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| {
+                        ContractManager::parse_stored_document(&latest)
+                            .ok()
+                            .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label))
+                    })
+                    .unwrap_or_else(|| contract_id.as_str().to_string());
+
+                self.store
+                    .set_contract_local_alias(&contract_id, normalized_alias.as_deref())
+                    .await?;
+
+                self.store
+                    .append_audit_event(
+                        "contract",
+                        "set_contract_alias",
+                        &actor,
+                        &serde_json::json!({
+                            "contract_id": contract_id.as_str(),
+                            "local_alias": normalized_alias,
+                            "previous_label": prev_effective,
+                        }),
+                    )
+                    .await?;
+
+                self.emit_event("contract", "contract_alias_updated");
+                Ok(ManagementResponse::ContractAliasUpdated {
+                    contract_id,
+                    local_alias: normalized_alias,
+                })
+            }
             _ => unreachable!("non-contract request routed to dispatch_contracts"),
         }
     }

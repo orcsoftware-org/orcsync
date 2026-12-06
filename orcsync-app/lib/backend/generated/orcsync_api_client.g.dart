@@ -776,6 +776,17 @@ class OrcsyncApiClient {
     return res;
   }
 
+  Future<ContractAliasUpdatedResponseDto> setContractAlias({
+    String? alias,
+    required String contractId,
+  }) async {
+    final res = await _execute<ContractAliasUpdatedResponseDto>(
+      SetContractAliasRequestDto(alias: alias, contractId: contractId),
+      'contract_alias_updated',
+    );
+    return res;
+  }
+
   Future<MigrationStatusResponseDto> acknowledgeMissingEntries({
     List<String>? archiveEntryIds,
     required String contractId,
@@ -1059,5 +1070,12 @@ class OrcsyncApiClient {
       'sync_feed_event_updated',
     );
     return res.value;
+  }
+
+  Future<void> shutdownDaemon() async {
+    await _execute<DaemonShuttingDownResponseDto>(
+      const ShutdownDaemonRequestDto(),
+      'daemon_shutting_down',
+    );
   }
 }

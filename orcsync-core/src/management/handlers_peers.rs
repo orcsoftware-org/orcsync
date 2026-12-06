@@ -1106,6 +1106,22 @@ impl OrcsyncAgent {
                     target_addr: target.to_string(),
                 })
             }
+            ManagementRequest::ShutdownDaemon => {
+                self.cancel_active_transfers();
+                self.log_buffer.push(
+                    "INFO",
+                    "daemon",
+                    "Received ShutdownDaemon command; shutting down cleanly",
+                );
+                self.log_buffer.flush();
+                if let Some(flag) = self.shutdown_cancel.read().await.clone() {
+                    tokio::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        flag.cancel();
+                    });
+                }
+                Ok(ManagementResponse::DaemonShuttingDown)
+            }
             _ => unreachable!("non-peer request routed to dispatch_peers"),
         }
     }

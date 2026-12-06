@@ -3,6 +3,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 class FolderDestinationOption {
   final String path;
@@ -172,13 +173,70 @@ bool isAppPrivateAndroidPath(String rawPath) {
   return trimmed.startsWith('/data/user/') || trimmed.startsWith('/data/data/');
 }
 
+/// Returns the OS path separator to use when joining or formatting [basePath]
+/// (`/` for `content://` or POSIX paths, `\` for Windows paths or when running on Windows).
+String osPathSeparatorFor(String basePath, {String? separatorOverride}) {
+  if (separatorOverride != null) return separatorOverride;
+  final trimmed = basePath.trim();
+  if (trimmed.toLowerCase().startsWith('content://')) return '/';
+  if (RegExp(r'^[A-Za-z]:([\\/]|$)').hasMatch(trimmed) ||
+      trimmed.startsWith(r'\\')) {
+    return r'\';
+  }
+  if (trimmed.startsWith('/')) return '/';
+  return Platform.pathSeparator;
+}
+
+/// Joins [basePath] and [childName] using the OS-appropriate separator (`\` on
+/// Windows, `/` on Linux/macOS/Android), avoiding duplicate or mixed separators.
+String joinLocalFolder(
+  String basePath,
+  String childName, {
+  String? separatorOverride,
+}) {
+  final base = basePath.trim();
+  final child = childName.trim().replaceAll(RegExp(r'^[\\/]+'), '');
+  if (base.isEmpty) return child;
+  if (child.isEmpty) return base;
+  final sep = osPathSeparatorFor(base, separatorOverride: separatorOverride);
+  final normChild = child.replaceAll(RegExp(r'[\\/]+'), sep);
+  // Preserve `C:\` or `/` roots while stripping redundant trailing separators.
+  final isDriveRoot = RegExp(r'^[A-Za-z]:[\\/]+$').hasMatch(base);
+  final cleanBase = isDriveRoot
+      ? '${base.substring(0, 2)}$sep'
+      : (base == '/'
+          ? '/'
+          : base.replaceAll(RegExp(r'[\\/]+$'), '').replaceAll(
+              sep == r'\' ? '/' : r'\',
+              sep,
+            ));
+  if (cleanBase.endsWith(sep)) {
+    return '$cleanBase$normChild';
+  }
+  return '$cleanBase$sep$normChild';
+}
+
+/// Normalizes local filesystem separators in [rawPath] for display on the
+/// target OS (`\` for Windows paths, `/` for POSIX), leaving `content://` and
+/// `file://` URIs untouched.
+String formatLocalPathForOs(String rawPath, {String? separatorOverride}) {
+  final trimmed = rawPath.trim();
+  if (trimmed.isEmpty) return '';
+  final lower = trimmed.toLowerCase();
+  if (lower.startsWith('content://') || lower.startsWith('file://')) {
+    return trimmed;
+  }
+  final sep = osPathSeparatorFor(trimmed, separatorOverride: separatorOverride);
+  return trimmed.replaceAll(sep == r'\' ? '/' : r'\', sep);
+}
+
 /// Formats a local path or Android SAF `content://` URI into a concise human-readable
-/// location string (e.g. `Documents/Orcsync/Camera Roll` instead of an opaque URI).
+/// location string (e.g. `Download/ORCSync/Camera` instead of an opaque URI).
 String formatReadableFolderPath(String rawPath) {
   final trimmed = rawPath.trim();
   if (trimmed.isEmpty) return '';
   if (!trimmed.toLowerCase().startsWith('content://')) {
-    return trimmed;
+    return formatLocalPathForOs(trimmed);
   }
   final segs = extractDisplaySegments(trimmed);
   if (segs.isEmpty) return trimmed;

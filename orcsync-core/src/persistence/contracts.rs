@@ -55,7 +55,10 @@ impl PersistenceStore {
         revision: u64,
     ) -> Result<Option<StoredContractRevision>, CoreError> {
         let row = sqlx::query(
-            "SELECT * FROM contract_revisions WHERE contract_id = ? AND revision = ?",
+            "SELECT cr.*, ca.local_alias AS local_alias
+             FROM contract_revisions cr
+             LEFT JOIN contract_aliases ca ON ca.contract_id = cr.contract_id
+             WHERE cr.contract_id = ? AND cr.revision = ?",
         )
         .bind(contract_id.as_str())
         .bind(revision as i64)
@@ -72,7 +75,12 @@ impl PersistenceStore {
         contract_id: &ContractId,
     ) -> Result<Option<StoredContractRevision>, CoreError> {
         let row = sqlx::query(
-            "SELECT * FROM contract_revisions WHERE contract_id = ? ORDER BY revision DESC LIMIT 1",
+            "SELECT cr.*, ca.local_alias AS local_alias
+             FROM contract_revisions cr
+             LEFT JOIN contract_aliases ca ON ca.contract_id = cr.contract_id
+             WHERE cr.contract_id = ?
+             ORDER BY cr.revision DESC
+             LIMIT 1",
         )
         .bind(contract_id.as_str())
         .fetch_optional(&self.pool)
@@ -88,7 +96,11 @@ impl PersistenceStore {
         contract_id: &ContractId,
     ) -> Result<Vec<StoredContractRevision>, CoreError> {
         let rows = sqlx::query(
-            "SELECT * FROM contract_revisions WHERE contract_id = ? ORDER BY revision ASC",
+            "SELECT cr.*, ca.local_alias AS local_alias
+             FROM contract_revisions cr
+             LEFT JOIN contract_aliases ca ON ca.contract_id = cr.contract_id
+             WHERE cr.contract_id = ?
+             ORDER BY cr.revision ASC",
         )
         .bind(contract_id.as_str())
         .fetch_all(&self.pool)
@@ -98,7 +110,11 @@ impl PersistenceStore {
 
     pub async fn list_all_active_contracts(&self) -> Result<Vec<StoredContractRevision>, CoreError> {
         let rows = sqlx::query(
-            "SELECT * FROM contract_revisions WHERE state = 'active' ORDER BY contract_id ASC, revision DESC",
+            "SELECT cr.*, ca.local_alias AS local_alias
+             FROM contract_revisions cr
+             LEFT JOIN contract_aliases ca ON ca.contract_id = cr.contract_id
+             WHERE cr.state = 'active'
+             ORDER BY cr.contract_id ASC, cr.revision DESC",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -107,10 +123,12 @@ impl PersistenceStore {
 
     pub async fn list_all_contract_revisions(&self) -> Result<Vec<StoredContractRevision>, CoreError> {
         let rows = sqlx::query(
-            "SELECT * FROM contract_revisions
-             ORDER BY COALESCE(source_approved_at, target_approved_at, source_confirmed_at, updated_at) DESC,
-                      contract_id ASC,
-                      revision DESC",
+            "SELECT cr.*, ca.local_alias AS local_alias
+             FROM contract_revisions cr
+             LEFT JOIN contract_aliases ca ON ca.contract_id = cr.contract_id
+             ORDER BY COALESCE(cr.source_approved_at, cr.target_approved_at, cr.source_confirmed_at, cr.updated_at) DESC,
+                      cr.contract_id ASC,
+                      cr.revision DESC",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -122,13 +140,49 @@ impl PersistenceStore {
         peer_device_id: &DeviceId,
     ) -> Result<Vec<StoredContractRevision>, CoreError> {
         let rows = sqlx::query(
-            "SELECT * FROM contract_revisions WHERE source_device_id = ? OR target_device_id = ? ORDER BY contract_id ASC, revision DESC",
+            "SELECT cr.*, ca.local_alias AS local_alias
+             FROM contract_revisions cr
+             LEFT JOIN contract_aliases ca ON ca.contract_id = cr.contract_id
+             WHERE cr.source_device_id = ? OR cr.target_device_id = ?
+             ORDER BY cr.contract_id ASC, cr.revision DESC",
         )
         .bind(peer_device_id.as_str())
         .bind(peer_device_id.as_str())
         .fetch_all(&self.pool)
         .await?;
         rows.iter().map(parse_contract_revision_row).collect()
+    }
+
+    /// Sets or clears (`None`) the device-local alias for a contract/sync.
+    pub async fn set_contract_local_alias(
+        &self,
+        contract_id: &ContractId,
+        local_alias: Option<&str>,
+    ) -> Result<(), CoreError> {
+        let _guard = self.writer_lock.lock().await;
+        match local_alias.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(alias) => {
+                sqlx::query(
+                    "INSERT INTO contract_aliases (contract_id, local_alias, updated_at)
+                     VALUES (?, ?, ?)
+                     ON CONFLICT(contract_id) DO UPDATE SET
+                        local_alias = excluded.local_alias,
+                        updated_at = excluded.updated_at",
+                )
+                .bind(contract_id.as_str())
+                .bind(alias)
+                .bind(Utc::now().to_rfc3339())
+                .execute(&self.pool)
+                .await?;
+            }
+            None => {
+                sqlx::query("DELETE FROM contract_aliases WHERE contract_id = ?")
+                    .bind(contract_id.as_str())
+                    .execute(&self.pool)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn get_contract_tombstone(
@@ -256,6 +310,10 @@ impl PersistenceStore {
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("DELETE FROM contract_local_routing_policies WHERE contract_id = ?")
+                .bind(rev.contract_id.as_str())
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM contract_aliases WHERE contract_id = ?")
                 .bind(rev.contract_id.as_str())
                 .execute(&mut *tx)
                 .await?;
@@ -574,6 +632,7 @@ fn parse_contract_revision_row(
         source_confirmed_at: src_cnf.as_deref().map(parse_dt).transpose()?,
         activated_at_seq_no: r.get("activated_at_seq_no"),
         updated_at: parse_dt(&r.get::<String, _>("updated_at"))?,
+        local_alias: r.try_get::<Option<String>, _>("local_alias").unwrap_or(None),
     })
 }
 

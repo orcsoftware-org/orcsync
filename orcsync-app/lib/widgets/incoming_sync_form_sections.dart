@@ -1,0 +1,582 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/orcsync_models.dart';
+import '../state/app_controller.dart';
+import '../theme/orcsync_theme.dart';
+import '../utils/folder_display_utils.dart';
+import 'collision_policy_picker.dart';
+import 'common_widgets.dart';
+import 'cycle_overlap_banner.dart';
+import 'preset_widgets.dart';
+import 'tactile/tactile_widgets.dart';
+
+const List<OrganizationPresetModel> kFallbackStarterPresets = [
+  OrganizationPresetModel(
+    presetId: 'preset_keep_folders',
+    name: 'Keep Folders',
+    subtitle: 'Original folders',
+    iconKey: 'folder_copy',
+    template: '{rel_dir}/{filename}',
+    fallbackTemplate: 'UNSORTED/{rel_dir}/{filename}',
+  ),
+  OrganizationPresetModel(
+    presetId: 'preset_by_date',
+    name: 'By Date',
+    subtitle: 'Year / Month',
+    iconKey: 'calendar_month',
+    template: '{yyyy}/{yyyy}-{mm}/{filename}',
+    fallbackTemplate: 'UNSORTED/{filename}',
+  ),
+  OrganizationPresetModel(
+    presetId: 'preset_type_date',
+    name: 'Type & Date',
+    subtitle: 'PHOTO / 2026-11',
+    iconKey: 'perm_media',
+    template: '{category}/{yyyy}-{mm}/{filename}',
+    fallbackTemplate: '{category}/UNSORTED/{filename}',
+  ),
+  OrganizationPresetModel(
+    presetId: 'preset_sender_date',
+    name: 'By Sender & Date',
+    subtitle: 'Device / Month',
+    iconKey: 'group',
+    template: '{peer_name}/{yyyy}-{mm}/{filename}',
+    fallbackTemplate: '{peer_name}/UNSORTED/{filename}',
+  ),
+];
+
+List<OrganizationPresetModel> resolveIncomingPresets(AppController controller) {
+  final live = controller.organizationPresets;
+  return live.isNotEmpty ? live : kFallbackStarterPresets;
+}
+
+String? resolveMatchingPresetId({
+  required List<OrganizationPresetModel> presets,
+  String? explicitPresetId,
+  required String template,
+  required String fallbackTemplate,
+}) {
+  if (explicitPresetId != null && explicitPresetId.isNotEmpty) {
+    if (presets.any((p) => p.presetId == explicitPresetId)) {
+      return explicitPresetId;
+    }
+  }
+  for (final p in presets) {
+    if (p.template == template && p.fallbackTemplate == fallbackTemplate) {
+      return p.presetId;
+    }
+  }
+  return null;
+}
+
+class IncomingDestinationSection extends StatelessWidget {
+  final String destinationRoot;
+  final List<FolderDestinationOption> destOptions;
+  final bool mustChooseSharedFolder;
+  final bool needsOnboarding;
+  final bool alsoSetAsDefault;
+  final ValueChanged<bool>? onAlsoSetAsDefaultChanged;
+  final bool isAppPrivate;
+  final String displayDest;
+  final FolderOverlapCheckResult overlapCheck;
+  final String? submitOverlapError;
+  final VoidCallback onPickDestinationFolder;
+  final ValueChanged<FolderDestinationOption> onSelectDestinationOption;
+  final VoidCallback? onOpenFolder;
+  final VoidCallback? onMoveToSharedFolder;
+  final Key changeButtonKey;
+
+  static const String _otherFolderSentinel = '__orcsync_other_folder__';
+
+  const IncomingDestinationSection({
+    super.key,
+    required this.destinationRoot,
+    required this.destOptions,
+    required this.mustChooseSharedFolder,
+    this.needsOnboarding = false,
+    this.alsoSetAsDefault = true,
+    this.onAlsoSetAsDefaultChanged,
+    this.isAppPrivate = false,
+    required this.displayDest,
+    required this.overlapCheck,
+    this.submitOverlapError,
+    required this.onPickDestinationFolder,
+    required this.onSelectDestinationOption,
+    this.onOpenFolder,
+    this.onMoveToSharedFolder,
+    this.changeButtonKey = const Key('change_destination_button'),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selectedDestKey = normalizeLocationKey(destinationRoot);
+    final hasSelectedOption = selectedDestKey.isNotEmpty &&
+        destOptions.any((o) => o.canonicalKey == selectedDestKey);
+
+    return OrcCard(
+      key: const Key('approve_destination_section'),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Save destination',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+              if (onOpenFolder != null) ...[
+                IconButton(
+                  tooltip: 'Open folder in file explorer',
+                  icon: const Icon(Icons.folder_open_outlined),
+                  onPressed: onOpenFolder,
+                ),
+                const SizedBox(width: 4),
+              ],
+              FilledButton.tonal(
+                key: changeButtonKey,
+                onPressed: onPickDestinationFolder,
+                child: Text(mustChooseSharedFolder ? 'Choose Folder' : 'Change'),
+              ),
+            ],
+          ),
+          if (mustChooseSharedFolder) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: const Key('android_choose_shared_folder_banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.folder_special_outlined,
+                    size: 18,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Choose where to save received files on this device (such as Download/ORCSync). Files are saved directly in your chosen folder, never hidden in app storage.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (isAppPrivate && onMoveToSharedFolder != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: const Key('app_private_storage_notice'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD97706).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.visibility_off_outlined,
+                    size: 18,
+                    color: Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Saved in app-private storage (hidden from file managers).',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    key: const Key('move_to_shared_folder_button'),
+                    onPressed: onMoveToSharedFolder,
+                    child: const Text('Move to Shared Folder'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (needsOnboarding &&
+              destinationRoot.trim().isNotEmpty &&
+              onAlsoSetAsDefaultChanged != null) ...[
+            const SizedBox(height: 4),
+            CheckboxListTile(
+              key: const Key('set_as_default_folder_checkbox'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Set as default folder for future syncs'),
+              value: alsoSetAsDefault,
+              onChanged: (v) => onAlsoSetAsDefaultChanged!(v ?? true),
+            ),
+          ],
+          const SizedBox(height: 8),
+          if (destOptions.isNotEmpty) ...[
+            InputDecorator(
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: const Key('save_destination_dropdown'),
+                  isExpanded: true,
+                  hint: const Text('Select a shared folder…'),
+                  value: hasSelectedOption
+                      ? selectedDestKey
+                      : (mustChooseSharedFolder
+                          ? null
+                          : destOptions.first.canonicalKey),
+                  items: [
+                    for (final opt in destOptions)
+                      DropdownMenuItem<String>(
+                        value: opt.canonicalKey,
+                        child: Text(
+                          opt.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    const DropdownMenuItem<String>(
+                      value: _otherFolderSentinel,
+                      child: Text('Other folder…'),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    if (val == _otherFolderSentinel) {
+                      onPickDestinationFolder();
+                      return;
+                    }
+                    final pickedOpt = destOptions.firstWhere(
+                      (o) => o.canonicalKey == val,
+                      orElse: () => destOptions.first,
+                    );
+                    onSelectDestinationOption(pickedOpt);
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            displayDest,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontFamily: 'monospace',
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          CycleOverlapBanner(
+            result: overlapCheck,
+            isSending: false,
+            serverErrorMessage: submitOverlapError,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class IncomingOrganizationSection extends StatelessWidget {
+  final List<OrganizationPresetModel> presets;
+  final String? selectedPresetId;
+  final String template;
+  final RoutingPreviewResult? preview;
+  final String? previewError;
+  final ValueChanged<OrganizationPresetModel> onSelectPreset;
+  final VoidCallback onOpenCustomize;
+
+  const IncomingOrganizationSection({
+    super.key,
+    required this.presets,
+    required this.selectedPresetId,
+    required this.template,
+    required this.preview,
+    required this.previewError,
+    required this.onSelectPreset,
+    required this.onOpenCustomize,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return OrcCard(
+      key: const Key('approve_structure_section'),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Organize files',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    if (selectedPresetId == null)
+                      Chip(
+                        key: const Key('custom_layout_badge'),
+                        avatar: Icon(Icons.tune, size: 14, color: scheme.primary),
+                        label: const Text('Custom layout'),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        backgroundColor:
+                            scheme.primaryContainer.withValues(alpha: 0.55),
+                        labelStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('customize_organization_button'),
+                onPressed: onOpenCustomize,
+                icon: const Icon(Icons.tune, size: 17),
+                label: const Text('Customize…'),
+              ),
+            ],
+          ),
+          if (selectedPresetId == null) ...[
+            const SizedBox(height: 6),
+            Container(
+              key: const Key('custom_layout_summary'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: scheme.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    template,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Custom rules active — tapping a preset below switches from Custom.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 11,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final preset in presets)
+                PresetIconCard(
+                  preset: preset,
+                  selected: selectedPresetId == preset.presetId,
+                  onTap: () => onSelectPreset(preset),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            key: const Key('approve_example_preview'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: previewError != null
+                  ? scheme.errorContainer.withValues(alpha: 0.45)
+                  : context.orc.wellBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: previewError != null
+                    ? scheme.error.withValues(alpha: 0.5)
+                    : context.orc.borderSubtle,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  previewError != null
+                      ? 'Template issue'
+                      : 'Example saved file',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: previewError != null
+                            ? scheme.error
+                            : context.orc.amberText,
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  previewError ??
+                      'IMG_1234.jpg  →  ${preview?.routedPath ?? "…"}',
+                  style: TextStyle(
+                    fontFamily: previewError == null ? 'monospace' : null,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                Icons.lock_outline,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Your destination path and folder layout stay private on this device.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class IncomingCollisionSection extends StatelessWidget {
+  final CollisionPolicyDto value;
+  final ValueChanged<CollisionPolicyDto> onChanged;
+
+  const IncomingCollisionSection({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OrcCard(
+      key: const Key('approve_collision_section'),
+      padding: const EdgeInsets.all(14),
+      child: CollisionPolicyPicker(
+        value: value,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+class IncomingMoreOptionsSection extends StatelessWidget {
+  final bool initiallyExpanded;
+  final ValueChanged<bool> onExpansionChanged;
+  final bool showMaxFileSizePicker;
+  final int? maxAcceptedBytes;
+  final ValueChanged<int?>? onMaxAcceptedBytesChanged;
+  final bool shareLayoutPreview;
+  final ValueChanged<bool> onShareLayoutPreviewChanged;
+
+  const IncomingMoreOptionsSection({
+    super.key,
+    required this.initiallyExpanded,
+    required this.onExpansionChanged,
+    this.showMaxFileSizePicker = true,
+    this.maxAcceptedBytes,
+    this.onMaxAcceptedBytesChanged,
+    required this.shareLayoutPreview,
+    required this.onShareLayoutPreviewChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitleParts = <String>[
+      if (showMaxFileSizePicker)
+        maxAcceptedBytes == null
+            ? 'Unlimited file size'
+            : 'Max ${formatBytes(maxAcceptedBytes!)}',
+      shareLayoutPreview ? 'Sharing layout preview' : 'Layout private',
+    ];
+
+    return OrcCard(
+      key: const Key('approve_more_options_section'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        initiallyExpanded: initiallyExpanded,
+        onExpansionChanged: onExpansionChanged,
+        title: const Text('More options'),
+        subtitle: Text(
+          subtitleParts.join(' • '),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        children: [
+          if (showMaxFileSizePicker && onMaxAcceptedBytesChanged != null) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Max accepted file size',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FileSizeLimitPicker(
+                valueBytes: maxAcceptedBytes,
+                onChanged: onMaxAcceptedBytesChanged!,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Share folder layout preview with sender'),
+            subtitle: const Text(
+              'Off by default. Useful when syncing your own phone to your home PC.',
+            ),
+            value: shareLayoutPreview,
+            onChanged: onShareLayoutPreviewChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}

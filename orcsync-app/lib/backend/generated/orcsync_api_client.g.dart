@@ -1072,6 +1072,38 @@ class OrcsyncApiClient {
     return res.value;
   }
 
+  Future<DatabaseBackupExportedResponseDto> exportDatabaseBackup({
+    bool includeHistory = false,
+    String? outputPath,
+    String? passphrase,
+  }) async {
+    final res = await _execute<DatabaseBackupExportedResponseDto>(
+      ExportDatabaseBackupRequestDto(
+        includeHistory: includeHistory,
+        outputPath: outputPath,
+        passphrase: passphrase,
+      ),
+      'database_backup_exported',
+    );
+    return res;
+  }
+
+  Future<DatabaseBackupImportedResponseDto> importDatabaseBackup({
+    String? backupJson,
+    String? inputPath,
+    String? passphrase,
+  }) async {
+    final res = await _execute<DatabaseBackupImportedResponseDto>(
+      ImportDatabaseBackupRequestDto(
+        backupJson: backupJson,
+        inputPath: inputPath,
+        passphrase: passphrase,
+      ),
+      'database_backup_imported',
+    );
+    return res;
+  }
+
   Future<void> shutdownDaemon() async {
     await _execute<DaemonShuttingDownResponseDto>(
       const ShutdownDaemonRequestDto(),

@@ -35,6 +35,7 @@ use tokio_rustls::TlsAcceptor;
 #[derive(Clone)]
 pub struct PeerTargetServer {
     target_device_id: DeviceId,
+    shared_identity: Option<Arc<RwLock<DeviceIdentity>>>,
     store: PersistenceStore,
     identity_mgr: Arc<IdentityManager>,
     archive: ArchiveManager,
@@ -60,6 +61,7 @@ impl PeerTargetServer {
         let migration_coordinator = archive.migration_coordinator().clone();
         Self {
             target_device_id,
+            shared_identity: None,
             store,
             identity_mgr,
             archive,
@@ -71,6 +73,19 @@ impl PeerTargetServer {
             migration_coordinator,
             transfer_engine: None,
             ephemeral_peer_endpoints: None,
+        }
+    }
+
+    pub fn with_shared_identity(mut self, identity: Arc<RwLock<DeviceIdentity>>) -> Self {
+        self.shared_identity = Some(identity);
+        self
+    }
+
+    async fn local_device_id(&self) -> DeviceId {
+        if let Some(ref lock) = self.shared_identity {
+            lock.read().await.metadata.device_id.clone()
+        } else {
+            self.target_device_id.clone()
         }
     }
 
@@ -143,8 +158,13 @@ impl PeerTargetServer {
                 };
                 configure_tcp_socket_keepalive(&tcp);
                 let srv = server.clone();
-                let id_for_conn = identity_clone.clone();
+                let id_fallback = identity_clone.clone();
                 tokio::spawn(async move {
+                    let id_for_conn = if let Some(ref lock) = srv.shared_identity {
+                        lock.read().await.clone()
+                    } else {
+                        id_fallback
+                    };
                     let cfg_res = if srv.pairing_sessions.is_some() {
                         srv.identity_mgr
                             .build_pairing_aware_server_config(&id_for_conn)
@@ -241,7 +261,7 @@ impl PeerTargetServer {
                         &PeerResponse::PairV2Pending {
                             request_id: req_id,
                             sas_code,
-                            host_device_id: self.target_device_id.clone(),
+                            host_device_id: self.local_device_id().await,
                             host_display_name: host_name.clone(),
                         },
                     )
@@ -277,7 +297,7 @@ impl PeerTargetServer {
                         &PeerResponse::PairV2Pending {
                             request_id: req_id,
                             sas_code,
-                            host_device_id: self.target_device_id.clone(),
+                            host_device_id: self.local_device_id().await,
                             host_display_name: host_name.clone(),
                         },
                     )
@@ -386,7 +406,7 @@ impl PeerTargetServer {
                     write_frame(
                         &mut stream,
                         &PeerResponse::Capabilities {
-                            target_device_id: self.target_device_id.clone(),
+                            target_device_id: self.local_device_id().await,
                             manifest: caps,
                             operational_status: TargetOperationalStatus {
                                 available_capacity_bytes: avail,
@@ -398,7 +418,7 @@ impl PeerTargetServer {
                 }
                 PeerRequest::SubmitContractProposal { proposal } => {
                     if proposal.source_device_id != authenticated_peer.device_id
-                        || proposal.target_device_id != self.target_device_id
+                        || proposal.target_device_id != self.local_device_id().await
                     {
                         write_frame(
                             &mut stream,
@@ -502,7 +522,7 @@ impl PeerTargetServer {
                                 Ok(doc) => {
                                     // Only include an informational layout preview if the receiver explicitly enabled opt-in sharing!
                                     let shared_layout_preview = if stored.target_device_id
-                                        == self.target_device_id
+                                        == self.local_device_id().await
                                     {
                                         if let Ok(policies) = self
                                             .store
@@ -893,7 +913,7 @@ impl PeerTargetServer {
                     ..
                 } => {
                     if completed_document.target_device_id != authenticated_peer.device_id
-                        || completed_document.source_device_id != self.target_device_id
+                        || completed_document.source_device_id != self.local_device_id().await
                     {
                         write_frame(
                             &mut stream,
@@ -1499,7 +1519,7 @@ impl PeerTargetServer {
                                 &local_identity.metadata.cert_fingerprint_blake3,
                                 &peer_fp,
                             ),
-                            host_device_id: self.target_device_id.clone(),
+                            host_device_id: self.local_device_id().await,
                             host_display_name: local_identity.metadata.display_name.clone(),
                         },
                     )

@@ -575,6 +575,25 @@ impl IdentityManager {
         })
     }
 
+    /// Replaces the stored device TLS certificate & private key from a validated backup
+    /// and invalidates all cached TLS configurations.
+    pub async fn restore_identity_credentials(
+        &self,
+        cert_pem: &str,
+        key_pem: &str,
+    ) -> Result<(), CoreError> {
+        let _ = certificate_pem_fingerprint_blake3(cert_pem)?;
+        let _ = parse_private_key_from_pem(key_pem)?;
+        self.credentials
+            .put_secret(CRED_KEY_DEVICE_CERT_PEM, cert_pem.as_bytes())
+            .await?;
+        self.credentials
+            .put_secret(CRED_KEY_DEVICE_KEY_PEM, key_pem.as_bytes())
+            .await?;
+        self.invalidate_all_tls_caches();
+        Ok(())
+    }
+
     pub fn create_pairing_offer(
         &self,
         identity: &DeviceIdentity,

@@ -93,6 +93,11 @@ impl MigrationCoordinator {
         map.get(contract_id).is_some_and(|st| st.migrating)
     }
 
+    pub async fn is_any_migrating(&self) -> bool {
+        let map = self.contracts.lock().await;
+        map.values().any(|st| st.migrating)
+    }
+
     /// Rejects incoming transfer activity for `contract_id` with a retryable `UnavailableSource`
     /// error (ADR-0002 D6) while a destination migration is in progress for that contract.
     pub async fn check_incoming_allowed(&self, contract_id: &ContractId) -> Result<(), CoreError> {

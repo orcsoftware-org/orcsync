@@ -198,13 +198,21 @@ class _SyncScreenState extends State<SyncScreen> {
   }
 
   void _openContractDetail(ContractModel contract) {
+    final isIncomingProposal =
+        !contract.isSourceFor(widget.controller.myDeviceId) &&
+        contract.state == 'proposed';
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ContractDetailScreen(
-          controller: widget.controller,
-          contractKey: contract.key,
-          onOpenLogs: widget.onOpenLogs,
-        ),
+        builder: (_) => isIncomingProposal
+            ? ApproveContractScreen(
+                controller: widget.controller,
+                contract: contract,
+              )
+            : ContractDetailScreen(
+                controller: widget.controller,
+                contractKey: contract.key,
+                onOpenLogs: widget.onOpenLogs,
+              ),
       ),
     );
   }

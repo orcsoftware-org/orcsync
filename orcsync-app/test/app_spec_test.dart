@@ -262,9 +262,13 @@ void main() {
 
     await tester.scrollUntilVisible(
       find.byKey(const Key('settings_diagnostic_logs_tile')),
-      300,
+      150,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(
+      find.byKey(const Key('settings_diagnostic_logs_tile')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settings_diagnostic_logs_tile')));
     await tester.pumpAndSettle();
 

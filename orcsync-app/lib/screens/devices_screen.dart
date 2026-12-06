@@ -112,19 +112,27 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   void _openContract(BuildContext context, ContractModel contract) {
+    final isIncomingProposal =
+        !contract.isSourceFor(controller.myDeviceId) &&
+        contract.state == 'proposed';
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ContractDetailScreen(
-          controller: controller,
-          contractKey: contract.key,
-          onOpenLogs: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LogsScreen(controller: controller),
+        builder: (_) => isIncomingProposal
+            ? ApproveContractScreen(
+                controller: controller,
+                contract: contract,
+              )
+            : ContractDetailScreen(
+                controller: controller,
+                contractKey: contract.key,
+                onOpenLogs: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LogsScreen(controller: controller),
+                    ),
+                  );
+                },
               ),
-            );
-          },
-        ),
       ),
     );
   }
@@ -152,12 +160,34 @@ class _DevicesScreenState extends State<DevicesScreen> {
     BuildContext context,
     TrustedPeerModel peer,
   ) async {
+    final myId = controller.myDeviceId;
+    final peerContracts = controller.contracts
+        .where((c) =>
+            c.sourceDeviceId == peer.deviceId ||
+            c.targetDeviceId == peer.deviceId)
+        .toList(growable: false);
+    final incomingCount = peerContracts
+        .where((c) => c.sourceDeviceId == peer.deviceId && c.isTargetFor(myId))
+        .length;
+    final sendingCount = peerContracts
+        .where((c) => c.targetDeviceId == peer.deviceId && c.isSourceFor(myId))
+        .length;
+    final hasSyncs = peerContracts.isNotEmpty;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove ${peer.effectiveDisplayName}?'),
-        content: const Text(
-          'Remove this revoked device from your device list? You can always pair it again later. Previously saved files are never deleted.',
+        title: Text(
+          hasSyncs
+              ? 'Delete ${peer.effectiveDisplayName} and all syncs?'
+              : 'Remove ${peer.effectiveDisplayName}?',
+        ),
+        content: Text(
+          hasSyncs
+              ? 'Delete ${peer.effectiveDisplayName} and all incoming and sending syncs with it '
+                  '($incomingCount incoming, $sendingCount sending)?\n\n'
+                  'Previously saved files on disk are never deleted. You can always pair this device again later.'
+              : 'Remove this revoked device from your device list? You can always pair it again later. Previously saved files are never deleted.',
         ),
         actions: [
           TextButton(
@@ -165,11 +195,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            key: const Key('confirm_delete_peer_button'),
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove Device'),
+            child: Text(hasSyncs ? 'Delete Device & Syncs' : 'Remove Device'),
           ),
         ],
       ),
@@ -178,7 +209,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
       try {
         await controller.deletePeer(peer);
         if (context.mounted) {
-          showAppSnack(context, 'Removed ${peer.effectiveDisplayName}');
+          showAppSnack(
+            context,
+            hasSyncs
+                ? 'Deleted ${peer.effectiveDisplayName} and all its syncs'
+                : 'Removed ${peer.effectiveDisplayName}',
+          );
         }
       } catch (e) {
         if (context.mounted) {
@@ -768,6 +804,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         )
                       else
                         OrcButton(
+                          key: Key('remove_peer_device_btn_${peer.deviceId}'),
                           label: 'Remove Device',
                           icon: Icons.delete_outline,
                           variant: OrcButtonVariant.danger,

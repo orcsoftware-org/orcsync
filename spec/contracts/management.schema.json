@@ -114,7 +114,7 @@
           "type": "string"
         },
         "core_version": {
-          "default": "0.4.2",
+          "default": "0.4.3",
           "type": "string"
         },
         "default_destination_is_app_private": {
@@ -3018,6 +3018,69 @@
         {
           "properties": {
             "cmd": {
+              "const": "export_database_backup",
+              "type": "string"
+            },
+            "include_history": {
+              "default": false,
+              "type": "boolean"
+            },
+            "output_path": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "passphrase": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "backup_json": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "import_database_backup",
+              "type": "string"
+            },
+            "input_path": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "passphrase": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
               "const": "shutdown_daemon",
               "type": "string"
             }
@@ -4339,6 +4402,96 @@
           },
           "required": [
             "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "backup_json": {
+              "type": "string"
+            },
+            "contracts_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "encrypted": {
+              "type": "boolean"
+            },
+            "history_entries_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "include_history": {
+              "type": "boolean"
+            },
+            "output_path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "const": "database_backup_exported",
+              "type": "string"
+            },
+            "trusted_peers_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "status",
+            "backup_json",
+            "include_history",
+            "encrypted",
+            "trusted_peers_count",
+            "contracts_count",
+            "history_entries_count"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contracts_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "device_id": {
+              "type": "string"
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "history_entries_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "include_history": {
+              "type": "boolean"
+            },
+            "status": {
+              "const": "database_backup_imported",
+              "type": "string"
+            },
+            "trusted_peers_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "status",
+            "device_id",
+            "display_name",
+            "include_history",
+            "trusted_peers_count",
+            "contracts_count",
+            "history_entries_count"
           ],
           "type": "object"
         },

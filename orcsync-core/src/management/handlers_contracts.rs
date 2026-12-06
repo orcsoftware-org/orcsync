@@ -706,37 +706,8 @@ impl OrcsyncAgent {
 
                 // Clean up any now-unreferenced duplicate source collections that share a
                 // canonical location with another remaining collection.
-                if !previously_bound_cols.is_empty() {
-                    let mut paths = self.local_source_paths.write().await;
-                    let mut changed = false;
-                    for col_id in previously_bound_cols {
-                        let Some(col_path) = paths.get(&col_id).cloned() else {
-                            continue;
-                        };
-                        let key = normalize_location_key(&col_path);
-                        let has_sibling = !key.is_empty()
-                            && paths.iter().any(|(other_id, other_path)| {
-                                *other_id != col_id && normalize_location_key(other_path) == key
-                            });
-                        if has_sibling
-                            && self
-                                .store
-                                .delete_unreferenced_source_collection(&col_id)
-                                .await
-                                .unwrap_or(false)
-                        {
-                            paths.remove(&col_id);
-                            self.source_adapters.write().await.remove(&col_id);
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        let _ = self
-                            .store
-                            .set_node_setting(SETTING_KEY_LOCAL_SOURCE_PATHS, &*paths)
-                            .await;
-                    }
-                }
+                self.cleanup_duplicate_source_collections(&previously_bound_cols)
+                    .await;
 
                 self.emit_event("contract", "contract_deleted");
                 Ok(ManagementResponse::ContractDeleted {
@@ -915,6 +886,44 @@ impl OrcsyncAgent {
                 })
             }
             _ => unreachable!("non-contract request routed to dispatch_contracts"),
+        }
+    }
+
+    pub(super) async fn cleanup_duplicate_source_collections(
+        &self,
+        previously_bound_cols: &[CollectionId],
+    ) {
+        if previously_bound_cols.is_empty() {
+            return;
+        }
+        let mut paths = self.local_source_paths.write().await;
+        let mut changed = false;
+        for col_id in previously_bound_cols {
+            let Some(col_path) = paths.get(col_id).cloned() else {
+                continue;
+            };
+            let key = normalize_location_key(&col_path);
+            let has_sibling = !key.is_empty()
+                && paths.iter().any(|(other_id, other_path)| {
+                    other_id != col_id && normalize_location_key(other_path) == key
+                });
+            if has_sibling
+                && self
+                    .store
+                    .delete_unreferenced_source_collection(col_id)
+                    .await
+                    .unwrap_or(false)
+            {
+                paths.remove(col_id);
+                self.source_adapters.write().await.remove(col_id);
+                changed = true;
+            }
+        }
+        if changed {
+            let _ = self
+                .store
+                .set_node_setting(SETTING_KEY_LOCAL_SOURCE_PATHS, &*paths)
+                .await;
         }
     }
 

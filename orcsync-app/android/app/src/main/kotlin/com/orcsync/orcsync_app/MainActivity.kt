@@ -39,6 +39,8 @@ class MainActivity : FlutterActivity() {
         private const val REQ_PICK_SAF_FOLDER = 4101
         private const val REQ_CREATE_LOG_DOC = 4102
         private const val REQ_POST_NOTIFICATIONS = 4103
+        private const val REQ_EXPORT_BACKUP_DOC = 4104
+        private const val REQ_IMPORT_BACKUP_DOC = 4105
 
         @Volatile
         private var sharedSafBridge: SafBridgeServer? = null
@@ -56,6 +58,9 @@ class MainActivity : FlutterActivity() {
     private var pendingSafWritable: Boolean = false
     private var pendingExportResult: MethodChannel.Result? = null
     private var pendingExportContent: String? = null
+    private var pendingBackupExportResult: MethodChannel.Result? = null
+    private var pendingBackupExportContent: String? = null
+    private var pendingBackupImportResult: MethodChannel.Result? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiDirectManager: WifiDirectManager? = null
@@ -235,6 +240,28 @@ class MainActivity : FlutterActivity() {
                             putExtra(Intent.EXTRA_TITLE, filename)
                         }
                         startActivityForResult(intent, REQ_CREATE_LOG_DOC)
+                    }
+
+                    "exportBackupFile" -> {
+                        val filename = call.argument<String>("filename") ?: "orcsync-backup.orcsync"
+                        val content = call.argument<String>("content") ?: ""
+                        pendingBackupExportResult = result
+                        pendingBackupExportContent = content
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_TITLE, filename)
+                        }
+                        startActivityForResult(intent, REQ_EXPORT_BACKUP_DOC)
+                    }
+
+                    "pickBackupFile" -> {
+                        pendingBackupImportResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        startActivityForResult(intent, REQ_IMPORT_BACKUP_DOC)
                     }
 
                     "shareFile" -> {
@@ -788,6 +815,64 @@ class MainActivity : FlutterActivity() {
                     cb?.success(uri.toString())
                 } catch (e: Exception) {
                     cb?.error("EXPORT_FAILED", e.message, null)
+                }
+            } else {
+                cb?.success(null)
+            }
+            return
+        }
+
+        if (requestCode == REQ_EXPORT_BACKUP_DOC) {
+            val cb = pendingBackupExportResult
+            val content = pendingBackupExportContent ?: ""
+            pendingBackupExportResult = null
+            pendingBackupExportContent = null
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val uri: Uri = data.data!!
+                try {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    cb?.success(uri.toString())
+                } catch (e: Exception) {
+                    cb?.error("BACKUP_EXPORT_FAILED", e.message, null)
+                }
+            } else {
+                cb?.success(null)
+            }
+            return
+        }
+
+        if (requestCode == REQ_IMPORT_BACKUP_DOC) {
+            val cb = pendingBackupImportResult
+            pendingBackupImportResult = null
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val uri: Uri = data.data!!
+                try {
+                    val maxBytes = 60 * 1024 * 1024
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16384)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                throw IllegalStateException("Backup file exceeds maximum supported size (60 MiB)")
+                            }
+                            out.write(buf, 0, read)
+                        }
+                        out.toByteArray()
+                    }
+                    if (bytes == null) {
+                        cb?.error("BACKUP_IMPORT_FAILED", "Could not read selected backup file", null)
+                    } else {
+                        cb?.success(String(bytes, Charsets.UTF_8))
+                    }
+                } catch (e: Exception) {
+                    cb?.error("BACKUP_IMPORT_FAILED", e.message, null)
                 }
             } else {
                 cb?.success(null)

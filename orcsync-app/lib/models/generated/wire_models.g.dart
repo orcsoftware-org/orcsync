@@ -920,7 +920,7 @@ final class AgentDiagnosticsReportDto {
     required this.archiveEntriesCount,
     this.availableArchiveBytes,
     required this.certFingerprintBlake3,
-    this.coreVersion = '0.4.2',
+    this.coreVersion = '0.4.3',
     this.defaultDestinationIsAppPrivate = false,
     this.defaultDestinationIsConfigured = false,
     this.defaultDestinationRoot,
@@ -943,7 +943,7 @@ final class AgentDiagnosticsReportDto {
       availableArchiveBytes: (json['available_archive_bytes'] as num?)?.toInt(),
       certFingerprintBlake3: json['cert_fingerprint_blake3'].toString(),
       coreVersion: json['core_version'] == null
-          ? '0.4.2'
+          ? '0.4.3'
           : json['core_version'].toString(),
       defaultDestinationIsAppPrivate:
           json['default_destination_is_app_private'] == null
@@ -3384,6 +3384,10 @@ sealed class ManagementRequestDto {
         return QuerySyncFeedRequestDto.fromJson(json);
       case 'dismiss_feed_event':
         return DismissFeedEventRequestDto.fromJson(json);
+      case 'export_database_backup':
+        return ExportDatabaseBackupRequestDto.fromJson(json);
+      case 'import_database_backup':
+        return ImportDatabaseBackupRequestDto.fromJson(json);
       case 'shutdown_daemon':
         return ShutdownDaemonRequestDto.fromJson(json);
       default:
@@ -5640,6 +5644,70 @@ final class DismissFeedEventRequestDto extends ManagementRequestDto {
   };
 }
 
+final class ExportDatabaseBackupRequestDto extends ManagementRequestDto {
+  final bool includeHistory;
+  final String? outputPath;
+  final String? passphrase;
+
+  const ExportDatabaseBackupRequestDto({
+    this.includeHistory = false,
+    this.outputPath,
+    this.passphrase,
+  });
+
+  @override
+  String get cmd => 'export_database_backup';
+
+  factory ExportDatabaseBackupRequestDto.fromJson(Map<String, dynamic> json) {
+    return ExportDatabaseBackupRequestDto(
+      includeHistory: json['include_history'] == null
+          ? false
+          : json['include_history'] as bool,
+      outputPath: json['output_path']?.toString(),
+      passphrase: json['passphrase']?.toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'export_database_backup',
+    'include_history': includeHistory,
+    if (outputPath != null) 'output_path': outputPath,
+    if (passphrase != null) 'passphrase': passphrase,
+  };
+}
+
+final class ImportDatabaseBackupRequestDto extends ManagementRequestDto {
+  final String? backupJson;
+  final String? inputPath;
+  final String? passphrase;
+
+  const ImportDatabaseBackupRequestDto({
+    this.backupJson,
+    this.inputPath,
+    this.passphrase,
+  });
+
+  @override
+  String get cmd => 'import_database_backup';
+
+  factory ImportDatabaseBackupRequestDto.fromJson(Map<String, dynamic> json) {
+    return ImportDatabaseBackupRequestDto(
+      backupJson: json['backup_json']?.toString(),
+      inputPath: json['input_path']?.toString(),
+      passphrase: json['passphrase']?.toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'import_database_backup',
+    if (backupJson != null) 'backup_json': backupJson,
+    if (inputPath != null) 'input_path': inputPath,
+    if (passphrase != null) 'passphrase': passphrase,
+  };
+}
+
 final class ShutdownDaemonRequestDto extends ManagementRequestDto {
   const ShutdownDaemonRequestDto();
 
@@ -5796,6 +5864,10 @@ sealed class ManagementResponseDto {
         return SyncFeedPageResponseDto.fromJson(json);
       case 'sync_feed_event_updated':
         return SyncFeedEventUpdatedResponseDto.fromJson(json);
+      case 'database_backup_exported':
+        return DatabaseBackupExportedResponseDto.fromJson(json);
+      case 'database_backup_imported':
+        return DatabaseBackupImportedResponseDto.fromJson(json);
       case 'daemon_shutting_down':
         return DaemonShuttingDownResponseDto.fromJson(json);
       case 'error':
@@ -7541,6 +7613,100 @@ final class SyncFeedEventUpdatedResponseDto extends ManagementResponseDto {
   Map<String, dynamic> toJson() => {
     'status': 'sync_feed_event_updated',
     ...value.toJson(),
+  };
+}
+
+final class DatabaseBackupExportedResponseDto extends ManagementResponseDto {
+  final String backupJson;
+  final int contractsCount;
+  final bool encrypted;
+  final int historyEntriesCount;
+  final bool includeHistory;
+  final String? outputPath;
+  final int trustedPeersCount;
+
+  const DatabaseBackupExportedResponseDto({
+    required this.backupJson,
+    required this.contractsCount,
+    required this.encrypted,
+    required this.historyEntriesCount,
+    required this.includeHistory,
+    this.outputPath,
+    required this.trustedPeersCount,
+  });
+
+  @override
+  String get status => 'database_backup_exported';
+
+  factory DatabaseBackupExportedResponseDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return DatabaseBackupExportedResponseDto(
+      backupJson: json['backup_json'].toString(),
+      contractsCount: (json['contracts_count'] as num).toInt(),
+      encrypted: json['encrypted'] as bool,
+      historyEntriesCount: (json['history_entries_count'] as num).toInt(),
+      includeHistory: json['include_history'] as bool,
+      outputPath: json['output_path']?.toString(),
+      trustedPeersCount: (json['trusted_peers_count'] as num).toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'status': 'database_backup_exported',
+    'backup_json': backupJson,
+    'contracts_count': contractsCount,
+    'encrypted': encrypted,
+    'history_entries_count': historyEntriesCount,
+    'include_history': includeHistory,
+    if (outputPath != null) 'output_path': outputPath,
+    'trusted_peers_count': trustedPeersCount,
+  };
+}
+
+final class DatabaseBackupImportedResponseDto extends ManagementResponseDto {
+  final int contractsCount;
+  final String deviceId;
+  final String displayName;
+  final int historyEntriesCount;
+  final bool includeHistory;
+  final int trustedPeersCount;
+
+  const DatabaseBackupImportedResponseDto({
+    required this.contractsCount,
+    required this.deviceId,
+    required this.displayName,
+    required this.historyEntriesCount,
+    required this.includeHistory,
+    required this.trustedPeersCount,
+  });
+
+  @override
+  String get status => 'database_backup_imported';
+
+  factory DatabaseBackupImportedResponseDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return DatabaseBackupImportedResponseDto(
+      contractsCount: (json['contracts_count'] as num).toInt(),
+      deviceId: json['device_id'].toString(),
+      displayName: json['display_name'].toString(),
+      historyEntriesCount: (json['history_entries_count'] as num).toInt(),
+      includeHistory: json['include_history'] as bool,
+      trustedPeersCount: (json['trusted_peers_count'] as num).toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'status': 'database_backup_imported',
+    'contracts_count': contractsCount,
+    'device_id': deviceId,
+    'display_name': displayName,
+    'history_entries_count': historyEntriesCount,
+    'include_history': includeHistory,
+    'trusted_peers_count': trustedPeersCount,
   };
 }
 

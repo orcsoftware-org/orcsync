@@ -1,3 +1,4 @@
+mod handlers_backup;
 mod handlers_catalog;
 mod handlers_contracts;
 mod handlers_feed;
@@ -89,7 +90,7 @@ pub struct OrcsyncAgent {
     store: PersistenceStore,
     credentials: Arc<dyn CredentialStore>,
     identity_mgr: Arc<IdentityManager>,
-    identity: RwLock<DeviceIdentity>,
+    identity: Arc<RwLock<DeviceIdentity>>,
     ephemeral_peer_endpoints: EphemeralPeerEndpoints,
     observation: Arc<ObservationEngine>,
     transfer: Arc<TransferEngine>,
@@ -252,7 +253,7 @@ impl OrcsyncAgent {
             store,
             credentials,
             identity_mgr,
-            identity: RwLock::new(identity),
+            identity: Arc::new(RwLock::new(identity)),
             ephemeral_peer_endpoints: Arc::new(RwLock::new(HashMap::new())),
             observation,
             transfer,
@@ -280,6 +281,10 @@ impl OrcsyncAgent {
             event_seq: AtomicI64::new(0),
             event_tx,
         }))
+    }
+
+    pub fn shared_identity(&self) -> Arc<RwLock<DeviceIdentity>> {
+        Arc::clone(&self.identity)
     }
 
     /// Registers the daemon's main cancellation flag so `ShutdownDaemon` triggers a clean exit.
@@ -757,6 +762,10 @@ impl OrcsyncAgent {
             r @ (ManagementRequest::QuerySyncFeed { .. }
             | ManagementRequest::DismissFeedEvent { .. }) => {
                 self.dispatch_feed(r, &actor).await
+            }
+            r @ (ManagementRequest::ExportDatabaseBackup { .. }
+            | ManagementRequest::ImportDatabaseBackup { .. }) => {
+                self.dispatch_backup(r, &actor).await
             }
         }
     }

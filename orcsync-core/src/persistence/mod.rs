@@ -1,3 +1,4 @@
+mod backup;
 mod contracts;
 mod feed;
 mod migration_jobs;
@@ -9,6 +10,7 @@ mod records;
 mod refresh;
 mod transfers_archive;
 
+pub use backup::*;
 pub use feed::{NewSyncFeedEvent, DEFAULT_SYNC_FEED_RETENTION};
 pub use migrations::{MigrationStep, MIGRATIONS};
 pub use records::*;

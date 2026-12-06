@@ -32,7 +32,7 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 - **Response**: `ManagementResponse` uses `#[serde(tag = "status", rename_all = "snake_case")]`. Error shape: `{"status":"error","code":"<ErrorCode>","disposition":"retryable|user_action_required|terminal","message":"..."}`.
 
 ### Command Groups (`ManagementRequest` variants → `cmd` snake_case)
-- **Diagnostics & Node**: `get_diagnostics`, `update_display_name`, `query_audit_events`, `get_recent_logs`, `rotate_device_credentials`, `revoke_management_token`, `shutdown_daemon`
+- **Diagnostics, Backup & Node**: `get_diagnostics`, `update_display_name`, `query_audit_events`, `get_recent_logs`, `rotate_device_credentials`, `revoke_management_token`, `export_database_backup`, `import_database_backup`, `shutdown_daemon`
 - **Pairing v2 & Peers**: `get_pairing_offer` (legacy), `start_pairing_session_v2`, `cancel_pairing_session_v2`, `list_pending_pairing_requests`, `approve_pending_pairing`, `reject_pending_pairing`, `initiate_qr_pairing_v2`, `initiate_sas_pairing_v2`, `poll_outbound_pairing_v2`, `approve_peer_pairing`, `revoke_peer_trust`, `delete_trusted_peer`, `list_trusted_peers`, `update_peer_endpoint`, `query_peer_capabilities`
 - **LAN Discovery**: `discover_lan_peers`, `set_lan_discovery_responder`, `list_discovered_peers`
 - **Source Collections**: `register_local_source_collection`, `list_source_collections`, `list_indexed_files`
@@ -66,7 +66,7 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 - `orcsync_core_free_string(ptr)` — **Caller MUST free** every returned `*mut c_char`.
 
 ### Kotlin Channels (`orcsync-app/android/.../MainActivity.kt`)
-- **MethodChannel `com.orcsync.app/platform`**: `getAppEnvironment`, `pickSafFolder` (optional `writable: true` for persisted `READ | WRITE` destination grants), `exportTextFile`, `shareFile`, `scanQrCode`, `setBackgroundSyncService`, `setMulticastLock`, `isIgnoringBatteryOptimizations`, `requestBackgroundPermissions`, `openFolder`, `openFolderDetailed` (`{opened, reason: opened|app_private_inaccessible|permission_denied|no_handler}`).
+- **MethodChannel `com.orcsync.app/platform`**: `getAppEnvironment`, `pickSafFolder` (optional `writable: true` for persisted `READ | WRITE` destination grants), `exportTextFile`, `exportBackupFile`, `pickBackupFile`, `shareFile`, `scanQrCode`, `setBackgroundSyncService`, `setMulticastLock`, `isIgnoringBatteryOptimizations`, `requestBackgroundPermissions`, `openFolder`, `openFolderDetailed` (`{opened, reason: opened|app_private_inaccessible|permission_denied|no_handler}`).
 - **EventChannel `com.orcsync.app/network_events`**: emits `"wifi_connected"` (suppresses initial redundant launch callback if already on Wi-Fi) and `"wifi_lost"` (suppressed while Direct Link is active).
 - **MethodChannel `com.orcsync.app/wifi_direct`** (`WifiDirectManager.kt`, ADR-0005): `hasPermissions`, `requestPermissions`, `startDirectHost`, `stopDirectHost`, `joinDirectGroup`, `leaveDirectGroup`, `stopAll`, `getState`.
 - **EventChannel `com.orcsync.app/wifi_direct_events`**: emits state maps `{state: idle|hosting|joining|connected|disconnected|error, role, ssid, passphrase, host_ip, local_ip, client_count, error}`.

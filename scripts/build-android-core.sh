@@ -79,8 +79,8 @@ if [ "$CORE_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-echo "Building ORCSync Android APK..."
-(cd "$ROOT_DIR/orcsync-app" && flutter build apk --release)
+echo "Building ORCSync Android APK (arm64-v8a)..."
+(cd "$ROOT_DIR/orcsync-app" && flutter build apk --release --target-platform android-arm64)
 
 APP_VERSION_RAW="$(grep -E '^version:' "$ROOT_DIR/orcsync-app/pubspec.yaml" | head -n 1 | sed -E 's/^version:[[:space:]]*([^ #]+).*/\1/')"
 VERSION="${APP_VERSION_RAW%%+*}"

@@ -8,6 +8,7 @@ import '../utils/folder_display_utils.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sync_feed_cards.dart';
 import '../widgets/tactile/tactile_widgets.dart';
+import 'approve_contract_screen.dart';
 import 'contract_detail_screen.dart';
 import 'logs_screen.dart';
 import 'new_sync_wizard.dart';
@@ -121,13 +122,21 @@ class _FoldersScreenState extends State<FoldersScreen> {
   }
 
   void _openContract(ContractModel contract) {
+    final isIncomingProposal =
+        !contract.isSourceFor(controller.myDeviceId) &&
+        contract.state == 'proposed';
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ContractDetailScreen(
-          controller: controller,
-          contractKey: contract.key,
-          onOpenLogs: _openLogs,
-        ),
+        builder: (_) => isIncomingProposal
+            ? ApproveContractScreen(
+                controller: controller,
+                contract: contract,
+              )
+            : ContractDetailScreen(
+                controller: controller,
+                contractKey: contract.key,
+                onOpenLogs: _openLogs,
+              ),
       ),
     );
   }

@@ -517,13 +517,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Edit Rules'));
+        await tester.tap(find.byKey(const Key('customize_organization_button')));
         await tester.pumpAndSettle();
 
         // Clear the destination field and tap Apply Rules.
         await tester.enterText(find.byKey(const Key('preset_destination_field')), '');
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('save_preset_editor_button')));
+        await tester.pumpAndSettle();
+
+        // Tap Save Changes in the unified sync settings screen.
+        await tester.tap(find.byKey(const Key('save_contract_changes_button')));
         await tester.pumpAndSettle();
 
         final updateCmd = backend.sentCommands.firstWhere(

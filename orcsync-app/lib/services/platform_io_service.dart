@@ -53,11 +53,21 @@ class PlatformIoService {
 
   final bool Function() _isAndroid;
   final Future<String?> Function({String? confirmButtonText}) _getDirectoryPath;
+  @visibleForTesting
+  final Future<String?> Function({
+    required String suggestedFilename,
+    required String content,
+  })? exportBackupOverride;
+  @visibleForTesting
+  final Future<({String? path, String? content})?> Function()?
+      pickBackupSourceOverride;
 
   PlatformIoService({
     @visibleForTesting bool Function()? isAndroidOverride,
     @visibleForTesting
     Future<String?> Function({String? confirmButtonText})? getDirectoryPathOverride,
+    this.exportBackupOverride,
+    this.pickBackupSourceOverride,
   })  : _isAndroid = isAndroidOverride ?? (() => Platform.isAndroid),
         _getDirectoryPath = getDirectoryPathOverride ??
             (({String? confirmButtonText}) =>
@@ -170,6 +180,97 @@ class PlatformIoService {
 
     await Directory(fallbackDir).create(recursive: true);
     return joinLocalFolder(fallbackDir, suggestedFilename);
+  }
+
+  /// Picks a Desktop save path for a database backup file.
+  /// On Android (or when [exportBackupOverride] is set), returns `(cancelled: false, path: null)`
+  /// so the caller generates JSON first and then calls [saveAndroidBackupFile].
+  Future<({bool cancelled, String? path})> pickDesktopBackupSavePath({
+    required String suggestedFilename,
+  }) async {
+    if (_isAndroid() || exportBackupOverride != null) {
+      return (cancelled: false, path: null);
+    }
+    try {
+      final location = await getSaveLocation(
+        suggestedName: suggestedFilename,
+        acceptedTypeGroups: const [
+          XTypeGroup(label: 'ORCSync Backup', extensions: ['orcsync', 'json']),
+        ],
+      );
+      if (location != null && location.path.isNotEmpty) {
+        return (cancelled: false, path: location.path);
+      }
+      return (cancelled: true, path: null);
+    } catch (_) {
+      final homeDir = Platform.environment['USERPROFILE'] ??
+          Platform.environment['HOME'] ??
+          Directory.systemTemp.path;
+      final baseDir = joinLocalFolder(homeDir, 'Downloads');
+      await Directory(baseDir).create(recursive: true);
+      return (cancelled: false, path: joinLocalFolder(baseDir, suggestedFilename));
+    }
+  }
+
+  /// Saves an exported database backup string via Android's `ACTION_CREATE_DOCUMENT`
+  /// (or test override), returning the destination URI/path or `null` if cancelled.
+  Future<String?> saveAndroidBackupFile({
+    required String suggestedFilename,
+    required String content,
+  }) async {
+    if (exportBackupOverride != null) {
+      return exportBackupOverride!(
+        suggestedFilename: suggestedFilename,
+        content: content,
+      );
+    }
+    if (_isAndroid()) {
+      try {
+        final saved = await _androidChannel.invokeMethod<String>('exportBackupFile', {
+          'filename': suggestedFilename,
+          'content': content,
+        });
+        if (saved != null && saved.isNotEmpty) return saved;
+        return null;
+      } on MissingPluginException {
+        // Fallback below
+      }
+    }
+    final homeDir = Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'] ??
+        Directory.systemTemp.path;
+    final baseDir = joinLocalFolder(homeDir, 'Downloads');
+    await Directory(baseDir).create(recursive: true);
+    final outFile = File(joinLocalFolder(baseDir, suggestedFilename));
+    await outFile.writeAsString(content);
+    return outFile.path;
+  }
+
+  /// Opens a database backup file via Android `ACTION_OPEN_DOCUMENT` or Desktop file picker.
+  /// Returns `null` if the user cancelled.
+  Future<({String? path, String? content})?> pickBackupSource() async {
+    if (pickBackupSourceOverride != null) {
+      return pickBackupSourceOverride!();
+    }
+    if (_isAndroid()) {
+      try {
+        final content = await _androidChannel.invokeMethod<String>('pickBackupFile');
+        if (content == null) return null;
+        return (path: null, content: content);
+      } on MissingPluginException {
+        return null;
+      }
+    }
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'ORCSync Backup', extensions: ['orcsync', 'json']),
+      ],
+    );
+    if (file == null) return null;
+    if (file.path.isNotEmpty) {
+      return (path: file.path, content: null);
+    }
+    return (path: null, content: await file.readAsString());
   }
 
   /// On Android, triggers the system share sheet for an exported file.

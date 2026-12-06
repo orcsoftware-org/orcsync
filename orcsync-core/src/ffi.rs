@@ -289,7 +289,8 @@ pub unsafe extern "C" fn orcsync_core_init_android(
         .with_pairing_sessions(agent.pairing_sessions().clone())
         .with_migration_coordinator(agent.migration_coordinator().clone())
         .with_transfer_engine(agent.transfer_engine().clone())
-        .with_ephemeral_peer_endpoints(agent.ephemeral_peer_endpoints().clone());
+        .with_ephemeral_peer_endpoints(agent.ephemeral_peer_endpoints().clone())
+        .with_shared_identity(agent.shared_identity());
         let (bound_peer, _peer_handle) = match peer_server
             .spawn_listener(&identity, peer_bind, cancel.clone())
             .await

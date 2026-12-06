@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-const CRED_KEY_DIRECT_LINK_LOCAL: &str = "direct_link_local";
+pub(super) const CRED_KEY_DIRECT_LINK_LOCAL: &str = "direct_link_local";
 const CRED_KEY_DIRECT_LINK_PEER_PREFIX: &str = "direct_link_peer:";
 const DIRECT_PASSPHRASE_ALPHABET: &[u8] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -31,7 +31,7 @@ struct LocalDirectLinkCredentialsRecord {
     passphrase: String,
 }
 
-fn direct_peer_cred_key(peer_device_id: &DeviceId) -> String {
+pub(super) fn direct_peer_cred_key(peer_device_id: &DeviceId) -> String {
     format!("{CRED_KEY_DIRECT_LINK_PEER_PREFIX}{}", peer_device_id.as_str())
 }
 
@@ -501,6 +501,85 @@ impl OrcsyncAgent {
             }
             ManagementRequest::DeleteTrustedPeer { peer_device_id } => {
                 let _gate = self.archive.commit_revocation_gate().lock().await;
+                let existing_peer = self
+                    .store
+                    .get_trusted_peer(&peer_device_id)
+                    .await?
+                    .ok_or_else(|| {
+                        CoreError::new(
+                            ErrorCode::NotFound,
+                            format!("Trusted peer {peer_device_id} not found"),
+                        )
+                    })?;
+                if !existing_peer.revoked {
+                    return Err(CoreError::new(
+                        ErrorCode::ValidationError,
+                        "Remove trust for this device before deleting it",
+                    ));
+                }
+
+                // Delete all incoming and sending sync contracts associated with this peer
+                // (preserving committed archive_entries on disk and recording tombstones).
+                let peer_revs = self
+                    .store
+                    .list_contract_revisions_for_peer(&peer_device_id)
+                    .await?;
+                let mut seen_contracts = std::collections::BTreeSet::new();
+                let mut previously_bound_cols = Vec::new();
+                let mut deleted_contract_ids = Vec::new();
+                for rev in &peer_revs {
+                    if seen_contracts.insert(rev.contract_id.clone()) {
+                        deleted_contract_ids.push(rev.contract_id.clone());
+                        if self
+                            .migration_coordinator
+                            .is_contract_migrating(&rev.contract_id)
+                            .await
+                        {
+                            self.migration_coordinator
+                                .cancel_and_wait_for_idle(
+                                    &rev.contract_id,
+                                    Duration::from_secs(5),
+                                )
+                                .await;
+                        }
+                        if let Ok(bindings) =
+                            self.store.list_contract_local_bindings(&rev.contract_id).await
+                        {
+                            for (_, col, _) in bindings {
+                                if let Some(c) = col {
+                                    previously_bound_cols.push(c);
+                                }
+                            }
+                        }
+                    }
+                }
+                for mut rev in peer_revs {
+                    if !matches!(
+                        rev.state,
+                        crate::domain::ContractState::Revoked
+                            | crate::domain::ContractState::Rejected
+                            | crate::domain::ContractState::Expired
+                    ) {
+                        rev.state = crate::domain::ContractState::Revoked;
+                    }
+                    let removed_stagings = self
+                        .store
+                        .delete_contract_revision_with_tombstone(&rev)
+                        .await?;
+                    self.archive
+                        .remove_staging_files_for_contract(&rev.contract_id, &removed_stagings)
+                        .await;
+                }
+                self.cleanup_duplicate_source_collections(&previously_bound_cols)
+                    .await;
+                let _ = self
+                    .store
+                    .resolve_sync_feed_for_peer_and_contracts(
+                        &peer_device_id,
+                        &deleted_contract_ids,
+                    )
+                    .await;
+
                 self.identity_mgr
                     .delete_revoked_peer(&peer_device_id, &actor)
                     .await?;
@@ -513,6 +592,9 @@ impl OrcsyncAgent {
                     .credentials
                     .delete_secret(&direct_peer_cred_key(&peer_device_id))
                     .await;
+                if !deleted_contract_ids.is_empty() {
+                    self.emit_event("contract", "peer_contracts_deleted");
+                }
                 self.emit_event("trust", "peer_deleted");
                 Ok(ManagementResponse::PeerDeleted { peer_device_id })
             }

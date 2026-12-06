@@ -6,6 +6,20 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.4.3] — 2026-12-06
+
+Feature & UX release for `orcsync-app` (`0.4.3+11`) and `orcsync-core` (`0.4.3`):
+- **Database backup export & restore (`orcsync-core`, `orcsync-app`, Android)**:
+  - Added `ManagementRequest::ExportDatabaseBackup` and `ManagementRequest::ImportDatabaseBackup` (`src/persistence/backup.rs`, `src/management/handlers_backup.rs`) with optional sync history (`include_history`) and optional PBKDF2-HMAC-SHA256 + AES-256-GCM passphrase encryption, preserving device identity + mTLS keypair, trusted devices, sync contracts/policies/aliases/baselines, presets, and file-type mappings, and hot-reloading `PeerTargetServer` (`shared_identity`), adapters, and settings in-process without requiring a restart.
+  - Wired **Backup & Restore** (`Export Database Backup` / `Import Database Backup`) into `SettingsScreen`, `AppController`, `PlatformIoService`, and Android `MainActivity.kt` (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`) so Android and Desktop users can migrate or restore after uninstalling.
+- **Automatic sync cleanup on device removal (`orcsync-core`, `orcsync-app`)**:
+  - Updated `ManagementRequest::DeleteTrustedPeer` (`src/management/handlers_peers.rs`) to automatically delete all incoming and sending sync contracts associated with the removed device (recording tombstones, cleaning up staging files/duplicate collections, and resolving open feed items while preserving saved files on disk), and updated the removal confirmation pop-ups in `DeviceDetailScreen` and `DevicesScreen` to warn clearly about deleting the device and all incoming/sending syncs.
+- **Unified incoming share review & sync settings form (`orcsync-app`)**:
+  - Fixed incoming `proposed` share requests opened from `DevicesScreen`, `DeviceDetailScreen`, `FoldersScreen`, or `SyncScreen` opening `ContractDetailScreen` instead of `ApproveContractScreen` (and made `ContractDetailScreen` itself delegate incoming proposals to `ApproveContractScreen`).
+  - Removed the compact incoming sync settings form in `ContractDetailScreen` and merged both screens via shared form sections (`widgets/incoming_sync_form_sections.dart`) so viewing or editing an existing incoming sync uses the same visual suggested-layouts (`PresetIconCard`) picker, destination dropdown, live `Example saved file` preview, full `CollisionPolicyPicker`, and explicit `Save Changes` bar alongside pause/resume, migration/refresh status, stop/delete, and technical details.
+- **Android APK size reduction (`scripts/build-android-core.sh`)**:
+  - Added `--target-platform android-arm64` to `flutter build apk --release` so release APKs no longer bundle unused `x86_64` and `armeabi-v7a` Flutter native libraries (~34 MB vs ~67 MB).
+
 ### [0.4.2] — 2026-12-06
 
 Feature & UX release for `orcsync-app` (`0.4.2+10`) and `orcsync-core` (`0.4.2`):

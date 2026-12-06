@@ -9,6 +9,7 @@ import '../state/app_controller.dart';
 import '../theme/orcsync_theme.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/tactile/tactile_widgets.dart';
+import 'approve_contract_screen.dart';
 import 'contract_detail_screen.dart';
 import 'direct_link_screen.dart';
 import 'logs_screen.dart';
@@ -277,12 +278,34 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Future<void> _confirmDelete(TrustedPeerModel peer) async {
+    final myId = widget.controller.myDeviceId;
+    final peerContracts = widget.controller.contracts
+        .where((c) =>
+            c.sourceDeviceId == peer.deviceId ||
+            c.targetDeviceId == peer.deviceId)
+        .toList(growable: false);
+    final incomingCount = peerContracts
+        .where((c) => c.sourceDeviceId == peer.deviceId && c.isTargetFor(myId))
+        .length;
+    final sendingCount = peerContracts
+        .where((c) => c.targetDeviceId == peer.deviceId && c.isSourceFor(myId))
+        .length;
+    final hasSyncs = peerContracts.isNotEmpty;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove ${peer.effectiveDisplayName}?'),
-        content: const Text(
-          'Remove this revoked device from your device list? You can always pair it again later. Previously saved files are never deleted.',
+        title: Text(
+          hasSyncs
+              ? 'Delete ${peer.effectiveDisplayName} and all syncs?'
+              : 'Remove ${peer.effectiveDisplayName}?',
+        ),
+        content: Text(
+          hasSyncs
+              ? 'Delete ${peer.effectiveDisplayName} and all incoming and sending syncs with it '
+                  '($incomingCount incoming, $sendingCount sending)?\n\n'
+                  'Previously saved files on disk are never deleted. You can always pair this device again later.'
+              : 'Remove this revoked device from your device list? You can always pair it again later. Previously saved files are never deleted.',
         ),
         actions: [
           TextButton(
@@ -290,11 +313,12 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            key: const Key('confirm_delete_peer_button'),
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove Device'),
+            child: Text(hasSyncs ? 'Delete Device & Syncs' : 'Remove Device'),
           ),
         ],
       ),
@@ -303,7 +327,12 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       try {
         await widget.controller.deletePeer(peer);
         if (mounted) {
-          showAppSnack(context, 'Removed ${peer.effectiveDisplayName}');
+          showAppSnack(
+            context,
+            hasSyncs
+                ? 'Deleted ${peer.effectiveDisplayName} and all its syncs'
+                : 'Removed ${peer.effectiveDisplayName}',
+          );
           Navigator.of(context).pop();
         }
       } catch (e) {
@@ -315,19 +344,27 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   void _openContract(ContractModel contract) {
+    final isIncomingProposal =
+        !contract.isSourceFor(widget.controller.myDeviceId) &&
+        contract.state == 'proposed';
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ContractDetailScreen(
-          controller: widget.controller,
-          contractKey: contract.key,
-          onOpenLogs: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LogsScreen(controller: widget.controller),
+        builder: (_) => isIncomingProposal
+            ? ApproveContractScreen(
+                controller: widget.controller,
+                contract: contract,
+              )
+            : ContractDetailScreen(
+                controller: widget.controller,
+                contractKey: contract.key,
+                onOpenLogs: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LogsScreen(controller: widget.controller),
+                    ),
+                  );
+                },
               ),
-            );
-          },
-        ),
       ),
     );
   }
@@ -799,7 +836,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 peer.revoked
-                                    ? 'Remove this revoked device from your list. Saved files are never deleted.'
+                                    ? 'Remove this revoked device and all its incoming and sending syncs. Saved files are never deleted.'
                                     : 'Stops all syncs with this device. Saved files are never deleted.',
                                 style: TextStyle(
                                   fontSize: 12.5,

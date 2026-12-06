@@ -467,6 +467,22 @@ pub enum ManagementRequest {
     DismissFeedEvent {
         event_id: String,
     },
+    ExportDatabaseBackup {
+        #[serde(default)]
+        include_history: bool,
+        #[serde(default)]
+        passphrase: Option<String>,
+        #[serde(default)]
+        output_path: Option<String>,
+    },
+    ImportDatabaseBackup {
+        #[serde(default)]
+        backup_json: Option<String>,
+        #[serde(default)]
+        input_path: Option<String>,
+        #[serde(default)]
+        passphrase: Option<String>,
+    },
     ShutdownDaemon,
 }
 
@@ -696,6 +712,24 @@ pub enum ManagementResponse {
         open_attention_count: u64,
     },
     SyncFeedEventUpdated(crate::persistence::SyncFeedEventRecord),
+    DatabaseBackupExported {
+        backup_json: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_path: Option<String>,
+        include_history: bool,
+        encrypted: bool,
+        trusted_peers_count: usize,
+        contracts_count: usize,
+        history_entries_count: usize,
+    },
+    DatabaseBackupImported {
+        device_id: DeviceId,
+        display_name: String,
+        include_history: bool,
+        trusted_peers_count: usize,
+        contracts_count: usize,
+        history_entries_count: usize,
+    },
     DaemonShuttingDown,
     Error(CoreError),
 }
@@ -754,6 +788,8 @@ pub(super) fn required_scope_for_request(req: &ManagementRequest) -> &'static st
         | ManagementRequest::RotateDirectLinkCredentials
         | ManagementRequest::SavePeerDirectCredentials { .. }
         | ManagementRequest::GetPeerDirectCredentials { .. }
+        | ManagementRequest::ExportDatabaseBackup { .. }
+        | ManagementRequest::ImportDatabaseBackup { .. }
         | ManagementRequest::ShutdownDaemon => "admin",
         _ => "write",
     }

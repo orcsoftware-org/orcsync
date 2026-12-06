@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:orcsync_app/backend/orcsync_backend.dart';
 import 'package:orcsync_app/models/orcsync_models.dart';
 
@@ -739,11 +742,20 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
           displayName: req['display_name']?.toString() ?? displayName,
         ).toJson();
       case 'revoke_peer_trust':
+        final revPid = req['peer_device_id']?.toString() ?? '';
+        for (final p in peers) {
+          if (p['device_id'] == revPid) {
+            p['revoked'] = true;
+          }
+        }
         return const PeerRevokedResponseDto().toJson();
       case 'delete_trusted_peer':
-        return PeerDeletedResponseDto(
-          peerDeviceId: req['peer_device_id']?.toString() ?? '',
-        ).toJson();
+        final delPid = req['peer_device_id']?.toString() ?? '';
+        peers.removeWhere((p) => p['device_id'] == delPid);
+        contracts.removeWhere((c) =>
+            c['source_device_id'] == delPid || c['target_device_id'] == delPid);
+        receivedDestinations.removeWhere((d) => d['source_device_id'] == delPid);
+        return PeerDeletedResponseDto(peerDeviceId: delPid).toJson();
       case 'cancel_pairing_session_v2':
         return const PairingSessionCancelledResponseDto().toJson();
       case 'start_pairing_session_v2':
@@ -866,6 +878,72 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
         return DirectPresenceAnnouncedResponseDto(
           targetAddr:
               '${req['target_host_ip']}:${req['discovery_port'] ?? 42024}',
+        ).toJson();
+      case 'export_database_backup':
+        final incHist = req['include_history'] == true;
+        final pass = req['passphrase']?.toString();
+        final outPath = req['output_path']?.toString();
+        final envelope = {
+          'format_version': 1,
+          'exported_at': '2026-12-06T12:00:00Z',
+          'core_version': '0.4.2',
+          'include_history': incHist,
+          'encrypted': pass != null && pass.trim().isNotEmpty,
+          'device_display_name': displayName,
+          'trusted_peers_count': peers.length,
+          'contracts_count': contracts.length,
+          'history_entries_count': incHist ? archiveEntriesCount : 0,
+          'payload': {
+            'device_id': deviceId,
+            'display_name': displayName,
+            'peers': peers,
+            'contracts': contracts,
+            if (incHist) 'archive_entries_count': archiveEntriesCount,
+          },
+        };
+        final encoded = jsonEncode(envelope);
+        if (outPath != null && outPath.trim().isNotEmpty) {
+          File(outPath).writeAsStringSync(encoded);
+        }
+        return DatabaseBackupExportedResponseDto(
+          backupJson: (outPath != null && outPath.trim().isNotEmpty) ? '' : encoded,
+          outputPath: outPath,
+          includeHistory: incHist,
+          encrypted: pass != null && pass.trim().isNotEmpty,
+          trustedPeersCount: peers.length,
+          contractsCount: contracts.length,
+          historyEntriesCount: incHist ? archiveEntriesCount : 0,
+        ).toJson();
+      case 'import_database_backup':
+        final inPath = req['input_path']?.toString();
+        final rawJson = (inPath != null && inPath.trim().isNotEmpty)
+            ? File(inPath).readAsStringSync()
+            : (req['backup_json']?.toString() ?? '{}');
+        final parsed = jsonDecode(rawJson) as Map<String, dynamic>;
+        final payload = parsed['payload'] as Map<String, dynamic>? ?? const {};
+        if (payload['display_name'] != null) {
+          displayName = payload['display_name'].toString();
+        }
+        if (payload['device_id'] != null) {
+          deviceId = payload['device_id'].toString();
+        }
+        if (payload['peers'] is List) {
+          peers
+            ..clear()
+            ..addAll((payload['peers'] as List).cast<Map<String, dynamic>>());
+        }
+        if (payload['contracts'] is List) {
+          contracts
+            ..clear()
+            ..addAll((payload['contracts'] as List).cast<Map<String, dynamic>>());
+        }
+        return DatabaseBackupImportedResponseDto(
+          deviceId: deviceId,
+          displayName: displayName,
+          includeHistory: parsed['include_history'] == true,
+          trustedPeersCount: peers.length,
+          contractsCount: contracts.length,
+          historyEntriesCount: (parsed['history_entries_count'] as num?)?.toInt() ?? 0,
         ).toJson();
       default:
         return {'status': 'ok'};

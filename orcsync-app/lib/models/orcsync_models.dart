@@ -825,6 +825,7 @@ class ContractModel {
   }
 
   Map<String, String> get categoryOverrides {
+    if (localPolicy != null) return localPolicy!.categoryOverrides;
     final raw = routingRule?['category_overrides'];
     if (raw is Map) {
       return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
@@ -1323,6 +1324,7 @@ class ContractLocalPolicyModel {
   final String fallbackTemplate;
   final bool shareLayoutPreviewWithSender;
   final CollisionPolicyDto collisionPolicy;
+  final Map<String, String> categoryOverrides;
 
   const ContractLocalPolicyModel({
     required this.contractId,
@@ -1333,6 +1335,7 @@ class ContractLocalPolicyModel {
     required this.fallbackTemplate,
     required this.shareLayoutPreviewWithSender,
     this.collisionPolicy = CollisionPolicyDto.replace,
+    this.categoryOverrides = const {},
   });
 
   factory ContractLocalPolicyModel.fromDto(
@@ -1352,6 +1355,7 @@ class ContractLocalPolicyModel {
       shareLayoutPreviewWithSender: first?.shareLayoutPreviewWithSender ?? false,
       collisionPolicy:
           first?.collisionPolicy ?? CollisionPolicyDto.replace,
+      categoryOverrides: first?.routingRule.categoryOverrides ?? const {},
     );
   }
 }

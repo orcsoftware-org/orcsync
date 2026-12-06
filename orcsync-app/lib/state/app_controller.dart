@@ -1927,9 +1927,81 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deletePeer(TrustedPeerModel peer) async {
+    final removedKeys = contracts
+        .where((c) =>
+            c.sourceDeviceId == peer.deviceId ||
+            c.targetDeviceId == peer.deviceId)
+        .map((c) => c.key)
+        .toList(growable: false);
     await api.deleteTrustedPeer(peerDeviceId: peer.deviceId);
-    logStore.addAppLog(LogLevel.info, 'pairing', 'Forgot revoked device "${peer.displayName}"');
+    for (final k in removedKeys) {
+      _remoteContractHints.remove(k);
+      _optimisticContractStates.remove(k);
+      syncStatusByContractKey.remove(k);
+      activeTransfersByContractKey.remove(k);
+      _syncedCleanContractKeys.remove(k);
+    }
+    peerReachabilityById.remove(peer.deviceId);
+    _directLinkEndpointsByPeerId.remove(peer.deviceId);
+    _coreEphemeralPeerIds.remove(peer.deviceId);
+    logStore.addAppLog(
+      LogLevel.info,
+      'pairing',
+      'Removed revoked device "${peer.displayName}" and its sync rules',
+    );
     await refreshAll();
+  }
+
+  Future<DatabaseBackupExportedResponseDto> exportDatabaseBackup({
+    required bool includeHistory,
+    String? passphrase,
+    String? outputPath,
+  }) async {
+    final res = await api.exportDatabaseBackup(
+      includeHistory: includeHistory,
+      passphrase: passphrase?.trim().isEmpty == true ? null : passphrase,
+      outputPath: outputPath,
+    );
+    logStore.addAppLog(
+      LogLevel.info,
+      'backup',
+      'Exported backup (${res.trustedPeersCount} devices, ${res.contractsCount} syncs, history=${res.includeHistory})',
+    );
+    return res;
+  }
+
+  Future<DatabaseBackupImportedResponseDto> importDatabaseBackup({
+    String? backupJson,
+    String? inputPath,
+    String? passphrase,
+  }) async {
+    final res = await api.importDatabaseBackup(
+      backupJson: backupJson,
+      inputPath: inputPath,
+      passphrase: passphrase?.trim().isEmpty == true ? null : passphrase,
+    );
+    _remoteContractHints.clear();
+    _optimisticContractStates.clear();
+    syncStatusByContractKey.clear();
+    activeTransfersByContractKey.clear();
+    _syncedCleanContractKeys.clear();
+    _directLinkEndpointsByPeerId.clear();
+    _coreEphemeralPeerIds.clear();
+    peerReachabilityById.clear();
+    _knownContractBindings.clear();
+    feedEvents = const [];
+    feedNextBeforeSeq = null;
+    feedHasMore = false;
+    _feedLoadedOnce = false;
+    logStore.addAppLog(
+      LogLevel.info,
+      'backup',
+      'Restored backup for "${res.displayName}" (${res.trustedPeersCount} devices, ${res.contractsCount} syncs)',
+    );
+    await refreshAll();
+    unawaited(syncPeerControlPlane(force: true));
+    unawaited(refreshPeerReachability(discoverIfNeeded: false));
+    return res;
   }
 
   Future<SourceCollectionModel> addSourceFolder(String label, String path) async {
@@ -2283,6 +2355,7 @@ class AppController extends ChangeNotifier {
     String? routingTemplate,
     String? calendarTimezone,
     String? fallbackTemplate,
+    Map<String, String>? categoryOverrides,
     bool? shareLayoutPreviewWithSender,
     CollisionPolicyDto? collisionPolicy,
   }) async {
@@ -2298,6 +2371,8 @@ class AppController extends ChangeNotifier {
               fallbackTemplate: fallbackTemplate ??
                   contract.fallbackTemplate ??
                   '{category}/UNSORTED/{filename}',
+              categoryOverrides:
+                  categoryOverrides ?? contract.categoryOverrides,
             )
           : null,
       shareLayoutPreviewWithSender: shareLayoutPreviewWithSender,

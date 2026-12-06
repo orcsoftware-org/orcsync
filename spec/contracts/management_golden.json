@@ -16,6 +16,7 @@
     "dismiss_feed_event": "sync_feed_event_updated",
     "evict_spool_object": "spool_evicted",
     "export_archive_entry": "archive_entry_exported",
+    "export_database_backup": "database_backup_exported",
     "fetch_peer_contract_revision": "peer_contract_revision",
     "get_active_transfers": "active_transfers",
     "get_contract_bindings": "contract_bindings",
@@ -29,6 +30,7 @@
     "get_pairing_offer": "pairing_offer",
     "get_peer_direct_credentials": "peer_direct_credentials",
     "get_recent_logs": "recent_logs",
+    "import_database_backup": "database_backup_imported",
     "initiate_qr_pairing_v2": "outbound_pairing_initiated",
     "initiate_sas_pairing_v2": "outbound_pairing_initiated",
     "list_archive_catalog": "archive_catalog",
@@ -839,6 +841,18 @@
       "event_id": "fev_1"
     },
     {
+      "cmd": "export_database_backup",
+      "include_history": false,
+      "output_path": null,
+      "passphrase": null
+    },
+    {
+      "backup_json": "{\"format_version\":1}",
+      "cmd": "import_database_backup",
+      "input_path": null,
+      "passphrase": null
+    },
+    {
       "cmd": "shutdown_daemon"
     }
   ],
@@ -848,7 +862,7 @@
       "archive_entries_count": 42,
       "available_archive_bytes": 10737418240,
       "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "core_version": "0.4.2",
+      "core_version": "0.4.3",
       "default_destination_is_app_private": false,
       "default_destination_is_configured": true,
       "default_destination_root": "/home/user/ORCSync",
@@ -2006,6 +2020,24 @@
       "status": "sync_feed_event_updated",
       "title": "Received 4 files",
       "updated_at": "2026-12-01T12:00:00Z"
+    },
+    {
+      "backup_json": "{\"format_version\":1}",
+      "contracts_count": 1,
+      "encrypted": false,
+      "history_entries_count": 0,
+      "include_history": false,
+      "status": "database_backup_exported",
+      "trusted_peers_count": 1
+    },
+    {
+      "contracts_count": 1,
+      "device_id": "dev_peer_1",
+      "display_name": "Pixel 6",
+      "history_entries_count": 0,
+      "include_history": false,
+      "status": "database_backup_imported",
+      "trusted_peers_count": 1
     },
     {
       "status": "daemon_shutting_down"

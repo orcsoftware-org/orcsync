@@ -149,6 +149,34 @@ impl PersistenceStore {
         Ok(res.rows_affected())
     }
 
+    /// Resolves any open actionable Sync Feed events associated with `peer_device_id`
+    /// or any of `contract_ids` (used when deleting a peer and its sync contracts).
+    pub async fn resolve_sync_feed_for_peer_and_contracts(
+        &self,
+        peer_device_id: &DeviceId,
+        contract_ids: &[ContractId],
+    ) -> Result<u64, CoreError> {
+        let _guard = self.writer_lock.lock().await;
+        let now_str = Utc::now().to_rfc3339();
+        let mut qb = QueryBuilder::<Sqlite>::new(
+            "UPDATE sync_feed_events SET action_state = 'resolved', updated_at = ",
+        );
+        qb.push_bind(&now_str);
+        qb.push(" WHERE action_state = 'open' AND (peer_device_id = ");
+        qb.push_bind(peer_device_id.as_str());
+        if !contract_ids.is_empty() {
+            qb.push(" OR contract_id IN (");
+            let mut separated = qb.separated(", ");
+            for cid in contract_ids {
+                separated.push_bind(cid.as_str());
+            }
+            qb.push(")");
+        }
+        qb.push(")");
+        let res = qb.build().execute(&self.pool).await?;
+        Ok(res.rows_affected())
+    }
+
     pub async fn get_sync_feed_event(
         &self,
         event_id: &str,

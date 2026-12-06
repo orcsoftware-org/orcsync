@@ -404,6 +404,8 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::AnnounceDirectPresence { .. } => "direct_presence_announced",
         ManagementRequest::QuerySyncFeed { .. } => "sync_feed_page",
         ManagementRequest::DismissFeedEvent { .. } => "sync_feed_event_updated",
+        ManagementRequest::ExportDatabaseBackup { .. } => "database_backup_exported",
+        ManagementRequest::ImportDatabaseBackup { .. } => "database_backup_imported",
         ManagementRequest::ShutdownDaemon => "daemon_shutting_down",
     }
 }
@@ -484,6 +486,8 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::DirectPresenceAnnounced { .. } => "direct_presence_announced",
         ManagementResponse::SyncFeedPage { .. } => "sync_feed_page",
         ManagementResponse::SyncFeedEventUpdated(_) => "sync_feed_event_updated",
+        ManagementResponse::DatabaseBackupExported { .. } => "database_backup_exported",
+        ManagementResponse::DatabaseBackupImported { .. } => "database_backup_imported",
         ManagementResponse::DaemonShuttingDown => "daemon_shutting_down",
         ManagementResponse::Error(_) => "error",
     }
@@ -824,6 +828,16 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
         },
         ManagementRequest::DismissFeedEvent {
             event_id: "fev_1".to_string(),
+        },
+        ManagementRequest::ExportDatabaseBackup {
+            include_history: false,
+            passphrase: None,
+            output_path: None,
+        },
+        ManagementRequest::ImportDatabaseBackup {
+            backup_json: Some("{\"format_version\":1}".to_string()),
+            input_path: None,
+            passphrase: None,
         },
         ManagementRequest::ShutdownDaemon,
     ]
@@ -1299,6 +1313,23 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             open_attention_count: 0,
         },
         ManagementResponse::SyncFeedEventUpdated(sample_sync_feed_event()),
+        ManagementResponse::DatabaseBackupExported {
+            backup_json: "{\"format_version\":1}".to_string(),
+            output_path: None,
+            include_history: false,
+            encrypted: false,
+            trusted_peers_count: 1,
+            contracts_count: 1,
+            history_entries_count: 0,
+        },
+        ManagementResponse::DatabaseBackupImported {
+            device_id: DeviceId::new("dev_peer_1").unwrap(),
+            display_name: "Pixel 6".to_string(),
+            include_history: false,
+            trusted_peers_count: 1,
+            contracts_count: 1,
+            history_entries_count: 0,
+        },
         ManagementResponse::DaemonShuttingDown,
         ManagementResponse::Error(CoreError::new(
             ErrorCode::ValidationError,

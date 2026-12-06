@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -248,6 +249,229 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         if (mounted) {
           showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
         }
+      }
+    }
+  }
+
+  Future<void> _exportBackup() async {
+    var includeHistory = false;
+    var passphrase = '';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          key: const Key('export_backup_dialog'),
+          title: const Text('Export Database Backup'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Saves this device\'s identity, paired devices, and sync rules to a backup file so you can restore after reinstalling or migrate to another device.',
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  key: const Key('export_backup_include_history_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include sync history'),
+                  subtitle: const Text(
+                    'Include records of previously synced files & activity feed (larger file)',
+                  ),
+                  value: includeHistory,
+                  onChanged: (v) => setDialogState(() => includeHistory = v),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('export_backup_passphrase_field'),
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Encryption passphrase (optional)',
+                    hintText: 'Leave blank for unencrypted JSON',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => passphrase = v,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('export_backup_confirm_button'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Export'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final now = DateTime.now();
+    final dateSlug =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final suggestedName = 'orcsync-backup-$dateSlug.orcsync';
+
+    try {
+      final desktopPick =
+          await widget.controller.platformIo.pickDesktopBackupSavePath(
+        suggestedFilename: suggestedName,
+      );
+      if (desktopPick.cancelled || !mounted) return;
+
+      final desktopPath = desktopPick.path;
+      if (desktopPath != null) {
+        final exported = await widget.controller.exportDatabaseBackup(
+          includeHistory: includeHistory,
+          passphrase: passphrase,
+          outputPath: desktopPath,
+        );
+        if (!mounted) return;
+        showAppSnack(
+          context,
+          'Backup exported to $desktopPath (${exported.trustedPeersCount} devices, ${exported.contractsCount} syncs)',
+        );
+      } else {
+        final exported = await widget.controller.exportDatabaseBackup(
+          includeHistory: includeHistory,
+          passphrase: passphrase,
+        );
+        if (!mounted) return;
+        final saved =
+            await widget.controller.platformIo.saveAndroidBackupFile(
+          suggestedFilename: suggestedName,
+          content: exported.backupJson,
+        );
+        if (saved == null || !mounted) return;
+        showAppSnack(
+          context,
+          'Backup exported (${exported.trustedPeersCount} devices, ${exported.contractsCount} syncs)',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+      }
+    }
+  }
+
+  Future<void> _importBackup() async {
+    ({String? path, String? content})? source;
+    try {
+      source = await widget.controller.platformIo.pickBackupSource();
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+      }
+      return;
+    }
+    if (source == null || !mounted) return;
+
+    Map<String, dynamic> header;
+    try {
+      final rawHeader =
+          source.content ?? await File(source.path!).readAsString();
+      if (!mounted) return;
+      final decoded = jsonDecode(rawHeader);
+      if (decoded is! Map<String, dynamic> ||
+          decoded['format_version'] != 1) {
+        showAppSnack(
+          context,
+          'Selected file is not a valid ORCSync backup.',
+          isError: true,
+        );
+        return;
+      }
+      header = decoded;
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'Could not read backup file: $e',
+          isError: true,
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    final isEncrypted = header['encrypted'] == true;
+    final includeHistory = header['include_history'] == true;
+    final deviceLabel = header['device_display_name']?.toString();
+    final peersCount = (header['trusted_peers_count'] as num?)?.toInt() ?? 0;
+    final contractsCount = (header['contracts_count'] as num?)?.toInt() ?? 0;
+    var passphrase = '';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('import_backup_dialog'),
+        title: const Text('Restore from Backup?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${deviceLabel != null && deviceLabel.isNotEmpty ? 'Backup from "$deviceLabel"\n' : ''}'
+                '$peersCount paired device(s), $contractsCount sync rule(s)'
+                '${includeHistory ? ' (includes sync history)' : ' (without sync history)'}.',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Restoring replaces this device\'s identity, paired devices, and sync rules with the backup contents. Files already saved on disk are never deleted.',
+              ),
+              if (isEncrypted) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('import_backup_passphrase_field'),
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Backup passphrase',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => passphrase = v,
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('import_backup_confirm_button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Restore Backup'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final res = await widget.controller.importDatabaseBackup(
+        backupJson: source.content,
+        inputPath: source.path,
+        passphrase: passphrase,
+      );
+      if (!mounted) return;
+      showAppSnack(
+        context,
+        'Restored ${res.trustedPeersCount} device(s) and ${res.contractsCount} sync(s)',
+      );
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
       }
     }
   }
@@ -622,6 +846,36 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                               ),
                             );
                           },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  _sectionLabel(context, 'Backup & Restore'),
+                  OrcCard(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          key: const Key('settings_export_backup_tile'),
+                          leading: const Icon(Icons.upload_file_outlined),
+                          title: const Text('Export Database Backup'),
+                          subtitle: const Text(
+                            'Save paired devices, syncs, and optional sync history to a file',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _exportBackup,
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const Key('settings_import_backup_tile'),
+                          leading: const Icon(Icons.download_outlined),
+                          title: const Text('Import Database Backup'),
+                          subtitle: const Text(
+                            'Restore trusted devices and sync rules from a backup file',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _importBackup,
                         ),
                       ],
                     ),

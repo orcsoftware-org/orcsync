@@ -6,6 +6,19 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.4.4] — 2026-12-19
+
+UX clarity & LAN discovery release for `orcsync-app` (`0.4.4+12`) and `orcsync-core` (`0.4.4`):
+- **Directional mini-Folders layout under each device (`orcsync-app`)**:
+  - Updated `DevicesScreen` (`orcsync-app/lib/screens/devices_screen.dart`) to group incoming (`Receiving`) rules first and outgoing (`Sending`) rules second inside each expanded device accordion, using `SpatialAlignBox` (incoming left-aligned amber, outgoing right-aligned olive) with explicit `Receiving` / `Sending` pills, full-width folder titles, action/toggle controls underneath, and `received` / `sent` status copy.
+- **Multi-interface & wired Ethernet LAN discovery (`orcsync-core`, `orcsync-app`, Android)**:
+  - Added `LocalIpv4Interface`, `compute_directed_broadcast()`, and `enumerate_local_ipv4_interfaces()` (`orcsync-core/src/platform/discovery.rs`, using POSIX `libc::getifaddrs` on Unix with routing-probe fallback including `172.16.0.1:80`).
+  - Updated `orcsync-core/src/discovery.rs` so `bind_discovery_udp_socket()` joins multicast `239.255.42.24` on every active non-loopback non-point-to-point IPv4 interface (TTL 1), `build_probe_targets_for_interfaces()` adds real per-interface directed broadcasts, and `send_probe_on_all_interfaces()` sends multicast probes over each interface via `socket2::SockRef::set_multicast_if_v4`.
+  - Updated Android `MainActivity.kt` to register separate `NetworkCallback` requests for `TRANSPORT_WIFI` and `TRANSPORT_ETHERNET` and track `activeLanNetworks` so Ethernet-connected devices trigger discovery and switching transports does not emit spurious `wifi_lost` events.
+  - Updated discovery copy in `DevicesScreen` from Wi-Fi-only wording to local-network wording (`Find on Network`, `Find Devices on Network`, `NEARBY ON NETWORK (NOT PAIRED)`).
+- **Renamed `Sync` tab to `Feed` (`orcsync-app`)**:
+  - Renamed the center tab label from `Sync` to `Feed` in `HomeShell` (`NavigationRail` and `NavigationBar`) with `Icons.dynamic_feed` / `Icons.dynamic_feed_outlined`, and updated corresponding references in `DirectLinkScreen` and `SyncScreen`.
+
 ### [0.4.3] — 2026-12-06
 
 Feature & UX release for `orcsync-app` (`0.4.3+11`) and `orcsync-core` (`0.4.3`):

@@ -1356,6 +1356,89 @@ async fn lan_udp_discovery_updates_changed_port_and_rejects_spoofed_fingerprint(
     cancel.cancel();
 }
 
+#[test]
+fn discovery_builds_broadcast_targets_for_multiple_interfaces_and_real_netmasks() {
+    use orcsync_core::discovery::{
+        build_probe_targets_for_interfaces, ORCSYNC_DISCOVERY_MULTICAST_V4,
+    };
+    use orcsync_core::platform::{
+        compute_directed_broadcast, enumerate_local_ipv4_interfaces, LocalIpv4Interface,
+    };
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+
+    // Real subnet mask math (not hardcoded /24)
+    assert_eq!(
+        compute_directed_broadcast(
+            Ipv4Addr::new(192, 168, 1, 42),
+            Ipv4Addr::new(255, 255, 255, 0),
+        ),
+        Some(Ipv4Addr::new(192, 168, 1, 255))
+    );
+    assert_eq!(
+        compute_directed_broadcast(
+            Ipv4Addr::new(10, 20, 3, 15),
+            Ipv4Addr::new(255, 255, 0, 0),
+        ),
+        Some(Ipv4Addr::new(10, 20, 255, 255))
+    );
+    assert_eq!(
+        compute_directed_broadcast(
+            Ipv4Addr::new(192, 168, 0, 10),
+            Ipv4Addr::new(255, 255, 254, 0),
+        ),
+        Some(Ipv4Addr::new(192, 168, 1, 255))
+    );
+    assert_eq!(
+        compute_directed_broadcast(
+            Ipv4Addr::new(192, 168, 1, 10),
+            Ipv4Addr::new(255, 255, 255, 255),
+        ),
+        None
+    );
+
+    let ifaces = vec![
+        LocalIpv4Interface {
+            ip: Ipv4Addr::new(192, 168, 1, 10),
+            netmask: Ipv4Addr::new(255, 255, 255, 0),
+            broadcast: Some(Ipv4Addr::new(192, 168, 1, 255)),
+        },
+        LocalIpv4Interface {
+            ip: Ipv4Addr::new(10, 20, 3, 15),
+            netmask: Ipv4Addr::new(255, 255, 0, 0),
+            broadcast: Some(Ipv4Addr::new(10, 20, 255, 255)),
+        },
+    ];
+    let known: Vec<SocketAddr> = vec!["192.168.1.99:49210".parse().unwrap()];
+    let targets = build_probe_targets_for_interfaces(ORCSYNC_DISCOVERY_PORT, &known, &ifaces);
+
+    assert!(targets.contains(&SocketAddr::V4(SocketAddrV4::new(
+        Ipv4Addr::BROADCAST,
+        ORCSYNC_DISCOVERY_PORT,
+    ))));
+    assert!(targets.contains(&SocketAddr::V4(SocketAddrV4::new(
+        ORCSYNC_DISCOVERY_MULTICAST_V4,
+        ORCSYNC_DISCOVERY_PORT,
+    ))));
+    assert!(targets.contains(&SocketAddr::V4(SocketAddrV4::new(
+        Ipv4Addr::new(192, 168, 1, 255),
+        ORCSYNC_DISCOVERY_PORT,
+    ))));
+    assert!(targets.contains(&SocketAddr::V4(SocketAddrV4::new(
+        Ipv4Addr::new(10, 20, 255, 255),
+        ORCSYNC_DISCOVERY_PORT,
+    ))));
+    assert!(targets.contains(&SocketAddr::V4(SocketAddrV4::new(
+        Ipv4Addr::new(192, 168, 1, 99),
+        ORCSYNC_DISCOVERY_PORT,
+    ))));
+
+    // Live host enumeration must never return loopback or unspecified IPv4
+    for iface in enumerate_local_ipv4_interfaces() {
+        assert!(!iface.ip.is_loopback());
+        assert!(!iface.ip.is_unspecified());
+    }
+}
+
 #[tokio::test]
 async fn phase1_large_file_limits_and_received_destination_summaries() {
     // 1. Default max_transfer_bytes capability is >= 100 GiB

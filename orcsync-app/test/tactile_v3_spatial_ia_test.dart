@@ -161,8 +161,10 @@ void main() {
       await tester.pumpWidget(OrcsyncApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // Default center Sync tab -> New Sync FAB, no Archive copy
+      // Default center Feed tab -> New Sync FAB, no Archive copy
       expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('Feed'), findsOneWidget);
+      expect(find.text('Sync'), findsNothing);
       expect(find.byKey(const Key('new_sync_fab')), findsOneWidget);
       expect(find.byKey(const Key('pair_device_fab')), findsNothing);
       expect(find.text('No sync activity yet'), findsOneWidget);
@@ -438,6 +440,80 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('receiving_folder_card_ctr_in')), findsNothing);
       expect(find.byKey(const Key('sending_folder_card_ctr_out')), findsOneWidget);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'DevicesScreen arranges incoming rules left-aligned before outgoing rules right-aligned with Receiving/Sending pills',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_desktop',
+            'display_name': 'Cable Desktop',
+            'cert_fingerprint_blake3': 'c' * 64,
+          }),
+        ],
+        contracts: [
+          // Intentionally list outgoing BEFORE incoming to verify DevicesScreen groups incoming first
+          _contractJson(
+            contractId: 'ctr_send_first',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_desktop',
+            label: 'Work Docs',
+          ),
+          _contractJson(
+            contractId: 'ctr_recv_second',
+            sourceDeviceId: 'dev_desktop',
+            targetDeviceId: 'dev_me',
+            label: 'Camera Roll',
+          ),
+        ],
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: Scaffold(
+            body: DevicesScreen(
+              controller: controller,
+              focusedPeerId: 'dev_desktop',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final recvCard = find.byKey(const Key('peer_rule_card_ctr_recv_second'));
+      final sendCard = find.byKey(const Key('peer_rule_card_ctr_send_first'));
+      expect(recvCard, findsOneWidget);
+      expect(sendCard, findsOneWidget);
+
+      final recvRect = tester.getRect(recvCard);
+      final sendRect = tester.getRect(sendCard);
+      // Incoming appears before Sending vertically
+      expect(recvRect.top, lessThan(sendRect.top));
+      // Incoming is aligned left, Sending is aligned right
+      expect(recvRect.left, lessThan(sendRect.left));
+      expect(recvRect.right, lessThan(sendRect.right));
+
+      // Clear directional pills and received/sent status copy
+      expect(find.descendant(of: recvCard, matching: find.text('Receiving')), findsOneWidget);
+      expect(find.descendant(of: recvCard, matching: find.text('0 files received')), findsOneWidget);
+      expect(find.descendant(of: sendCard, matching: find.text('Sending')), findsOneWidget);
+      expect(find.descendant(of: sendCard, matching: find.text('0 files sent')), findsOneWidget);
 
       controller.dispose();
     },

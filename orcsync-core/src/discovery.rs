@@ -17,11 +17,12 @@ use crate::domain::{CoreError, DeviceId, ErrorCode};
 use crate::logging::RuntimeLogBuffer;
 use crate::persistence::PersistenceStore;
 use crate::platform::{
-    detect_primary_lan_ipv4, CancellationFlag, DiscoveryAdapter, PeerDiscoveryBeacon,
+    enumerate_local_ipv4_interfaces, CancellationFlag, DiscoveryAdapter, LocalIpv4Interface,
+    PeerDiscoveryBeacon,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use socket2::{Domain, Protocol, Socket, Type};
+use socket2::{Domain, Protocol, SockRef, Socket, Type};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
@@ -174,7 +175,20 @@ pub fn bind_discovery_udp_socket(bind_port: u16, join_multicast: bool) -> Result
     })?;
 
     if join_multicast {
-        let _ = sock.join_multicast_v4(&ORCSYNC_DISCOVERY_MULTICAST_V4, &Ipv4Addr::UNSPECIFIED);
+        let interfaces = enumerate_local_ipv4_interfaces();
+        let mut joined_any = false;
+        for iface in &interfaces {
+            if sock
+                .join_multicast_v4(&ORCSYNC_DISCOVERY_MULTICAST_V4, &iface.ip)
+                .is_ok()
+            {
+                joined_any = true;
+            }
+        }
+        if !joined_any {
+            let _ = sock.join_multicast_v4(&ORCSYNC_DISCOVERY_MULTICAST_V4, &Ipv4Addr::UNSPECIFIED);
+        }
+        let _ = sock.set_multicast_ttl_v4(1);
         let _ = sock.set_multicast_loop_v4(true);
     }
 
@@ -187,8 +201,19 @@ pub fn bind_discovery_udp_socket(bind_port: u16, join_multicast: bool) -> Result
     })
 }
 
-/// Builds broadcast, subnet-broadcast, multicast, and known-peer unicast targets on `discovery_port`.
+/// Builds broadcast, per-interface directed subnet-broadcast, multicast, and known-peer unicast
+/// targets on `discovery_port`.
 pub fn build_probe_targets(discovery_port: u16, known_peer_addrs: &[SocketAddr]) -> Vec<SocketAddr> {
+    let interfaces = enumerate_local_ipv4_interfaces();
+    build_probe_targets_for_interfaces(discovery_port, known_peer_addrs, &interfaces)
+}
+
+/// Builds probe targets for an explicit set of local IPv4 interfaces (useful for deterministic tests).
+pub fn build_probe_targets_for_interfaces(
+    discovery_port: u16,
+    known_peer_addrs: &[SocketAddr],
+    interfaces: &[LocalIpv4Interface],
+) -> Vec<SocketAddr> {
     let mut targets: BTreeSet<SocketAddrV4> = BTreeSet::new();
     targets.insert(SocketAddrV4::new(Ipv4Addr::BROADCAST, discovery_port));
     targets.insert(SocketAddrV4::new(
@@ -196,11 +221,10 @@ pub fn build_probe_targets(discovery_port: u16, known_peer_addrs: &[SocketAddr])
         discovery_port,
     ));
 
-    if let Some(local_ip) = detect_primary_lan_ipv4() {
-        let octets = local_ip.octets();
-        // Pragmatic /24 subnet broadcast for routers / Android kernels that filter 255.255.255.255
-        let subnet_bcast = Ipv4Addr::new(octets[0], octets[1], octets[2], 255);
-        targets.insert(SocketAddrV4::new(subnet_bcast, discovery_port));
+    for iface in interfaces {
+        if let Some(bcast) = iface.broadcast {
+            targets.insert(SocketAddrV4::new(bcast, discovery_port));
+        }
     }
 
     for addr in known_peer_addrs {
@@ -212,6 +236,33 @@ pub fn build_probe_targets(discovery_port: u16, known_peer_addrs: &[SocketAddr])
     }
 
     targets.into_iter().map(SocketAddr::V4).collect()
+}
+
+/// Sends discovery `payload` to every target in `targets`. For the multicast target, transmits
+/// separately over each enumerated local IPv4 interface via `IP_MULTICAST_IF` so wired Ethernet
+/// and secondary adapters are always probed alongside the OS default route.
+async fn send_probe_on_all_interfaces(
+    socket: &UdpSocket,
+    payload: &[u8],
+    discovery_port: u16,
+    targets: &[SocketAddr],
+    interfaces: &[LocalIpv4Interface],
+) {
+    let multicast_target = SocketAddr::V4(SocketAddrV4::new(
+        ORCSYNC_DISCOVERY_MULTICAST_V4,
+        discovery_port,
+    ));
+    for target in targets {
+        if *target == multicast_target && !interfaces.is_empty() {
+            for iface in interfaces {
+                let _ = SockRef::from(socket).set_multicast_if_v4(&iface.ip);
+                let _ = socket.send_to(payload, multicast_target).await;
+            }
+            let _ = SockRef::from(socket).set_multicast_if_v4(&Ipv4Addr::UNSPECIFIED);
+        } else {
+            let _ = socket.send_to(payload, target).await;
+        }
+    }
 }
 
 /// Parses and validates an incoming UDP discovery datagram, registers the peer beacon, and
@@ -362,11 +413,21 @@ where
     Fut: std::future::Future<Output = Option<LocalDiscoveryInfo>> + Send + 'static,
 {
     let socket = Arc::new(bind_discovery_udp_socket(discovery_port, true)?);
+    let startup_ifaces = enumerate_local_ipv4_interfaces();
+    let ifaces_summary = if startup_ifaces.is_empty() {
+        "default-route".to_string()
+    } else {
+        startup_ifaces
+            .iter()
+            .map(|i| i.ip.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     log_buffer.push(
         "INFO",
         "discovery",
         format!(
-            "LAN discovery responder listening on UDP port {discovery_port} (multicast {ORCSYNC_DISCOVERY_MULTICAST_V4})"
+            "LAN discovery responder listening on UDP port {discovery_port} (multicast {ORCSYNC_DISCOVERY_MULTICAST_V4} on [{ifaces_summary}])"
         ),
     );
 
@@ -375,9 +436,17 @@ where
         if let Some(info) = local_info_provider().await {
             if let Ok(payload) = serde_json::to_vec(&info.to_packet(DiscoveryPacketKind::Probe)) {
                 let known_addrs = collect_known_peer_addrs(&store).await;
-                for target in build_probe_targets(discovery_port, &known_addrs) {
-                    let _ = socket.send_to(&payload, target).await;
-                }
+                let interfaces = enumerate_local_ipv4_interfaces();
+                let targets =
+                    build_probe_targets_for_interfaces(discovery_port, &known_addrs, &interfaces);
+                send_probe_on_all_interfaces(
+                    &socket,
+                    &payload,
+                    discovery_port,
+                    &targets,
+                    &interfaces,
+                )
+                .await;
             }
         }
 
@@ -471,11 +540,11 @@ pub async fn run_bounded_lan_discovery_burst_with_ephemeral(
 
     let mut known_addrs = collect_known_peer_addrs(store).await;
     known_addrs.extend_from_slice(extra_probe_targets);
-    let targets = build_probe_targets(discovery_port, &known_addrs);
+    let interfaces = enumerate_local_ipv4_interfaces();
+    let targets = build_probe_targets_for_interfaces(discovery_port, &known_addrs, &interfaces);
 
-    for target in &targets {
-        let _ = socket.send_to(&probe_bytes, target).await;
-    }
+    send_probe_on_all_interfaces(&socket, &probe_bytes, discovery_port, &targets, &interfaces)
+        .await;
 
     let start = Instant::now();
     let deadline = start + timeout;
@@ -493,9 +562,14 @@ pub async fn run_bounded_lan_discovery_burst_with_ephemeral(
         }
         if !sent_second_probe && now >= second_probe_at {
             sent_second_probe = true;
-            for target in &targets {
-                let _ = socket.send_to(&probe_bytes, target).await;
-            }
+            send_probe_on_all_interfaces(
+                &socket,
+                &probe_bytes,
+                discovery_port,
+                &targets,
+                &interfaces,
+            )
+            .await;
         }
 
         let next_wakeup = if !sent_second_probe && second_probe_at < deadline {
@@ -535,11 +609,21 @@ pub async fn run_bounded_lan_discovery_burst_with_ephemeral(
         }
     }
 
+    let ifaces_summary = if interfaces.is_empty() {
+        "default-route".to_string()
+    } else {
+        interfaces
+            .iter()
+            .map(|i| i.ip.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     log_buffer.push(
         "INFO",
         "discovery",
         format!(
-            "LAN discovery burst on UDP {discovery_port} finished: found {} peer(s), updated {} trusted endpoint(s)",
+            "LAN discovery burst on UDP {discovery_port} via [{ifaces_summary}] ({} target(s)) finished: found {} peer(s), updated {} trusted endpoint(s)",
+            targets.len(),
             discovered_map.len(),
             trusted_updated
         ),

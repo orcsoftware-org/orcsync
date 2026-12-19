@@ -385,14 +385,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           icon: Badge(
                             isLabelVisible: attentionCount > 0,
                             label: Text('$attentionCount'),
-                            child: const Icon(Icons.sync_outlined),
+                            child: const Icon(Icons.dynamic_feed_outlined),
                           ),
                           selectedIcon: Badge(
                             isLabelVisible: attentionCount > 0,
                             label: Text('$attentionCount'),
-                            child: const Icon(Icons.sync),
+                            child: const Icon(Icons.dynamic_feed),
                           ),
-                          label: const Text('Sync'),
+                          label: const Text('Feed'),
                         ),
                         const NavigationRailDestination(
                           icon: Icon(Icons.folder_outlined),
@@ -426,14 +426,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     icon: Badge(
                       isLabelVisible: attentionCount > 0,
                       label: Text('$attentionCount'),
-                      child: const Icon(Icons.sync_outlined),
+                      child: const Icon(Icons.dynamic_feed_outlined),
                     ),
                     selectedIcon: Badge(
                       isLabelVisible: attentionCount > 0,
                       label: Text('$attentionCount'),
-                      child: const Icon(Icons.sync),
+                      child: const Icon(Icons.dynamic_feed),
                     ),
-                    label: 'Sync',
+                    label: 'Feed',
                   ),
                   const NavigationDestination(
                     icon: Icon(Icons.folder_outlined),

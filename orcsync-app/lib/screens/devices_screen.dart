@@ -9,6 +9,7 @@ import '../state/app_controller.dart';
 import '../theme/orcsync_theme.dart';
 import '../utils/folder_display_utils.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/sync_feed_cards.dart';
 import '../widgets/tactile/tactile_widgets.dart';
 import 'approve_contract_screen.dart';
 import 'contract_detail_screen.dart';
@@ -235,8 +236,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
       showAppSnack(
         context,
         found == 0
-            ? 'No nearby ORCSync devices replied on Wi-Fi (UDP 42024)'
-            : 'Found $found device(s) on Wi-Fi — checking reachability…',
+            ? 'No nearby ORCSync devices replied on your local network (UDP 42024)'
+            : 'Found $found device(s) on your local network — checking reachability…',
       );
     }
   }
@@ -419,7 +420,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       icon: Icons.devices_outlined,
                       title: 'No paired devices yet',
                       subtitle:
-                          'Pair another phone or computer on your Wi-Fi network to start syncing folders securely.',
+                          'Pair another phone or computer on your local network to start sharing folders securely.',
                       actionLabel: 'Pair Device',
                       onAction: () => _openPairDevice(context),
                     ),
@@ -432,8 +433,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         children: [
                           OrcButton(
                             label: controller.isDiscoveringPeers
-                                ? 'Scanning Wi-Fi…'
-                                : 'Find Devices on Wi-Fi',
+                                ? 'Scanning…'
+                                : 'Find Devices on Network',
                             icon: Icons.radar,
                             loading: controller.isDiscoveringPeers,
                             variant: OrcButtonVariant.steel,
@@ -548,7 +549,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             key: const Key('find_lan_devices_button'),
                             label: controller.isDiscoveringPeers
                                 ? 'Scanning…'
-                                : 'Find on Wi-Fi',
+                                : 'Find on Network',
                             icon: Icons.radar,
                             loading: controller.isDiscoveringPeers,
                             variant: OrcButtonVariant.steel,
@@ -571,7 +572,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
-                          'NEARBY ON WI-FI (NOT PAIRED)',
+                          'NEARBY ON NETWORK (NOT PAIRED)',
                           style: TextStyle(
                             fontSize: 11.5,
                             letterSpacing: 0.8,
@@ -645,6 +646,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
             (c.sourceDeviceId == peer.deviceId ||
                 c.targetDeviceId == peer.deviceId) &&
             !c.isDeletable)
+        .toList(growable: false);
+    final receivingContracts = peerContracts
+        .where((c) => c.isTargetFor(controller.myDeviceId))
+        .toList(growable: false);
+    final sendingContracts = peerContracts
+        .where((c) => !c.isTargetFor(controller.myDeviceId))
         .toList(growable: false);
     final expanded = _isPeerExpanded(
       peer,
@@ -765,9 +772,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         style: TextStyle(fontSize: 12.5, color: t.textMuted),
                       ),
                     )
-                  else
-                    for (final c in peerContracts)
+                  else ...[
+                    for (final c in receivingContracts)
                       _buildRuleSubRow(context, c),
+                    for (final c in sendingContracts)
+                      _buildRuleSubRow(context, c),
+                  ],
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -832,109 +842,134 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final accent = isIncoming ? t.amberBorder : t.oliveBorder;
     final committed = contract.progress?.committedCount ?? 0;
     final failed = contract.progress?.failedCount ?? 0;
+    final directionWord = isIncoming ? 'received' : 'sent';
+    final hasActionButton = isPendingApproval || isIncoming || isActive;
+    final hasToggle = isActive || isPaused;
 
     final statusSummary = isPendingApproval
         ? 'Waiting for approval'
         : isPaused
             ? 'Paused • $committed files'
             : failed > 0
-                ? '$failed failed • $committed synced'
-                : '$committed files synced';
+                ? '$failed failed • $committed $directionWord'
+                : '$committed files $directionWord';
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: isIncoming ? t.cardInBottom : t.cardOutBottom,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: t.borderSubtle),
-      ),
-      child: InkWell(
-        onTap: () => _openContract(context, contract),
-        borderRadius: BorderRadius.circular(9),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
-            border: isIncoming
-                ? Border(left: BorderSide(color: accent, width: 3))
-                : Border(right: BorderSide(color: accent, width: 3)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return SpatialAlignBox(
+      direction: isIncoming
+          ? SyncFeedDirectionDto.incoming
+          : SyncFeedDirectionDto.outgoing,
+      child: Container(
+        key: Key('peer_rule_card_${contract.contractId}'),
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: isIncoming ? t.cardInBottom : t.cardOutBottom,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: t.borderSubtle),
+        ),
+        child: InkWell(
+          onTap: () => _openContract(context, contract),
+          borderRadius: BorderRadius.circular(9),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: isIncoming
+                  ? Border(left: BorderSide(color: accent, width: 3))
+                  : Border(right: BorderSide(color: accent, width: 3)),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              10,
+              8,
+              10,
+              (hasActionButton || hasToggle) ? 2 : 8,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      contract.mappingLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                        color: t.textPrimary,
-                      ),
+                    OrcPill(
+                      label: isIncoming ? 'Receiving' : 'Sending',
+                      tone: isIncoming ? OrcPillTone.amber : OrcPillTone.olive,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      statusSummary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: failed > 0 ? t.statusRed : t.textSecondary,
+                    const Spacer(),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        statusSummary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: failed > 0 ? t.statusRed : t.textSecondary,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 6),
-              if (isPendingApproval)
-                OrcButton(
-                  label: 'Review',
-                  variant: OrcButtonVariant.primary,
-                  size: OrcButtonSize.xs,
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ApproveContractScreen(
-                          controller: controller,
-                          contract: contract,
+                const SizedBox(height: 6),
+                Text(
+                  contract.mappingLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                    color: t.textPrimary,
+                  ),
+                ),
+                if (hasActionButton || hasToggle)
+                  Row(
+                    children: [
+                      if (isPendingApproval)
+                        OrcButton(
+                          label: 'Review',
+                          variant: OrcButtonVariant.primary,
+                          size: OrcButtonSize.xs,
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ApproveContractScreen(
+                                  controller: controller,
+                                  contract: contract,
+                                ),
+                              ),
+                            );
+                          },
+                        )
+                      else if (isIncoming)
+                        OrcButton(
+                          label: 'Open Folder',
+                          variant: OrcButtonVariant.steel,
+                          size: OrcButtonSize.xs,
+                          onPressed: () =>
+                              _openContractFolder(context, contract),
+                        )
+                      else if (isActive)
+                        OrcButton(
+                          label: failed > 0 ? 'Retry' : 'Sync Now',
+                          variant: failed > 0
+                              ? OrcButtonVariant.danger
+                              : OrcButtonVariant.olive,
+                          size: OrcButtonSize.xs,
+                          loading: isSyncing,
+                          onPressed: isSyncing
+                              ? null
+                              : () => _runSyncNow(context, contract),
                         ),
-                      ),
-                    );
-                  },
-                )
-              else if (isIncoming)
-                OrcButton(
-                  label: 'Open Folder',
-                  variant: OrcButtonVariant.steel,
-                  size: OrcButtonSize.xs,
-                  onPressed: () => _openContractFolder(context, contract),
-                )
-              else if (isActive)
-                OrcButton(
-                  label: failed > 0 ? 'Retry' : 'Sync Now',
-                  variant: failed > 0
-                      ? OrcButtonVariant.danger
-                      : OrcButtonVariant.olive,
-                  size: OrcButtonSize.xs,
-                  loading: isSyncing,
-                  onPressed: isSyncing
-                      ? null
-                      : () => _runSyncNow(context, contract),
-                ),
-              if (isActive || isPaused) ...[
-                const SizedBox(width: 4),
-                OrcSwitch(
-                  value: isActive,
-                  semanticLabel:
-                      '${isActive ? 'Pause' : 'Resume'} ${contract.mappingLabel}',
-                  onChanged: (next) =>
-                      _toggleContractPause(context, contract, next),
-                ),
+                      const Spacer(),
+                      if (hasToggle)
+                        OrcSwitch(
+                          value: isActive,
+                          semanticLabel:
+                              '${isActive ? 'Pause' : 'Resume'} ${contract.mappingLabel}',
+                          onChanged: (next) =>
+                              _toggleContractPause(context, contract, next),
+                        ),
+                    ],
+                  ),
               ],
-            ],
+            ),
           ),
         ),
       ),

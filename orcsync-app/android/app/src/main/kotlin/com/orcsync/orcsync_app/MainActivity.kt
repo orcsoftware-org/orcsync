@@ -28,6 +28,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
@@ -62,7 +63,8 @@ class MainActivity : FlutterActivity() {
     private var pendingBackupExportContent: String? = null
     private var pendingBackupImportResult: MethodChannel.Result? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private val lanCallbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
+    private val activeLanNetworks = ConcurrentHashMap.newKeySet<Network>()
     private var wifiDirectManager: WifiDirectManager? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -123,44 +125,60 @@ class MainActivity : FlutterActivity() {
                     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                         ?: return
                     val sawInitialCallback = AtomicBoolean(false)
-                    val currentlyOnWifi = isCurrentlyOnWifi(cm)
-                    val cb = object : ConnectivityManager.NetworkCallback() {
-                        override fun onAvailable(network: Network) {
-                            // Avoid double-triggering on app launch when already on Wi-Fi;
-                            // startup discovery already runs once on initialize().
-                            if (currentlyOnWifi && sawInitialCallback.compareAndSet(false, true)) {
-                                return
-                            }
-                            sawInitialCallback.set(true)
-                            mainHandler.post {
-                                try {
-                                    events.success("wifi_connected")
-                                } catch (_: Exception) {
+                    val currentlyOnLan = isCurrentlyOnLan(cm)
+                    // Register separate callbacks for Wi-Fi and Ethernet because Android's
+                    // NetworkRequest.Builder().addTransportType(...) ANDs multiple transports.
+                    for (transport in listOf(
+                        NetworkCapabilities.TRANSPORT_WIFI,
+                        NetworkCapabilities.TRANSPORT_ETHERNET,
+                    )) {
+                        val cb = object : ConnectivityManager.NetworkCallback() {
+                            override fun onAvailable(network: Network) {
+                                val wasEmpty = activeLanNetworks.isEmpty()
+                                activeLanNetworks.add(network)
+                                // Avoid double-triggering on app launch when already connected to LAN;
+                                // startup discovery already runs once on initialize().
+                                if (currentlyOnLan && sawInitialCallback.compareAndSet(false, true)) {
+                                    return
+                                }
+                                sawInitialCallback.set(true)
+                                if (wasEmpty) {
+                                    mainHandler.post {
+                                        try {
+                                            events.success("wifi_connected")
+                                        } catch (_: Exception) {
+                                        }
+                                    }
                                 }
                             }
-                        }
 
-                        override fun onLost(network: Network) {
-                            sawInitialCallback.set(true)
-                            // Suppress regular Wi-Fi loss cancellation while Direct Link is active (ADR-0005 D2).
-                            if (wifiDirectManager?.isActive == true) {
-                                return
-                            }
-                            mainHandler.post {
-                                try {
-                                    events.success("wifi_lost")
-                                } catch (_: Exception) {
+                            override fun onLost(network: Network) {
+                                sawInitialCallback.set(true)
+                                activeLanNetworks.remove(network)
+                                // Only report loss when neither Wi-Fi nor Ethernet remains connected.
+                                if (activeLanNetworks.isNotEmpty()) {
+                                    return
+                                }
+                                // Suppress regular LAN loss cancellation while Direct Link is active (ADR-0005 D2).
+                                if (wifiDirectManager?.isActive == true) {
+                                    return
+                                }
+                                mainHandler.post {
+                                    try {
+                                        events.success("wifi_lost")
+                                    } catch (_: Exception) {
+                                    }
                                 }
                             }
                         }
-                    }
-                    val req = NetworkRequest.Builder()
-                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                        .build()
-                    try {
-                        cm.registerNetworkCallback(req, cb)
-                        wifiCallback = cb
-                    } catch (_: Exception) {
+                        val req = NetworkRequest.Builder()
+                            .addTransportType(transport)
+                            .build()
+                        try {
+                            cm.registerNetworkCallback(req, cb)
+                            lanCallbacks.add(cb)
+                        } catch (_: Exception) {
+                        }
                     }
                 }
 
@@ -650,22 +668,24 @@ class MainActivity : FlutterActivity() {
         return false
     }
 
-    private fun isCurrentlyOnWifi(cm: ConnectivityManager): Boolean {
+    private fun isCurrentlyOnLan(cm: ConnectivityManager): Boolean {
         return try {
             val active = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(active) ?: return false
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         } catch (_: Exception) {
             false
         }
     }
 
     private fun unregisterWifiCallback() {
-        val cb = wifiCallback
-        wifiCallback = null
-        if (cb != null) {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val cbs = lanCallbacks.toList()
+        lanCallbacks.clear()
+        activeLanNetworks.clear()
+        for (cb in cbs) {
             try {
-                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 cm?.unregisterNetworkCallback(cb)
             } catch (_: Exception) {
             }

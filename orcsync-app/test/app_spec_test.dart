@@ -245,11 +245,12 @@ void main() {
     await tester.pumpWidget(OrcsyncApp(controller: controller));
     await tester.pumpAndSettle();
 
-    // Mobile uses 3-tab NavigationBar (Devices | Sync | Folders), not NavigationRail
+    // Mobile uses 3-tab NavigationBar (Devices | Feed | Folders), not NavigationRail
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.text('Devices'), findsOneWidget);
-    expect(find.text('Sync'), findsOneWidget);
+    expect(find.text('Feed'), findsOneWidget);
+    expect(find.text('Sync'), findsNothing);
     expect(find.text('Folders'), findsOneWidget);
     expect(find.text('Logs'), findsNothing);
 

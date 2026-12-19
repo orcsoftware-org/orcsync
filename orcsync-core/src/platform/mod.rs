@@ -8,8 +8,9 @@ mod traits;
 
 pub use credentials::{CredentialStore, FileCredentialStore, MemoryCredentialStore};
 pub use discovery::{
-    detect_primary_lan_ipv4, resolve_advertised_peer_addr, DiscoveryAdapter,
-    LanAndManualDiscoveryAdapter, PeerDiscoveryBeacon,
+    compute_directed_broadcast, detect_primary_lan_ipv4, enumerate_local_ipv4_interfaces,
+    resolve_advertised_peer_addr, DiscoveryAdapter, LanAndManualDiscoveryAdapter,
+    LocalIpv4Interface, PeerDiscoveryBeacon,
 };
 pub use local_source::LocalFilesystemSourceAdapter;
 pub use local_target::{

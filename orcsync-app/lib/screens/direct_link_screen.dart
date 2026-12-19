@@ -529,7 +529,7 @@ class _DirectLinkScreenState extends State<DirectLinkScreen> {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: const Text(
-                'You can now switch to the Sync tab and sync folders directly.',
+                'You can now switch to the Feed tab and share folders directly.',
               ),
               trailing: TextButton(
                 onPressed: _endDirectLink,

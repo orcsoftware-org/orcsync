@@ -898,8 +898,8 @@ class _SyncScreenState extends State<SyncScreen> {
                     c.activeFeedFilter == SyncFeedFilterDto.needsAttention
                         ? 'All proposals, errors, and folder notices are resolved.'
                         : c.activePeers.isEmpty
-                            ? 'Pair another device on your Wi-Fi network first, then choose a folder to share.'
-                            : 'Create your first sync rule to start moving files directly over LAN.',
+                            ? 'Pair another device on your local network first, then choose a folder to share.'
+                            : 'Create your first rule to start sending or receiving files directly over LAN.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: t.textSecondary, fontSize: 13),
                   ),

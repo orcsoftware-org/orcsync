@@ -7,6 +7,8 @@
 > - SQLite schemas, IPC/mTLS/FFI/SAF wire contracts, enums: [docs/agent/schemas-and-contracts.md](./docs/agent/schemas-and-contracts.md)
 > - Real-world gotchas, Wave 2 fixes, ADR-0001/0002 roadmap: [docs/agent/gotchas-and-history.md](./docs/agent/gotchas-and-history.md)
 >
+> **Persistent project memory (Hindsight AI)**: For every non-trivial task, use the `hindsight-memory` skill ([`.github/skills/hindsight-memory/SKILL.md`](./.github/skills/hindsight-memory/SKILL.md) / [`.opencode/skills/hindsight-memory/SKILL.md`](./.opencode/skills/hindsight-memory/SKILL.md)) **before** starting work (to recall context, decisions, and gotchas) and **after** finishing work (to retain outcomes, root causes, and learnings).
+>
 > Scoped guidelines in [.github/instructions/](./.github/instructions/) auto-attach when editing Rust core, Flutter, Android Kotlin, or spec files.
 
 ---

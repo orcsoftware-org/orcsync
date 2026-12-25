@@ -6,7 +6,7 @@ Compressed reference of SQLite tables, IPC/mTLS/FFI/Android interfaces, routing 
 
 ## 1. SQLite Schema (`orcsync-core/src/persistence.rs`)
 
-Journal mode: `WAL`, synchronous: `NORMAL` (crash-safe in WAL mode; received files + v3 recovery sidecars are synced before SQLite commit, plus best-effort `PRAGMA wal_checkpoint(PASSIVE)` on clean shutdown). Tracking table: `_orcsync_migrations`. Migrations are **append-only** (currently **v1–v12**).
+Journal mode: `WAL`, synchronous: `NORMAL` (crash-safe in WAL mode; received files + v3 recovery sidecars are synced before SQLite commit, plus best-effort `PRAGMA wal_checkpoint(PASSIVE)` on clean shutdown). Tracking table: `_orcsync_migrations`. Migrations are **append-only** (currently **v1–v13**).
 
 | Migration | Tables / Indexes Added | Key Columns & Notes |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Journal mode: `WAL`, synchronous: `NORMAL` (crash-safe in WAL mode; received fil
 | **v10** (`0010_collision_aliases_provenance_and_feed`) | `sync_feed_events` + `collision_policy` on `contract_local_routing_policies`, `effective_peer_name` on `contract_storage_policy_history`, `entry_state`/`superseded_by_entry_id`/`missing_acknowledged_at`/`provenance_hops_json` on `archive_entries`, `provenance_hops_json` on `deliveries` & `target_staging_publications`, `acknowledged_count` on `migration_jobs`, `local_alias` on `trusted_peers` | Receiver-local collision policies (`add_timestamp` / `rename_and_replace` / `replace`), permanent missing-file acknowledgement, custom peer aliases, multi-hop loop provenance, and persistent cursor-paginated Sync Feed (ADR-0006). |
 | **v11** (`0011_contract_local_alias`) | `contract_aliases` (`contract_id` PK, `local_alias`, `updated_at`) | Device-local custom alias for sync contracts (`SetContractAlias`, joined onto `ContractRecord.local_alias` & `ReceivedDestinationSummary.sync_name`). |
 | **v12** (`0012_protocol_v2_flat_contracts`) | `contracts` (`contract_id` PK), `contract_bindings` (`contract_id` PK), `contract_local_policies` (`contract_id` PK, adds `max_accepted_file_bytes`), `contract_tombstones_v2` (`contract_id` PK) | Clean-cut ADR-0009 Protocol v2 flat 1:1 contracts (no revisions, no `MappingId`, no `document_json` / JCS digest). Idempotently migrates highest-revision rows from v1–v11 tables while keeping legacy tables untouched. |
+| **v13** (`0013_one_time_contracts`) | `ALTER TABLE contracts ADD COLUMN one_time / one_time_file_count / one_time_total_bytes` | Supports one-time file sends (`ProposeOneTimeSend`, `PinnedFilesSourceAdapter`) that auto-complete to `ContractState::Completed` on both sender and receiver without cluttering permanent `Folders`. |
 
 ---
 
@@ -38,7 +39,7 @@ Journal mode: `WAL`, synchronous: `NORMAL` (crash-safe in WAL mode; received fil
 - **LAN Discovery**: `discover_lan_peers`, `set_lan_discovery_responder`, `list_discovered_peers`
 - **Source Collections**: `register_local_source_collection`, `list_source_collections`, `list_indexed_files`
 - **File Types & Organization Presets**: `list_file_type_mappings`, `upsert_file_type_mapping`, `delete_file_type_mapping`, `restore_default_file_type_mappings`, `list_organization_presets`, `upsert_organization_preset`, `delete_organization_preset`, `restore_default_organization_presets`, `preview_routing`
-- **Contracts & Local Policies**: `list_contracts`, `propose_contract`, `submit_proposal_to_peer`, `target_approve_contract`, `target_reject_contract`, `get_contract_bindings`, `update_contract_target_root`, `get_contract_local_policy`, `update_contract_local_policy`, `set_contract_alias`, `pause_contract`, `resume_contract`, `revoke_contract`, `delete_contract`, `reconcile_peer_contracts`
+- **Contracts & Local Policies**: `list_contracts`, `propose_contract`, `propose_one_time_send`, `submit_proposal_to_peer`, `target_approve_contract`, `target_reject_contract`, `get_contract_bindings`, `update_contract_target_root`, `get_contract_local_policy`, `update_contract_local_policy`, `set_contract_alias`, `pause_contract`, `resume_contract`, `revoke_contract`, `delete_contract`, `reconcile_peer_contracts`
 - **Scanning, Transfers & Received Files**: `run_scan_and_capture`, `run_local_ingestion`, `run_remote_ingestion`, `get_active_transfers`, `cancel_active_transfers`, `get_contract_progress`, `list_deliveries`, `list_archive_catalog`, `query_received_destination_summaries`, `export_archive_entry`, `evict_spool_object`
 - **Destination Migration, Sender Refresh & Default Destination (ADR-0002 / ADR-0003)**: `validate_contract_destination`, `cancel_contract_migration`, `get_contract_migration_status`, `list_migration_statuses`, `request_contract_refresh`, `get_contract_refresh_status`, `get_default_destination_root`, `set_default_destination_root`, `resolve_saf_subfolder`
 - **Direct Link & Ephemeral Endpoints (ADR-0005)**: `set_ephemeral_peer_endpoint`, `clear_ephemeral_peer_endpoints`, `list_ephemeral_peer_endpoints`, `get_or_create_direct_link_credentials`, `rotate_direct_link_credentials`, `save_peer_direct_credentials`, `get_peer_direct_credentials`, `list_peer_direct_credential_ids`, `announce_direct_presence`
@@ -69,7 +70,7 @@ Journal mode: `WAL`, synchronous: `NORMAL` (crash-safe in WAL mode; received fil
 - `orcsync_core_free_string(ptr)` — **Caller MUST free** every returned `*mut c_char`.
 
 ### Kotlin Channels (`orcsync-app/android/.../MainActivity.kt`)
-- **MethodChannel `com.orcsync.app/platform`**: `getAppEnvironment`, `pickSafFolder` (optional `writable: true` for persisted `READ | WRITE` destination grants), `exportTextFile`, `exportBackupFile`, `pickBackupFile`, `shareFile`, `scanQrCode`, `setBackgroundSyncService`, `setMulticastLock`, `setWatchedSafUris`, `isIgnoringBatteryOptimizations`, `requestBackgroundPermissions`, `openFolder`, `openFolderDetailed` (`{opened, reason: opened|app_private_inaccessible|permission_denied|no_handler}`).
+- **MethodChannel `com.orcsync.app/platform`**: `getAppEnvironment`, `pickSafFolder` (optional `writable: true` for persisted `READ | WRITE` destination grants), `pickSafFiles` (`ACTION_OPEN_DOCUMENT` + `EXTRA_ALLOW_MULTIPLE` for one-time sends), `exportTextFile`, `exportBackupFile`, `pickBackupFile`, `shareFile`, `scanQrCode`, `setBackgroundSyncService`, `setMulticastLock`, `setWatchedSafUris`, `isIgnoringBatteryOptimizations`, `requestBackgroundPermissions`, `openFolder`, `openFolderDetailed` (`{opened, reason: opened|app_private_inaccessible|permission_denied|no_handler}`).
 - **EventChannel `com.orcsync.app/network_events`**: emits `"wifi_connected"` (suppresses initial redundant launch callback if already on Wi-Fi) and `"wifi_lost"` (suppressed while Direct Link is active).
 - **EventChannel `com.orcsync.app/source_hints`**: emits debounced (`2500ms`) SAF tree URI strings or `"media_store"` from `SourceChangeObserver.kt`.
 - **MethodChannel `com.orcsync.app/wifi_direct`** (`WifiDirectManager.kt`, ADR-0005): `hasPermissions`, `requestPermissions`, `startDirectHost`, `stopDirectHost`, `joinDirectGroup`, `leaveDirectGroup`, `stopAll`, `getState`.
@@ -99,7 +100,7 @@ Journal mode: `WAL`, synchronous: `NORMAL` (crash-safe in WAL mode; received fil
 `{filename}`, `{stem}`, `{ext}`, `{rel_dir}`, `{category}`, `{yyyy}`, `{mm}`, `{dd}`, `{yyyy_mm}`, `{yyyy_mm_dd}`, `{peer_name}`, `{peer_id}`, `{sync_name}`, `{sync_id}` (max template length `512`; context components sanitized & capped at `64` bytes; reserved `.orcsync_internal` forbidden).
 
 ### Key Enums (`src/domain.rs`, serialized `snake_case`)
-- **`ContractState`**: `proposed`, `active`, `paused`, `rejected`, `revoked` (5 states; proposal expiry is evaluated lazily via `expires_at` rather than a persisted state)
+- **`ContractState`**: `proposed`, `active`, `paused`, `rejected`, `revoked`, `completed` (6 states: 5 continuous lifecycle states + `completed` terminal state for auto-completed one-time transfers; proposal expiry is evaluated lazily via `expires_at`)
 - **`DeliveryState`**: `pending`, `offered`, `transferring`, `committed`, `deferred_metadata`, `suspended_user_action`, `failed_terminal`, `skipped_missing`
 - **`SelectionStartMode`**: `include_existing` ("Existing & new files"), `from_activation` ("New files only")
 - **`ErrorCode`**: `unauthorized`, `unsupported_capability`, `missing_permission`, `unavailable_source`, `invalid_metadata`, `source_changed`, `insufficient_space`, `contract_mismatch`, `peer_unavailable`, `integrity_failure`, `validation_error`, `not_found`, `conflict`, `revoked`, `cancelled`, `internal_failure`

@@ -75,7 +75,7 @@ make android-apk        # ensures liborcsync_core.so is fresh, then runs flutter
    - Peer traffic is strictly pinned mTLS (BLAKE3 cert fingerprint). Untrusted connections on `PeerTargetServer` are isolated to `PairV2Submit`, `PairV2SasHello`, and `PairV2PollStatus`.
    - UDP `42024` discovery packets are untrusted hints — only update a trusted peer's `endpoint_addr` when BOTH `device_id` and `cert_fingerprint_blake3` match a non-revoked peer.
    - Never log auth tokens or raw file paths in default runtime logs (`logging.rs` redacts tokens).
-4. **Rust core rules**: `edition = "2024"`, MSRV `1.85`, exact `=x.y.z` dependency pinning in `orcsync-core/Cargo.toml`. SQLite migrations in `persistence/migrations.rs` are strictly append-only (currently at v12).
+4. **Rust core rules**: `edition = "2024"`, MSRV `1.85`, exact `=x.y.z` dependency pinning in `orcsync-core/Cargo.toml`. SQLite migrations in `persistence/migrations.rs` are strictly append-only (currently at v13).
 5. **Flutter UI rules**: **Import `package:material_ui/material_ui.dart`**, NOT `package:flutter/material.dart` (enforced across all `orcsync-app` UI files). Keep UI responsive (`<800dp` `NavigationBar`, `>=800dp` `NavigationRail` + `maxWidth: 760dp`).
 6. **Android battery & startup rules**: Hold `WakeLock`/`WifiLock` ONLY while `highPower == true` (active transfers); hold `MulticastLock` ONLY during bounded ~1.8s discovery bursts; keep `AppController.initialize()` strictly local-first (never block startup on unreachable peers).
 7. **Commit & change hygiene**:

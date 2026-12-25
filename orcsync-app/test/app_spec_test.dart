@@ -644,7 +644,6 @@ void main() {
     controller.contracts = [activeIncoming, stoppedContract];
     controller.activeTransfersByContractKey[activeIncoming.key] = const ActiveTransferSnapshotDto(
       contractId: 'ctr_live_1',
-      contractRevision: 1,
       peerDeviceId: 'dev_pc_1',
       direction: 'downloading',
       phase: 'transferring',
@@ -681,7 +680,6 @@ void main() {
     controller.receivedDestinations = [
       const ReceivedDestinationSummaryDto(
         contractId: 'ctr_vac_1',
-        contractRevision: 1,
         syncName: 'Vacation Photos',
         sourceDeviceId: 'dev_pixel_6',
         sourceDeviceName: 'Pixel 6',

@@ -223,7 +223,6 @@ class SyncFeedEventCard extends StatelessWidget {
   final VoidCallback? onOpenFolder;
   final VoidCallback? onReviewProposal;
   final VoidCallback? onDeclineProposal;
-  final VoidCallback? onConfirmCounterProposal;
   final VoidCallback? onRetryError;
   final VoidCallback? onDismiss;
   final VoidCallback? onAcknowledgeMissing;
@@ -241,7 +240,6 @@ class SyncFeedEventCard extends StatelessWidget {
     this.onOpenFolder,
     this.onReviewProposal,
     this.onDeclineProposal,
-    this.onConfirmCounterProposal,
     this.onRetryError,
     this.onDismiss,
     this.onAcknowledgeMissing,
@@ -296,7 +294,6 @@ class SyncFeedEventCard extends StatelessWidget {
       cardTone = OrcCardTone.error;
     } else if (event.isOpen &&
         (kind == 'proposal_incoming' ||
-            kind == 'proposal_countered' ||
             kind == 'missing_files_detected' ||
             kind == 'source_files_missing')) {
       cardTone = OrcCardTone.attention;
@@ -318,7 +315,6 @@ class SyncFeedEventCard extends StatelessWidget {
 
     final String directionLabel = switch (kind) {
       'proposal_incoming' => 'Share Request',
-      'proposal_countered' => 'Needs Confirmation',
       'missing_files_detected' || 'source_files_missing' => 'Missing Files',
       'transfer_error' => isIncoming ? 'Receive Error' : 'Send Error',
       'transfer_batch_received' => 'Received',
@@ -483,18 +479,6 @@ class SyncFeedEventCard extends StatelessWidget {
             variant: OrcButtonVariant.steel,
             size: OrcButtonSize.xs,
             onPressed: onDeclineProposal,
-          ),
-        );
-      }
-    } else if (kind == 'proposal_countered' && event.isOpen) {
-      if (onConfirmCounterProposal != null) {
-        list.add(
-          OrcButton(
-            key: Key('feed_confirm_counter_${event.eventId}'),
-            label: 'Review & Confirm',
-            variant: OrcButtonVariant.primary,
-            size: OrcButtonSize.xs,
-            onPressed: onConfirmCounterProposal,
           ),
         );
       }

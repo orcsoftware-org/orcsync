@@ -152,16 +152,6 @@ class ContractActionsController {
     );
   }
 
-  static TargetNamingPolicyDto defaultNamingPolicyDto() =>
-      const TargetNamingPolicyDto(
-        caseSensitivity: CaseSensitivityDto.caseInsensitivePreserving,
-        unicodeNormalization: UnicodeNormalizationPolicyDto.nfc,
-        maxComponentBytes: 200,
-        maxRelativePathBytes: 1024,
-        rejectWindowsReservedNames: true,
-        rejectTrailingDotsAndSpaces: true,
-      );
-
   /// Evaluates client-side folder overlap with existing non-terminal contracts
   /// for immediate inline UX feedback (core remains authoritative per ADR-0006 D4).
   FolderOverlapCheckResult checkFolderOverlap({
@@ -182,7 +172,7 @@ class ContractActionsController {
       if (excludeContractId != null && c.contractId == excludeContractId) {
         continue;
       }
-      if (c.state == 'revoked' || c.state == 'rejected' || c.state == 'expired') {
+      if (c.isDeletable) {
         continue;
       }
 
@@ -288,66 +278,42 @@ class ContractActionsController {
   }) async {
     final ts = DateTime.now().millisecondsSinceEpoch;
     final contractId = 'ctr_$ts';
-    final mappingId = 'map_$ts';
     final normalizedExts =
         ContractSuggestionCache.normalizeExtensions(includeExtensions);
     final expiresAt = DateTime.now().toUtc().add(inviteExpiry).toIso8601String();
-
-    final proposalDoc = ContractDocumentDto(
-      schemaVersion: 2,
-      protocolVersion: 1,
-      contractId: contractId,
-      revision: 1,
-      sourceDeviceId: getMyDeviceId(),
-      targetDeviceId: targetDeviceId,
-      expiresAt: expiresAt,
-      sourceMappings: [
-        SourceMappingOfferDto(
-          mappingId: mappingId,
-          label: syncTitle.trim().isEmpty
-              ? collectionNameFor(collectionId)
-              : syncTitle.trim(),
-          selectionStartMode:
-              SelectionStartModeDto.fromWire(selectionStartMode),
-          renamePolicy: RenameHandlingPolicyDto.fromWire(renamePolicy),
-          includeExtensions: normalizedExts,
-          maxFileBytes: maxFileBytes,
-          offeredMetadataFields: const [
-            'exif.capture_time',
-            'media.creation_time',
-            'fs.mtime',
-            'fs.created',
-          ],
-        ),
-      ],
-      targetTerms: const {},
-    );
+    final resolvedLabel = syncTitle.trim().isEmpty
+        ? collectionNameFor(collectionId)
+        : syncTitle.trim();
 
     logStore.addAppLog(
       LogLevel.info,
       'contract',
-      'Proposing sync "$syncTitle" to ${peerNameFor(targetDeviceId)}',
+      'Proposing sync "$resolvedLabel" to ${peerNameFor(targetDeviceId)}',
     );
     await api.proposeContract(
-      proposal: proposalDoc,
-      localSourceBindings: {mappingId: collectionId},
+      contractId: contractId,
+      targetDeviceId: targetDeviceId,
+      sourceCollectionId: collectionId,
+      label: resolvedLabel,
+      selectionStartMode: SelectionStartModeDto.fromWire(selectionStartMode),
+      renamePolicy: RenameHandlingPolicyDto.fromWire(renamePolicy),
+      includeExtensions: normalizedExts,
+      maxFileBytes: maxFileBytes,
+      expiresAt: expiresAt,
     );
     knownContractBindings[contractId] = collectionId;
 
     var deliveredToPeer = false;
     Object? deliveryError;
     try {
-      await api.submitProposalToPeer(
-        contractId: contractId,
-        revision: 1,
-      );
+      await api.submitProposalToPeer(contractId: contractId);
       deliveredToPeer = true;
     } catch (e) {
       deliveryError = e;
       logStore.addAppLog(
         LogLevel.warn,
         'contract',
-        'Saved sync "$syncTitle" locally, but delivery to ${peerNameFor(targetDeviceId)} failed: $e',
+        'Saved sync "$resolvedLabel" locally, but delivery to ${peerNameFor(targetDeviceId)} failed: $e',
       );
     }
 
@@ -380,10 +346,7 @@ class ContractActionsController {
       'contract',
       'Resending sync invite "${contract.mappingLabel}" to ${peerNameFor(contract.targetDeviceId)}',
     );
-    await api.submitProposalToPeer(
-      contractId: contract.contractId,
-      revision: contract.revision,
-    );
+    await api.submitProposalToPeer(contractId: contract.contractId);
     await refreshAll();
   }
 
@@ -416,7 +379,6 @@ class ContractActionsController {
         fallbackTemplate: fallbackTemplate,
         categoryOverrides: categoryOverrides,
       ),
-      namingPolicy: defaultNamingPolicyDto(),
       sourceRelativePath: samplePath,
       contentDigest: ContentDigestDto(
         algorithm: DigestAlgorithmDto.blake3,
@@ -517,10 +479,6 @@ class ContractActionsController {
     Map<String, String> categoryOverrides = const {},
     CollisionPolicyDto? collisionPolicy,
   }) async {
-    final proposalDto = ContractDocumentDto.fromJson(contract.parsedDocument);
-    final targetTerms = <String, TargetMappingTermsDto>{};
-    final localEndpoints = <String, String>{};
-    final localRoutingRules = <String, RoutingRuleDto>{};
     final cleanedRoot = archiveRoot?.trim();
     final endpointValue = (cleanedRoot != null && cleanedRoot.isNotEmpty)
         ? cleanedRoot
@@ -533,35 +491,19 @@ class ContractActionsController {
       categoryOverrides: categoryOverrides,
     );
 
-    for (final m in proposalDto.sourceMappings) {
-      final mapId = m.mappingId;
-      localEndpoints[mapId] = endpointValue;
-      localRoutingRules[mapId] = ruleDto;
-      targetTerms[mapId] = TargetMappingTermsDto(
-        mappingId: mapId,
-        namingPolicy: defaultNamingPolicyDto(),
-        requiredGuarantees: const [
-          DurabilityGuaranteeDto.atomicVisibility,
-          DurabilityGuaranteeDto.powerLossDurable,
-          DurabilityGuaranteeDto.readBackVerified,
-        ],
-        maxAcceptedFileBytes: maxAcceptedFileBytes,
-      );
-    }
-
     logStore.addAppLog(
       LogLevel.info,
       'contract',
       'Approving incoming sync "${contract.mappingLabel}" (destination="$endpointValue", private_layout=${!shareLayoutPreviewWithSender})',
     );
     await api.targetApproveContract(
-      proposal: proposalDto,
-      targetTerms: targetTerms,
-      localTargetEndpoints: localEndpoints,
-      localRoutingRules: localRoutingRules,
+      contractId: contract.contractId,
+      destinationRoot: endpointValue,
+      routingRule: ruleDto,
       presetId: presetId,
       shareLayoutPreviewWithSender: shareLayoutPreviewWithSender,
       collisionPolicy: collisionPolicy,
+      maxAcceptedFileBytes: maxAcceptedFileBytes,
     );
     if (cleanedRoot != null &&
         cleanedRoot.isNotEmpty &&
@@ -727,7 +669,7 @@ class ContractActionsController {
     String reason = 'Declined by user',
   }) async {
     await api.targetRejectContract(
-      proposal: ContractDocumentDto.fromJson(contract.parsedDocument),
+      contractId: contract.contractId,
       reason: reason,
     );
     logStore.addAppLog(
@@ -736,43 +678,6 @@ class ContractActionsController {
       'Declined incoming sync "${contract.mappingLabel}"',
     );
     await refreshAll();
-  }
-
-  Future<ConfirmSyncResult> confirmAndActivateSync(ContractModel contract) async {
-    logStore.addAppLog(
-      LogLevel.info,
-      'contract',
-      'Confirming & activating sync "${contract.mappingLabel}" over mTLS…',
-    );
-    try {
-      await api.syncAndConfirmContractWithPeer(
-        contractId: contract.contractId,
-        revision: contract.revision,
-      );
-      await refreshAll();
-      return const ConfirmSyncResult(
-        activatedLocally: true,
-        confirmedOnPeer: true,
-      );
-    } catch (e) {
-      await refreshLocalState(silent: true);
-      final activatedLocally = getContracts().any(
-        (c) => c.key == contract.key && c.state == 'active',
-      );
-      if (activatedLocally) {
-        logStore.addAppLog(
-          LogLevel.warn,
-          'contract',
-          'Activated "${contract.mappingLabel}" locally, but peer confirmation failed: $e',
-        );
-        return ConfirmSyncResult(
-          activatedLocally: true,
-          confirmedOnPeer: false,
-          peerError: e,
-        );
-      }
-      rethrow;
-    }
   }
 
   /// Delegates manual sync execution to `orcsync-core`'s [SyncRunner] via `TriggerSyncNow`
@@ -793,7 +698,6 @@ class ContractActionsController {
       );
       await api.triggerSyncNow(
         contractId: contract.contractId,
-        revision: contract.revision,
         awaitCompletion: true,
       );
 
@@ -801,7 +705,6 @@ class ContractActionsController {
       try {
         final pDto = await api.getContractProgress(
           contractId: contract.contractId,
-          revision: contract.revision,
         );
         latestCommitted = pDto.committedCount;
       } catch (_) {}
@@ -884,20 +787,14 @@ class ContractActionsController {
     try {
       await prevOp.catchError((_) {});
       if (pause) {
-        await api.pauseContract(
-          contractId: contract.contractId,
-          revision: contract.revision,
-        );
+        await api.pauseContract(contractId: contract.contractId);
         logStore.addAppLog(
           LogLevel.info,
           'contract',
           'Paused "${contract.mappingLabel}"',
         );
       } else {
-        await api.resumeContract(
-          contractId: contract.contractId,
-          revision: contract.revision,
-        );
+        await api.resumeContract(contractId: contract.contractId);
         logStore.addAppLog(
           LogLevel.info,
           'contract',
@@ -932,10 +829,7 @@ class ContractActionsController {
       _setContractPausedOptimistic(contract, pause: false);
 
   Future<void> revokeContract(ContractModel contract) async {
-    await api.revokeContract(
-      contractId: contract.contractId,
-      revision: contract.revision,
-    );
+    await api.revokeContract(contractId: contract.contractId);
     logStore.addAppLog(
       LogLevel.warn,
       'contract',
@@ -945,10 +839,7 @@ class ContractActionsController {
   }
 
   Future<void> deleteContract(ContractModel contract) async {
-    await api.deleteContract(
-      contractId: contract.contractId,
-      revision: contract.revision,
-    );
+    await api.deleteContract(contractId: contract.contractId);
     logStore.addAppLog(
       LogLevel.info,
       'contract',

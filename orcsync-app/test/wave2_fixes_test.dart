@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:flutter/services.dart';
@@ -125,42 +124,22 @@ class _Wave2PlatformIo extends PlatformIoService {
 
 Map<String, dynamic> _makeContractJson({
   required String contractId,
-  int revision = 1,
   required String sourceDeviceId,
   required String targetDeviceId,
   required String state,
   String label = 'Screenshots',
-  String mappingId = 'map_1',
 }) {
-  return {
+  return normalizeTestContractJson({
     'contract_id': contractId,
-    'revision': revision,
     'source_device_id': sourceDeviceId,
     'target_device_id': targetDeviceId,
+    'label': label,
     'state': state,
-    'document_json': jsonEncode({
-      'schema_version': 2,
-      'protocol_version': 1,
-      'contract_id': contractId,
-      'revision': revision,
-      'source_device_id': sourceDeviceId,
-      'target_device_id': targetDeviceId,
-      'source_mappings': [
-        {
-          'mapping_id': mappingId,
-          'label': label,
-          'include_extensions': <String>[],
-          'selection_start_mode': 'include_existing',
-          'rename_policy': 'create_new_entry',
-          'offered_metadata_fields': <String>[],
-        },
-      ],
-      'target_terms': <String, dynamic>{},
-    }),
-    'document_digest': {'algorithm': 'blake3', 'value': 'b' * 64},
-    'activated_at_seq_no': 0,
+    'selection_start_mode': 'include_existing',
+    'rename_policy': 'create_new_entry',
+    'include_extensions': const <String>[],
     'updated_at': '2026-11-29T12:00:00Z',
-  };
+  });
 }
 
 void main() {
@@ -273,10 +252,8 @@ void main() {
         final approveCmd = backend.sentCommands.firstWhere(
           (c) => c['cmd'] == 'target_approve_contract',
         );
-        final endpoints = approveCmd['local_target_endpoints'] as Map<String, dynamic>;
-        final rules = approveCmd['local_routing_rules'] as Map<String, dynamic>;
-        expect(endpoints['map_1'], equals('/home/user/Pictures/Screenshots'));
-        expect((rules['map_1'] as Map)['template'], equals('{rel_dir}/{filename}'));
+        expect(approveCmd['destination_root'], equals('/home/user/Pictures/Screenshots'));
+        expect((approveCmd['routing_rule'] as Map)['template'], equals('{rel_dir}/{filename}'));
       },
     );
 
@@ -342,9 +319,9 @@ void main() {
         final approveCmd = backend.sentCommands.firstWhere(
           (c) => c['cmd'] == 'target_approve_contract',
         );
-        expect((approveCmd['local_target_endpoints'] as Map)['map_1'], equals('default_archive'));
+        expect(approveCmd['destination_root'], equals('default_archive'));
         expect(
-          ((approveCmd['local_routing_rules'] as Map)['map_1'] as Map)['template'],
+          (approveCmd['routing_rule'] as Map)['template'],
           equals('Custom/{yyyy}/{filename}'),
         );
       },
@@ -521,7 +498,7 @@ void main() {
           MaterialApp(
             home: ContractDetailScreen(
               controller: controller,
-              contractKey: 'ctr_rx:1',
+              contractKey: 'ctr_rx',
               onOpenLogs: () {},
             ),
           ),
@@ -708,7 +685,7 @@ void main() {
                 contractId: 'ctr_race',
                 sourceDeviceId: 'dev_phone',
                 targetDeviceId: 'dev_me',
-                state: approved ? 'target_approved' : 'proposed',
+                state: approved ? 'active' : 'proposed',
                 label: 'Screenshots',
               ),
             ],
@@ -721,27 +698,24 @@ void main() {
               ContractLocalPolicyResponseDto(
             contractId: 'ctr_race',
             destinationRoot: '/home/user/Pictures/Screenshots',
-            policies: [
-              ContractLocalRoutingPolicyRecordDto(
-                contractId: 'ctr_race',
-                mappingId: 'map_1',
-                routingRule: const RoutingRuleDto(
-                  templateVersion: 2,
-                  template: '{yyyy}/{yyyy}-{mm}/{filename}',
-                  primaryTimestampField: 'exif.capture_time',
-                  fallbackTimestampFields: ['fs.mtime'],
-                  naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
-                  calendarTimezone: 'UTC',
-                  missingMetadataPolicy:
-                      MissingMetadataPolicyRouteToFallbackDirDto(
-                    value: 'UNSORTED/{filename}',
-                  ),
-                  categoryOverrides: {},
+            policy: ContractLocalRoutingPolicyRecordDto(
+              contractId: 'ctr_race',
+              routingRule: const RoutingRuleDto(
+                templateVersion: 2,
+                template: '{yyyy}/{yyyy}-{mm}/{filename}',
+                primaryTimestampField: 'exif.capture_time',
+                fallbackTimestampFields: ['fs.mtime'],
+                naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+                calendarTimezone: 'UTC',
+                missingMetadataPolicy:
+                    MissingMetadataPolicyRouteToFallbackDirDto(
+                  value: 'UNSORTED/{filename}',
                 ),
-                shareLayoutPreviewWithSender: false,
-                updatedAt: '2026-11-29T12:00:00Z',
+                categoryOverrides: {},
               ),
-            ],
+              shareLayoutPreviewWithSender: false,
+              updatedAt: '2026-11-29T12:00:00Z',
+            ),
           ).toJson();
           return backend.defaultHandle(req);
         }
@@ -778,7 +752,7 @@ void main() {
       await Future.wait([silentFuture, approveFuture]);
 
       // Post-approval state MUST be loaded (not stale 'proposed'!).
-      expect(controller.contracts.first.state, equals('target_approved'));
+      expect(controller.contracts.first.state, equals('active'));
       expect(
         controller.contracts.first.localTargetArchiveRoot,
         equals('/home/user/Pictures/Screenshots'),
@@ -823,7 +797,7 @@ void main() {
       );
       backend.handler = (req) async {
         final cmd = req['cmd']?.toString() ?? '';
-        if (cmd == 'reconcile_peer_contracts' || cmd == 'fetch_peer_contract_revision') {
+        if (cmd == 'reconcile_peer_contracts') {
           return stuckPeerProbe.future;
         }
         return backend.defaultHandle(req);
@@ -850,12 +824,11 @@ void main() {
     });
 
     test(
-      'syncPeerControlPlane skips active contracts, short-circuits failed peers, and probes concurrently',
+      'syncPeerControlPlane reconciles all reachable peers concurrently and updates reachability',
       () async {
         final deadPeerStarted = Completer<void>();
         final livePeerStarted = Completer<void>();
         final releaseReconcile = Completer<void>();
-        final fetchRevisionContracts = <String>[];
 
         final backend = _makeWave2Backend(
           peers: [
@@ -916,36 +889,15 @@ void main() {
             if (pid == 'dev_live') {
               if (!livePeerStarted.isCompleted) livePeerStarted.complete();
               await releaseReconcile.future;
+              backend.contracts[1]['state'] = 'active';
+              backend.contracts[1]['shared_layout_preview'] =
+                  'Photos/{yyyy}/{filename}';
               return {
                 'status': 'contracts_reconciled',
                 'peers_contacted': 1,
-                'contracts_updated': 0,
+                'contracts_updated': 1,
               };
             }
-          }
-          if (cmd == 'fetch_peer_contract_revision') {
-            final cid = req['contract_id']?.toString() ?? '';
-            fetchRevisionContracts.add(cid);
-            return PeerContractRevisionResponseDto(
-              contractId: cid,
-              revision: (req['revision'] as num?)?.toInt() ?? 1,
-              state: ContractStateDto.targetApproved,
-              document: ContractDocumentDto(
-                schemaVersion: 2,
-                protocolVersion: 1,
-                contractId: cid,
-                revision: 1,
-                sourceDeviceId: 'dev_me',
-                targetDeviceId: 'dev_live',
-                sourceMappings: const [],
-                targetTerms: const {},
-              ),
-              digest: ContentDigestDto(
-                algorithm: DigestAlgorithmDto.blake3,
-                value: 'b' * 64,
-              ),
-              sharedLayoutPreview: 'Photos/{yyyy}/{filename}',
-            ).toJson();
           }
           return backend.defaultHandle(req);
         };
@@ -966,13 +918,23 @@ void main() {
         releaseReconcile.complete();
         await syncFuture;
 
-        // Only the live peer's PROPOSED contract is fetched; dead peer is short-circuited
-        // and ACTIVE contracts are never polled during routine control-plane passes.
-        expect(fetchRevisionContracts, equals(['ctr_live_proposed']));
-        final liveProposed = controller.contracts.firstWhere(
+        // Reconcile activates live peer's proposed contract and surfaces shared layout preview in 1-RT.
+        final liveContract = controller.contracts.firstWhere(
           (c) => c.contractId == 'ctr_live_proposed',
         );
-        expect(liveProposed.targetApprovedReadyToConfirm, isTrue);
+        expect(liveContract.state, equals('active'));
+        expect(
+          liveContract.sharedLayoutPreview,
+          equals('Photos/{yyyy}/{filename}'),
+        );
+        expect(
+          controller.peerReachabilityByDeviceId('dev_dead')?.state,
+          equals(PeerReachabilityState.offline),
+        );
+        expect(
+          controller.peerReachabilityByDeviceId('dev_live')?.state,
+          equals(PeerReachabilityState.onlineWifi),
+        );
       },
     );
 
@@ -1037,10 +999,9 @@ void main() {
       await controller.initialize();
       addTearDown(controller.dispose);
 
-      controller.syncingContractKeys.add('ctr_1:1');
-      controller.activeTransfersByContractKey['ctr_1:1'] = const ActiveTransferSnapshotDto(
+      controller.syncingContractKeys.add('ctr_1');
+      controller.activeTransfersByContractKey['ctr_1'] = const ActiveTransferSnapshotDto(
         contractId: 'ctr_1',
-        contractRevision: 1,
         peerDeviceId: 'dev_laptop',
         direction: 'uploading',
         phase: 'transferring',
@@ -1069,7 +1030,7 @@ void main() {
         isTrue,
       );
       expect(controller.activeTransfersByContractKey, isEmpty);
-      expect(controller.syncStatusByContractKey['ctr_1:1'], equals('Waiting for Wi-Fi…'));
+      expect(controller.syncStatusByContractKey['ctr_1'], equals('Waiting for Wi-Fi…'));
       expect(controller.isHighPowerUploadActive, isFalse);
       expect(platformIo.bgServiceCalls.any((c) => !c.highPower), isTrue);
     });

@@ -208,8 +208,7 @@ void main() {
       final approveCmd = backend.sentCommands.firstWhere(
         (c) => c['cmd'] == 'target_approve_contract',
       );
-      final endpoints = approveCmd['local_target_endpoints'] as Map;
-      expect(endpoints['map_1'], pickedSafUri);
+      expect(approveCmd['destination_root'], pickedSafUri);
 
       ctrl.dispose();
     },
@@ -239,7 +238,7 @@ void main() {
         MaterialApp(
           home: ContractDetailScreen(
             controller: ctrl,
-            contractKey: 'ctr_1:1',
+            contractKey: 'ctr_1',
             onOpenLogs: () {},
           ),
         ),

@@ -67,7 +67,7 @@ extension ContractProgressSummaryDtoX on ContractProgressSummaryDto {
 }
 
 extension ActiveTransferSnapshotDtoX on ActiveTransferSnapshotDto {
-  String get contractKey => '$contractId:$contractRevision';
+  String get contractKey => contractId;
   bool get isUploading => direction == 'uploading';
   bool get isDownloading => direction == 'downloading';
 

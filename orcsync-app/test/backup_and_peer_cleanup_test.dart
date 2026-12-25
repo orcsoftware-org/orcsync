@@ -470,7 +470,7 @@ void main() {
       MaterialApp(
         home: ContractDetailScreen(
           controller: controller,
-          contractKey: 'ctr_active_in:1',
+          contractKey: 'ctr_active_in',
           onOpenLogs: () {},
         ),
       ),

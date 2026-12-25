@@ -212,14 +212,14 @@ class PeerActionsController {
       'network',
       'Testing mTLS connection to ${peer.displayName}…',
     );
-    PeerCapabilitiesResponseDto resp;
+    PeerPongResponseDto resp;
     try {
-      resp = await api.queryPeerCapabilities(peerDeviceId: peer.deviceId);
+      resp = await api.pingPeer(peerDeviceId: peer.deviceId);
     } catch (e) {
       if (PeerReachabilityStore.isRetryableNetworkError(e)) {
         await discoverLanPeers(reason: 'peer_unreachable', triggerRefresh: false);
         try {
-          resp = await api.queryPeerCapabilities(peerDeviceId: peer.deviceId);
+          resp = await api.pingPeer(peerDeviceId: peer.deviceId);
         } catch (_) {
           reachability.recordPeerOffline(peer.deviceId);
           if (!isDisposed()) notifyChanged();
@@ -231,7 +231,7 @@ class PeerActionsController {
         rethrow;
       }
     }
-    final availBytes = resp.operationalStatus.availableCapacityBytes;
+    final availBytes = resp.availableCapacityBytes;
     reachability.recordPeerReachable(
       peer.deviceId,
       availableCapacityBytes: availBytes,

@@ -7,35 +7,14 @@ import 'package:orcsync_app/state/app_controller.dart';
 
 import 'helpers/fake_orcsync_backend.dart';
 
-Map<String, dynamic> _peerCapabilitiesOk({
+Map<String, dynamic> _peerPongOk({
   required String peerId,
   required int availableBytes,
 }) {
-  return PeerCapabilitiesResponseDto(
-    targetDeviceId: peerId,
-    manifest: ReceivingCapabilityManifestDto(
-      schemaVersion: 1,
-      generation: 1,
-      supportedProtocolVersions: const [1],
-      supportedRoutingTemplateVersions: const [1, 2],
-      supportedMetadataFields: const ['exif.capture_time'],
-      maxTransferBytes: 10 * 1024 * 1024 * 1024,
-      maxConcurrentTransfers: 4,
-      supportsResumableStaging: true,
-      namingPolicy: const TargetNamingPolicyDto(
-        caseSensitivity: CaseSensitivityDto.caseInsensitivePreserving,
-        unicodeNormalization: UnicodeNormalizationPolicyDto.nfc,
-        maxComponentBytes: 200,
-        maxRelativePathBytes: 1024,
-        rejectWindowsReservedNames: true,
-        rejectTrailingDotsAndSpaces: true,
-      ),
-      availableGuarantees: const [DurabilityGuaranteeDto.atomicVisibility],
-    ),
-    operationalStatus: TargetOperationalStatusDto(
-      availableCapacityBytes: availableBytes,
-      temporarilyPausedBackground: false,
-    ),
+  return PeerPongResponseDto(
+    peerDeviceId: peerId,
+    protocolVersion: 2,
+    availableCapacityBytes: availableBytes,
   ).toJson();
 }
 
@@ -79,16 +58,16 @@ void main() {
         peers: peers,
         handler: (req) async {
           final cmd = req['cmd'] as String?;
-          if (cmd == 'query_peer_capabilities') {
+          if (cmd == 'ping_peer') {
             final pid = req['peer_device_id'] as String;
             if (pid == 'dev_online') {
-              return _peerCapabilitiesOk(
+              return _peerPongOk(
                 peerId: pid,
                 availableBytes: 50 * 1024 * 1024 * 1024,
               );
             }
             if (pid == 'dev_direct') {
-              return _peerCapabilitiesOk(
+              return _peerPongOk(
                 peerId: pid,
                 availableBytes: 12 * 1024 * 1024 * 1024,
               );
@@ -187,8 +166,8 @@ void main() {
         }),
       ],
       handler: (req) async {
-        if (req['cmd'] == 'query_peer_capabilities') {
-          return _peerCapabilitiesOk(
+        if (req['cmd'] == 'ping_peer') {
+          return _peerPongOk(
             peerId: req['peer_device_id'] as String,
             availableBytes: 10 * 1024 * 1024 * 1024,
           );
@@ -210,7 +189,7 @@ void main() {
     await controller.refreshPeerReachability(peerDeviceId: 'dev_online');
 
     final bgProbes = backend.sentCommands
-        .where((c) => c['cmd'] == 'query_peer_capabilities')
+        .where((c) => c['cmd'] == 'ping_peer')
         .toList();
     expect(bgProbes, isEmpty);
 
@@ -219,7 +198,7 @@ void main() {
     await controller.refreshPeerReachability();
 
     final fgProbes = backend.sentCommands
-        .where((c) => c['cmd'] == 'query_peer_capabilities')
+        .where((c) => c['cmd'] == 'ping_peer')
         .toList();
     expect(fgProbes, isNotEmpty);
     expect(
@@ -279,7 +258,7 @@ void main() {
               ],
             };
           }
-          if (cmd == 'query_peer_capabilities') {
+          if (cmd == 'ping_peer') {
             return const {
               'status': 'error',
               'code': 'peer_unavailable',

@@ -226,17 +226,15 @@ class OrcsyncApiClient {
     return res.items;
   }
 
-  Future<PeerCapabilitiesResponseDto> queryPeerCapabilities({
-    required String peerDeviceId,
-  }) async {
-    final res = await _execute<PeerCapabilitiesResponseDto>(
-      QueryPeerCapabilitiesRequestDto(peerDeviceId: peerDeviceId),
-      'peer_capabilities',
+  Future<PeerPongResponseDto> pingPeer({required String peerDeviceId}) async {
+    final res = await _execute<PeerPongResponseDto>(
+      PingPeerRequestDto(peerDeviceId: peerDeviceId),
+      'peer_pong',
     );
     return res;
   }
 
-  Future<List<StoredContractRevisionDto>> listContracts() async {
+  Future<List<ContractRecordDto>> listContracts() async {
     final res = await _execute<ContractsResponseDto>(
       const ListContractsRequestDto(),
       'contracts',
@@ -244,30 +242,12 @@ class OrcsyncApiClient {
     return res.items;
   }
 
-  Future<StoredContractRevisionDto> submitProposalToPeer({
+  Future<ContractRecordDto> submitProposalToPeer({
     required String contractId,
-    required int revision,
   }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      SubmitProposalToPeerRequestDto(
-        contractId: contractId,
-        revision: revision,
-      ),
-      'contract_revision',
-    );
-    return res.value;
-  }
-
-  Future<StoredContractRevisionDto> syncAndConfirmContractWithPeer({
-    required String contractId,
-    required int revision,
-  }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      SyncAndConfirmContractWithPeerRequestDto(
-        contractId: contractId,
-        revision: revision,
-      ),
-      'contract_revision',
+    final res = await _execute<ContractResponseDto>(
+      SubmitProposalToPeerRequestDto(contractId: contractId),
+      'contract',
     );
     return res.value;
   }
@@ -275,7 +255,6 @@ class OrcsyncApiClient {
   Future<RoutingDecisionDto> previewRouting({
     required ContentDigestDto contentDigest,
     required ExtractedMetadataDto metadata,
-    required TargetNamingPolicyDto namingPolicy,
     String? peerId,
     String? peerName,
     required RoutingRuleDto rule,
@@ -287,7 +266,6 @@ class OrcsyncApiClient {
       PreviewRoutingRequestDto(
         contentDigest: contentDigest,
         metadata: metadata,
-        namingPolicy: namingPolicy,
         peerId: peerId,
         peerName: peerName,
         rule: rule,
@@ -413,18 +391,22 @@ class OrcsyncApiClient {
   }
 
   Future<ContractLocalPolicyResponseDto> updateContractLocalPolicy({
+    bool clearMaxAcceptedFileBytes = false,
     CollisionPolicyDto? collisionPolicy,
     required String contractId,
     String? destinationRoot,
+    int? maxAcceptedFileBytes,
     String? presetId,
     RoutingRuleDto? routingRule,
     bool? shareLayoutPreviewWithSender,
   }) async {
     final res = await _execute<ContractLocalPolicyResponseDto>(
       UpdateContractLocalPolicyRequestDto(
+        clearMaxAcceptedFileBytes: clearMaxAcceptedFileBytes,
         collisionPolicy: collisionPolicy,
         contractId: contractId,
         destinationRoot: destinationRoot,
+        maxAcceptedFileBytes: maxAcceptedFileBytes,
         presetId: presetId,
         routingRule: routingRule,
         shareLayoutPreviewWithSender: shareLayoutPreviewWithSender,
@@ -434,124 +416,100 @@ class OrcsyncApiClient {
     return res;
   }
 
-  Future<StoredContractRevisionDto> proposeContract({
-    required Map<String, String> localSourceBindings,
-    required ContractDocumentDto proposal,
+  Future<ContractRecordDto> proposeContract({
+    String? contractId,
+    String? expiresAt,
+    List<String> includeExtensions = const [],
+    required String label,
+    int? maxFileBytes,
+    RenameHandlingPolicyDto renamePolicy =
+        RenameHandlingPolicyDto.renameExisting,
+    SelectionStartModeDto selectionStartMode =
+        SelectionStartModeDto.includeExisting,
+    required String sourceCollectionId,
+    required String targetDeviceId,
   }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
+    final res = await _execute<ContractResponseDto>(
       ProposeContractRequestDto(
-        localSourceBindings: localSourceBindings,
-        proposal: proposal,
+        contractId: contractId,
+        expiresAt: expiresAt,
+        includeExtensions: includeExtensions,
+        label: label,
+        maxFileBytes: maxFileBytes,
+        renamePolicy: renamePolicy,
+        selectionStartMode: selectionStartMode,
+        sourceCollectionId: sourceCollectionId,
+        targetDeviceId: targetDeviceId,
       ),
-      'contract_revision',
+      'contract',
     );
     return res.value;
   }
 
-  Future<StoredContractRevisionDto> targetApproveContract({
+  Future<ContractRecordDto> targetApproveContract({
     CollisionPolicyDto? collisionPolicy,
-    Map<String, RoutingRuleDto> localRoutingRules = const {},
-    required Map<String, String> localTargetEndpoints,
+    required String contractId,
+    String? destinationRoot,
+    int? maxAcceptedFileBytes,
     String? presetId,
-    required ContractDocumentDto proposal,
+    RoutingRuleDto? routingRule,
     bool shareLayoutPreviewWithSender = false,
-    required Map<String, TargetMappingTermsDto> targetTerms,
   }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
+    final res = await _execute<ContractResponseDto>(
       TargetApproveContractRequestDto(
         collisionPolicy: collisionPolicy,
-        localRoutingRules: localRoutingRules,
-        localTargetEndpoints: localTargetEndpoints,
-        presetId: presetId,
-        proposal: proposal,
-        shareLayoutPreviewWithSender: shareLayoutPreviewWithSender,
-        targetTerms: targetTerms,
-      ),
-      'contract_revision',
-    );
-    return res.value;
-  }
-
-  Future<StoredContractRevisionDto> targetRejectContract({
-    required ContractDocumentDto proposal,
-    required String reason,
-  }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      TargetRejectContractRequestDto(proposal: proposal, reason: reason),
-      'contract_revision',
-    );
-    return res.value;
-  }
-
-  Future<StoredContractRevisionDto> sourceConfirmContract({
-    required ContractDocumentDto completedDoc,
-    required ContentDigestDto expectedTargetDigest,
-  }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      SourceConfirmContractRequestDto(
-        completedDoc: completedDoc,
-        expectedTargetDigest: expectedTargetDigest,
-      ),
-      'contract_revision',
-    );
-    return res.value;
-  }
-
-  Future<StoredContractRevisionDto> targetActivateConfirmedContract({
-    required ContentDigestDto confirmedDigest,
-    required String contractId,
-    required int revision,
-  }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      TargetActivateConfirmedContractRequestDto(
-        confirmedDigest: confirmedDigest,
         contractId: contractId,
-        revision: revision,
+        destinationRoot: destinationRoot,
+        maxAcceptedFileBytes: maxAcceptedFileBytes,
+        presetId: presetId,
+        routingRule: routingRule,
+        shareLayoutPreviewWithSender: shareLayoutPreviewWithSender,
       ),
-      'contract_revision',
+      'contract',
     );
     return res.value;
   }
 
-  Future<StoredContractRevisionDto> pauseContract({
+  Future<ContractRecordDto> targetRejectContract({
     required String contractId,
-    required int revision,
+    String reason = '',
   }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      PauseContractRequestDto(contractId: contractId, revision: revision),
-      'contract_revision',
+    final res = await _execute<ContractResponseDto>(
+      TargetRejectContractRequestDto(contractId: contractId, reason: reason),
+      'contract',
     );
     return res.value;
   }
 
-  Future<StoredContractRevisionDto> resumeContract({
-    required String contractId,
-    required int revision,
-  }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      ResumeContractRequestDto(contractId: contractId, revision: revision),
-      'contract_revision',
+  Future<ContractRecordDto> pauseContract({required String contractId}) async {
+    final res = await _execute<ContractResponseDto>(
+      PauseContractRequestDto(contractId: contractId),
+      'contract',
     );
     return res.value;
   }
 
-  Future<StoredContractRevisionDto> revokeContract({
-    required String contractId,
-    required int revision,
-  }) async {
-    final res = await _execute<ContractRevisionResponseDto>(
-      RevokeContractRequestDto(contractId: contractId, revision: revision),
-      'contract_revision',
+  Future<ContractRecordDto> resumeContract({required String contractId}) async {
+    final res = await _execute<ContractResponseDto>(
+      ResumeContractRequestDto(contractId: contractId),
+      'contract',
+    );
+    return res.value;
+  }
+
+  Future<ContractRecordDto> revokeContract({required String contractId}) async {
+    final res = await _execute<ContractResponseDto>(
+      RevokeContractRequestDto(contractId: contractId),
+      'contract',
     );
     return res.value;
   }
 
   Future<ContractDeletedResponseDto> deleteContract({
     required String contractId,
-    required int revision,
   }) async {
     final res = await _execute<ContractDeletedResponseDto>(
-      DeleteContractRequestDto(contractId: contractId, revision: revision),
+      DeleteContractRequestDto(contractId: contractId),
       'contract_deleted',
     );
     return res;
@@ -632,10 +590,9 @@ class OrcsyncApiClient {
 
   Future<TransferRunSummaryDto> runLocalIngestion({
     required String contractId,
-    required int revision,
   }) async {
     final res = await _execute<TransferCompletedResponseDto>(
-      RunLocalIngestionRequestDto(contractId: contractId, revision: revision),
+      RunLocalIngestionRequestDto(contractId: contractId),
       'transfer_completed',
     );
     return res.value;
@@ -643,13 +600,11 @@ class OrcsyncApiClient {
 
   Future<TransferRunSummaryDto> runRemoteIngestion({
     required String contractId,
-    required int revision,
     required String targetAddr,
   }) async {
     final res = await _execute<TransferCompletedResponseDto>(
       RunRemoteIngestionRequestDto(
         contractId: contractId,
-        revision: revision,
         targetAddr: targetAddr,
       ),
       'transfer_completed',
@@ -659,10 +614,9 @@ class OrcsyncApiClient {
 
   Future<ContractProgressSummaryDto> getContractProgress({
     required String contractId,
-    required int revision,
   }) async {
     final res = await _execute<ContractProgressResponseDto>(
-      GetContractProgressRequestDto(contractId: contractId, revision: revision),
+      GetContractProgressRequestDto(contractId: contractId),
       'contract_progress',
     );
     return res.value;
@@ -670,10 +624,9 @@ class OrcsyncApiClient {
 
   Future<List<DeliveryRecordDto>> listDeliveries({
     required String contractId,
-    required int revision,
   }) async {
     final res = await _execute<DeliveriesResponseDto>(
-      ListDeliveriesRequestDto(contractId: contractId, revision: revision),
+      ListDeliveriesRequestDto(contractId: contractId),
       'deliveries',
     );
     return res.items;
@@ -797,20 +750,6 @@ class OrcsyncApiClient {
         contractId: contractId,
       ),
       'migration_status',
-    );
-    return res;
-  }
-
-  Future<PeerContractRevisionResponseDto> fetchPeerContractRevision({
-    required String contractId,
-    required int revision,
-  }) async {
-    final res = await _execute<PeerContractRevisionResponseDto>(
-      FetchPeerContractRevisionRequestDto(
-        contractId: contractId,
-        revision: revision,
-      ),
-      'peer_contract_revision',
     );
     return res;
   }
@@ -1135,13 +1074,11 @@ class OrcsyncApiClient {
   Future<SyncTriggeredResponseDto> triggerSyncNow({
     bool awaitCompletion = false,
     required String contractId,
-    required int revision,
   }) async {
     final res = await _execute<SyncTriggeredResponseDto>(
       TriggerSyncNowRequestDto(
         awaitCompletion: awaitCompletion,
         contractId: contractId,
-        revision: revision,
       ),
       'sync_triggered',
     );

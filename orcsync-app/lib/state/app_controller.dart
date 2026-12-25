@@ -87,13 +87,6 @@ class AppController extends ChangeNotifier {
   Timer? _feedRefreshDebounce;
   Future<void>? _activeRefreshFuture;
   bool _pendingForceRefresh = false;
-  final Map<
-          String,
-          ({
-            bool readyToConfirm,
-            String? pendingTemplate,
-            String? sharedPreview
-          })> _remoteContractHints = {};
 
   bool get _disposed => _lifecycle.disposed;
   bool get _isAppForeground => _lifecycle.isAppForeground;
@@ -159,13 +152,9 @@ class AppController extends ChangeNotifier {
       getContracts: () => contracts,
       peerNameFor: peerNameFor,
       clearContractRuntimeForKeys: (keys) {
-        for (final k in keys) {
-          _remoteContractHints.remove(k);
-        }
         contractActions.clearRuntimeForKeys(keys);
       },
       clearAllRuntimeStateOnImport: () {
-        _remoteContractHints.clear();
         contractActions.clearAllRuntime();
         reachability.clearAll();
         feed.clear();
@@ -406,14 +395,8 @@ class AppController extends ChangeNotifier {
 
   // Derived collections & lookups
   List<ContractModel> get incomingProposals => contracts
-      .where((c) => c.isTargetFor(myDeviceId) && c.state == 'proposed')
-      .toList(growable: false);
-
-  List<ContractModel> get readyToActivateContracts => contracts
       .where((c) =>
-          c.isSourceFor(myDeviceId) &&
-          (c.state == 'needs_confirmation' ||
-              (c.state == 'proposed' && c.targetApprovedReadyToConfirm)))
+          c.isTargetFor(myDeviceId) && c.state == 'proposed' && !c.isExpired)
       .toList(growable: false);
 
   List<ContractModel> get activeOutgoingContracts => contracts
@@ -445,8 +428,7 @@ class AppController extends ChangeNotifier {
 
   /// Combined attention count for the center Sync tab badge (ADR-0007 D1/D3).
   int get syncAttentionCount {
-    final proposalAndConfirmCount =
-        incomingProposals.length + readyToActivateContracts.length;
+    final proposalAndConfirmCount = incomingProposals.length;
     final missingCount = migrationStatusByContractId.values
         .where((m) => m.hasMissing)
         .length;
@@ -632,12 +614,11 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       case CoreEventPayloadContractSyncStateChangedDto(
         :final contractId,
-        :final revision,
         :final phase,
         :final statusText,
         :final error,
       ):
-        final key = '$contractId:$revision';
+        final key = contractId;
         if (phase == SyncRunPhaseDto.scanning ||
             phase == SyncRunPhaseDto.uploading ||
             phase == SyncRunPhaseDto.retrying ||
@@ -915,39 +896,27 @@ class AppController extends ChangeNotifier {
 
       for (final raw in rawContracts) {
         final cid = raw.contractId;
-        final rev = raw.revision;
         final state = raw.state.wireValue;
-        final key = '$cid:$rev';
 
         ContractProgressSummaryDto? prog;
         if (state == 'active' || state == 'paused' || state == 'revoked') {
           try {
-            prog = await api.getContractProgress(
-              contractId: cid,
-              revision: rev,
-            );
+            prog = await api.getContractProgress(contractId: cid);
           } catch (_) {}
         }
-
-        final hint = _remoteContractHints[key];
-        final readyToConfirm =
-            state == 'proposed' && (hint?.readyToConfirm ?? false);
-        final pendingTpl = state == 'proposed' ? hint?.pendingTemplate : null;
-        final sharedPreview = hint?.sharedPreview;
 
         String? localSourceCol;
         String? localTargetRoot;
         ContractLocalPolicyModel? localPolicy;
         try {
           final bDto = await api.getContractBindings(contractId: cid);
-          if (bDto.sourceBindings.isNotEmpty) {
-            localSourceCol = bDto.sourceBindings.values.first;
+          if (bDto.sourceCollectionId != null &&
+              bDto.sourceCollectionId!.isNotEmpty) {
+            localSourceCol = bDto.sourceCollectionId;
           }
-          if (bDto.targetEndpoints.isNotEmpty) {
-            final ep = bDto.targetEndpoints.values.first;
-            if (ep.isNotEmpty && ep != 'default_archive') {
-              localTargetRoot = ep;
-            }
+          final ep = bDto.targetEndpoint;
+          if (ep != null && ep.isNotEmpty && ep != 'default_archive') {
+            localTargetRoot = ep;
           }
         } catch (_) {}
 
@@ -970,12 +939,9 @@ class AppController extends ChangeNotifier {
           ContractModel.fromDto(
             raw,
             progress: prog,
-            targetApprovedReadyToConfirm: readyToConfirm,
-            pendingTargetTemplate: pendingTpl,
             localSourceCollectionId: localSourceCol,
             localTargetArchiveRoot: localTargetRoot,
             localPolicy: localPolicy,
-            sharedLayoutPreview: sharedPreview,
           ),
         );
       }
@@ -988,9 +954,7 @@ class AppController extends ChangeNotifier {
         for (final ctr in contracts)
           if (ctr.localSourceCollectionId != null &&
               ctr.localSourceCollectionId!.isNotEmpty &&
-              ctr.state != 'revoked' &&
-              ctr.state != 'rejected' &&
-              ctr.state != 'expired')
+              !ctr.isDeletable)
             ctr.localSourceCollectionId!,
       };
       collections = deduplicateSourceCollections(
@@ -1044,8 +1008,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Background peer control-plane sync (`reconcile_peer_contracts` + `fetch_peer_contract_revision`
-  /// for outgoing `proposed` contracts ONLY).
+  /// Background peer control-plane sync (`reconcile_peer_contracts`).
   Future<void> syncPeerControlPlane({bool force = false}) async {
     if (_disposed || _isSyncingControlPlane) return;
     final reachablePeers = peers
@@ -1059,7 +1022,6 @@ class AppController extends ChangeNotifier {
 
     _isSyncingControlPlane = true;
     try {
-      final failedPeerIds = <String>{};
       var totalUpdated = 0;
       var reachabilityChanged = false;
 
@@ -1070,7 +1032,6 @@ class AppController extends ChangeNotifier {
               peerDeviceId: peer.deviceId,
             );
             if (rec.peersContacted == 0) {
-              failedPeerIds.add(peer.deviceId);
               if (reachability.recordPeerOffline(peer.deviceId)) {
                 reachabilityChanged = true;
               }
@@ -1086,7 +1047,6 @@ class AppController extends ChangeNotifier {
               }
             }
           } catch (_) {
-            failedPeerIds.add(peer.deviceId);
             if (reachability.recordPeerOffline(peer.deviceId)) {
               reachabilityChanged = true;
             }
@@ -1107,92 +1067,10 @@ class AppController extends ChangeNotifier {
           'Reconciled $totalUpdated sync rule(s) with peers',
         );
         await refreshLocalState(silent: true);
-        if (_disposed) return;
-      }
-
-      final reachablePeerIds = reachablePeers.map((p) => p.deviceId).toSet();
-      final proposedOutgoing = contracts
-          .where((c) =>
-              c.isSourceFor(myDeviceId) &&
-              c.state == 'proposed' &&
-              reachablePeerIds.contains(c.targetDeviceId) &&
-              !failedPeerIds.contains(c.targetDeviceId))
-          .toList(growable: false);
-
-      if (proposedOutgoing.isEmpty) return;
-
-      var hintsChanged = false;
-      await Future.wait(
-        proposedOutgoing.map((c) async {
-          try {
-            final peerRev = await api.fetchPeerContractRevision(
-              contractId: c.contractId,
-              revision: c.revision,
-            );
-            final remoteState = peerRev.state.wireValue;
-            final sharedPreview = peerRev.sharedLayoutPreview;
-            final ready =
-                remoteState == 'target_approved' || remoteState == 'active';
-            final nextHint = (
-              readyToConfirm: ready,
-              pendingTemplate: ready ? sharedPreview : null,
-              sharedPreview: sharedPreview,
-            );
-            final prev = _remoteContractHints[c.key];
-            if (prev == null ||
-                prev.readyToConfirm != nextHint.readyToConfirm ||
-                prev.pendingTemplate != nextHint.pendingTemplate ||
-                prev.sharedPreview != nextHint.sharedPreview) {
-              _remoteContractHints[c.key] = nextHint;
-              hintsChanged = true;
-            }
-          } on OrcsyncBackendException catch (e) {
-            if (e.code == 'not_found') {
-              try {
-                await api.submitProposalToPeer(
-                  contractId: c.contractId,
-                  revision: c.revision,
-                );
-                logStore.addAppLog(
-                  LogLevel.info,
-                  'contract',
-                  'Delivered pending sync "${c.mappingLabel}" to ${peerNameFor(c.targetDeviceId)}',
-                );
-              } catch (_) {}
-            }
-          } catch (_) {}
-        }),
-      );
-
-      if (hintsChanged && !_disposed) {
-        await refreshLocalState(silent: true);
       }
     } finally {
       _isSyncingControlPlane = false;
     }
-  }
-
-  /// Explicitly fetches remote layout preview on demand (e.g. when opening a contract detail view).
-  Future<void> refreshContractSharedPreview(ContractModel contract) async {
-    if (_disposed || !contract.isSourceFor(myDeviceId)) return;
-    try {
-      final peerRev = await api.fetchPeerContractRevision(
-        contractId: contract.contractId,
-        revision: contract.revision,
-      );
-      final remoteState = peerRev.state.wireValue;
-      final sharedPreview = peerRev.sharedLayoutPreview;
-      final ready = contract.state == 'proposed' &&
-          (remoteState == 'target_approved' || remoteState == 'active');
-      _remoteContractHints[contract.key] = (
-        readyToConfirm: ready,
-        pendingTemplate: ready ? sharedPreview : null,
-        sharedPreview: sharedPreview,
-      );
-      if (!_disposed) {
-        await refreshLocalState(silent: true);
-      }
-    } catch (_) {}
   }
 
   Future<void> cancelActiveTransfers() async {
@@ -1517,9 +1395,6 @@ class AppController extends ChangeNotifier {
     String reason = 'Declined by user',
   }) =>
       contractActions.declineIncomingSync(contract, reason: reason);
-
-  Future<ConfirmSyncResult> confirmAndActivateSync(ContractModel contract) =>
-      contractActions.confirmAndActivateSync(contract);
 
   Future<SyncRunResult> syncNow(
     ContractModel contract, {

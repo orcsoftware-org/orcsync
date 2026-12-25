@@ -332,7 +332,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     if (hasActiveTransfer) return true;
 
     final hasUrgentRule = peerContracts.any((c) {
-      if (c.state == 'proposed' || c.state == 'needs_confirmation') return true;
+      if (c.state == 'proposed' && !c.isExpired) return true;
       if ((c.progress?.failedCount ?? 0) > 0) return true;
       final mig = controller.migrationStatusByContractId[c.contractId];
       if (mig != null && mig.needsAttention) return true;

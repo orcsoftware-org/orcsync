@@ -245,74 +245,6 @@ class _SyncScreenState extends State<SyncScreen> {
     }
   }
 
-  Future<void> _openActivateDialog(ContractModel contract) async {
-    final targetName = widget.controller.peerNameFor(contract.targetDeviceId);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Activate Sync'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('$targetName approved "${contract.mappingLabel}".'),
-            if (contract.routingTemplate != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Destination organization:',
-                style: Theme.of(ctx).textTheme.labelMedium,
-              ),
-              const SizedBox(height: 4),
-              OrcWell(
-                child: Text(
-                  contract.routingTemplate!,
-                  style: OrcTypography.mono(fontSize: 12),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            const Text('Confirm to activate this sync rule on both devices.'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Later'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirm & Start'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      try {
-        final res = await widget.controller.confirmAndActivateSync(contract);
-        if (mounted) {
-          if (res.confirmedOnPeer) {
-            showAppSnack(context, '"${contract.mappingLabel}" is now active!');
-          } else {
-            showAppSnack(
-              context,
-              '"${contract.mappingLabel}" activated locally, but $targetName couldn\'t be reached to confirm.',
-              isError: true,
-            );
-          }
-        }
-      } catch (e) {
-        if (mounted) {
-          showAppSnack(
-            context,
-            ErrorTranslator.translate(e, peerName: targetName).detail,
-            isError: true,
-          );
-        }
-      }
-    }
-  }
-
   Future<void> _declineProposal(ContractModel contract) async {
     try {
       await widget.controller.declineIncomingSync(contract);
@@ -397,8 +329,7 @@ class _SyncScreenState extends State<SyncScreen> {
     final openFeedProposalContracts = <String>{
       for (final ev in c.feedEvents)
         if (ev.isOpen &&
-            (ev.eventKind == 'proposal_incoming' ||
-                ev.eventKind == 'proposal_countered') &&
+            ev.eventKind == 'proposal_incoming' &&
             ev.contractId != null)
           ev.contractId!,
     };
@@ -412,9 +343,6 @@ class _SyncScreenState extends State<SyncScreen> {
 
     final unrepresentedProposals = c.incomingProposals
         .where((p) => !openFeedProposalContracts.contains(p.contractId))
-        .toList(growable: false);
-    final unrepresentedReady = c.readyToActivateContracts
-        .where((r) => !openFeedProposalContracts.contains(r.contractId))
         .toList(growable: false);
     final pinnedMigrations = c.contracts
         .where((x) {
@@ -437,7 +365,6 @@ class _SyncScreenState extends State<SyncScreen> {
 
     final hasAnyContent = liveTransfers.isNotEmpty ||
         unrepresentedProposals.isNotEmpty ||
-        unrepresentedReady.isNotEmpty ||
         pinnedMigrations.isNotEmpty ||
         feedItems.isNotEmpty ||
         c.bannerError != null;
@@ -607,73 +534,6 @@ class _SyncScreenState extends State<SyncScreen> {
       );
     }
 
-    for (final ready in unrepresentedReady) {
-      final peerName = c.peerNameFor(ready.targetDeviceId);
-      final title = ready.state == 'needs_confirmation' &&
-              ready.maxAcceptedFileBytes != null
-          ? '$peerName accepted "${ready.mappingLabel}" with a ${formatBytes(ready.maxAcceptedFileBytes!)} file limit'
-          : '$peerName accepted "${ready.mappingLabel}"';
-      children.add(
-        SpatialAlignBox(
-          direction: SyncFeedDirectionDto.outgoing,
-          child: OrcCard(
-            key: Key('pinned_counter_${ready.contractId}'),
-            tone: OrcCardTone.attention,
-            margin: const EdgeInsets.only(bottom: 10),
-            onTap: () => _openContractDetail(ready),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const OrcStatusLed(color: OrcLedColor.amber, size: 8.5),
-                    const SizedBox(width: 8),
-                    const Flexible(
-                      child: OrcPill(
-                        label: 'Needs Confirmation',
-                        tone: OrcPillTone.amber,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14.5,
-                    color: t.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    OrcButton(
-                      label: 'Review & Confirm',
-                      variant: OrcButtonVariant.primary,
-                      size: OrcButtonSize.xs,
-                      onPressed: () => _openActivateDialog(ready),
-                    ),
-                    if (widget.onFocusDevice != null)
-                      OrcButton(
-                        label: peerName,
-                        icon: Icons.devices_outlined,
-                        variant: OrcButtonVariant.steel,
-                        size: OrcButtonSize.xs,
-                        onPressed: () =>
-                            widget.onFocusDevice!(ready.targetDeviceId),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
     // Active / attention migrations not already represented in the feed
     for (final contract in pinnedMigrations) {
       final status = c.migrationStatusByContractId[contract.contractId]!;
@@ -814,8 +674,6 @@ class _SyncScreenState extends State<SyncScreen> {
                   : null,
               onDeclineProposal:
                   contract != null ? () => _declineProposal(contract) : null,
-              onConfirmCounterProposal:
-                  contract != null ? () => _openActivateDialog(contract) : null,
               onRetryError: contract != null && contract.isSourceFor(myId)
                   ? () => _runSync(contract)
                   : null,

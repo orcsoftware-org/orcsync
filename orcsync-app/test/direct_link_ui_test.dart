@@ -124,7 +124,7 @@ void main() {
                   updatedAt: '2026-12-01T12:00:00Z',
                 ),
               ).toJson();
-            case 'query_peer_capabilities':
+            case 'ping_peer':
               return const {
                 'status': 'error',
                 'code': 'peer_unavailable',
@@ -485,7 +485,7 @@ void main() {
               items: ['dev_phone'],
             ).toJson();
           }
-          if (req['cmd'] == 'query_peer_capabilities') {
+          if (req['cmd'] == 'ping_peer') {
             return const {
               'status': 'error',
               'code': 'peer_unavailable',
@@ -579,36 +579,12 @@ void main() {
                       ]
                     : const [],
               ).toJson();
-            case 'query_peer_capabilities':
+            case 'ping_peer':
               final pid = req['peer_device_id'] as String;
-              return PeerCapabilitiesResponseDto(
-                targetDeviceId: pid,
-                manifest: ReceivingCapabilityManifestDto(
-                  schemaVersion: 1,
-                  generation: 1,
-                  supportedProtocolVersions: const [1],
-                  supportedRoutingTemplateVersions: const [1, 2],
-                  supportedMetadataFields: const ['exif.capture_time'],
-                  maxTransferBytes: 10 * 1024 * 1024 * 1024,
-                  maxConcurrentTransfers: 4,
-                  supportsResumableStaging: true,
-                  namingPolicy: const TargetNamingPolicyDto(
-                    caseSensitivity:
-                        CaseSensitivityDto.caseInsensitivePreserving,
-                    unicodeNormalization: UnicodeNormalizationPolicyDto.nfc,
-                    maxComponentBytes: 200,
-                    maxRelativePathBytes: 1024,
-                    rejectWindowsReservedNames: true,
-                    rejectTrailingDotsAndSpaces: true,
-                  ),
-                  availableGuarantees: const [
-                    DurabilityGuaranteeDto.atomicVisibility,
-                  ],
-                ),
-                operationalStatus: const TargetOperationalStatusDto(
-                  availableCapacityBytes: 8 * 1024 * 1024 * 1024,
-                  temporarilyPausedBackground: false,
-                ),
+              return PeerPongResponseDto(
+                peerDeviceId: pid,
+                protocolVersion: 2,
+                availableCapacityBytes: 8 * 1024 * 1024 * 1024,
               ).toJson();
             default:
               return backend.defaultHandle(req);

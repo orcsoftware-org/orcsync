@@ -210,7 +210,7 @@ void main() {
       MaterialApp(
         home: ContractDetailScreen(
           controller: controller,
-          contractKey: 'ctr_inc:1',
+          contractKey: 'ctr_inc',
           onOpenLogs: () {},
         ),
       ),
@@ -247,7 +247,7 @@ void main() {
       MaterialApp(
         home: ContractDetailScreen(
           controller: controller,
-          contractKey: 'ctr_new_only:1',
+          contractKey: 'ctr_new_only',
           onOpenLogs: () {},
         ),
       ),

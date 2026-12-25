@@ -462,11 +462,10 @@ void main() {
         receivedSummaries: [
           {
             'contract_id': 'ctr_expired',
-            'contract_revision': 1,
             'sync_name': 'Old Expired',
             'source_device_id': 'dev_pc',
             'source_device_name': 'Laptop',
-            'contract_state': 'expired',
+            'contract_state': 'rejected',
             'destination_root': '/storage/emulated/0/Download/Shared',
             'total_files': 4,
             'last_sync_added_files': 4,

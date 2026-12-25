@@ -720,7 +720,7 @@ void main() {
               contractsUpdated: 0,
             ).toJson();
           }
-          if (req['cmd'] == 'query_peer_capabilities') {
+          if (req['cmd'] == 'ping_peer') {
             return probeGate.future;
           }
           return backend.defaultHandle(req);
@@ -765,31 +765,10 @@ void main() {
 
       // Complete probe -> peer turns Online and top-bar refresh button returns
       probeGate.complete(
-        PeerCapabilitiesResponseDto(
-          targetDeviceId: 'dev_peer_1',
-          manifest: ReceivingCapabilityManifestDto(
-            schemaVersion: 1,
-            generation: 1,
-            supportedProtocolVersions: const [1],
-            supportedRoutingTemplateVersions: const [1, 2],
-            supportedMetadataFields: const ['exif.capture_time'],
-            maxTransferBytes: 10 * 1024 * 1024 * 1024,
-            maxConcurrentTransfers: 4,
-            supportsResumableStaging: true,
-            namingPolicy: const TargetNamingPolicyDto(
-              caseSensitivity: CaseSensitivityDto.caseInsensitivePreserving,
-              unicodeNormalization: UnicodeNormalizationPolicyDto.nfc,
-              maxComponentBytes: 200,
-              maxRelativePathBytes: 1024,
-              rejectWindowsReservedNames: true,
-              rejectTrailingDotsAndSpaces: true,
-            ),
-            availableGuarantees: const [DurabilityGuaranteeDto.atomicVisibility],
-          ),
-          operationalStatus: const TargetOperationalStatusDto(
-            availableCapacityBytes: 10 * 1024 * 1024 * 1024,
-            temporarilyPausedBackground: false,
-          ),
+        const PeerPongResponseDto(
+          peerDeviceId: 'dev_peer_1',
+          protocolVersion: 2,
+          availableCapacityBytes: 10 * 1024 * 1024 * 1024,
         ).toJson(),
       );
       await tester.pumpAndSettle();
@@ -985,7 +964,7 @@ void main() {
           label: 'Beta Second',
           state: 'paused',
         ),
-        'status': 'contract_revision',
+        'status': 'contract',
       });
       await tester.pumpAndSettle();
       expect(controller.contracts[1].state, 'paused');
@@ -1545,9 +1524,8 @@ void main() {
       final proposeCmd = backend.sentCommands.firstWhere(
         (c) => c['cmd'] == 'propose_contract',
       );
-      final propMappings = (proposeCmd['proposal'] as Map)['source_mappings'] as List;
-      expect((propMappings.first as Map)['rename_policy'], 'rename_existing');
-      expect((propMappings.first as Map)['max_file_bytes'], isNull);
+      expect(proposeCmd['rename_policy'], 'rename_existing');
+      expect(proposeCmd['max_file_bytes'], isNull);
 
       // 2. ApproveContractScreen with sender maxFileBytes = 500 MB:
       //    - Defaults to preset_keep_folders ({rel_dir}/{filename})
@@ -1604,10 +1582,8 @@ void main() {
       );
       expect(approveCmd['preset_id'], 'preset_keep_folders');
       expect(approveCmd['collision_policy'], 'replace');
-      final rules = approveCmd['local_routing_rules'] as Map<String, dynamic>;
-      expect((rules['map_1'] as Map)['template'], '{rel_dir}/{filename}');
-      final terms = approveCmd['target_terms'] as Map<String, dynamic>;
-      expect((terms['map_1'] as Map)['max_accepted_file_bytes'], senderLimit);
+      expect((approveCmd['routing_rule'] as Map)['template'], '{rel_dir}/{filename}');
+      expect(approveCmd['max_accepted_file_bytes'], senderLimit);
 
       controller.dispose();
     },
@@ -1764,7 +1740,7 @@ void main() {
           theme: OrcTheme.dark(),
           home: ContractDetailScreen(
             controller: controller,
-            contractKey: 'ctr_cam_1:1',
+            contractKey: 'ctr_cam_1',
             onOpenLogs: () {},
           ),
         ),
@@ -1952,15 +1928,18 @@ void main() {
         handler: (req) async {
           final cmd = req['cmd'] as String?;
           if (cmd == 'propose_contract') {
-            final prop = Map<String, dynamic>.from(req['proposal'] as Map);
             backend.contracts.add(
               normalizeTestContractJson({
-                'contract_id': prop['contract_id'],
-                'revision': prop['revision'],
-                'source_device_id': prop['source_device_id'],
-                'target_device_id': prop['target_device_id'],
+                'contract_id': req['contract_id'],
+                'source_device_id': backend.deviceId,
+                'target_device_id': req['target_device_id'],
+                'label': req['label'],
+                'selection_start_mode': req['selection_start_mode'],
+                'rename_policy': req['rename_policy'],
+                'include_extensions': req['include_extensions'] ?? const <String>[],
+                'max_file_bytes': req['max_file_bytes'],
+                'expires_at': req['expires_at'],
                 'state': 'proposed',
-                'document_json': jsonEncode(prop),
               }),
             );
             return backend.defaultHandle(req);
@@ -2136,10 +2115,13 @@ void main() {
   );
 
   test(
-    'confirmAndActivateSync returns activatedLocally=true when remote ConfirmContractRevision fails after local commit',
+    'Protocol v2: expired proposed invite is marked isExpired + isDeletable and excluded from incomingProposals',
     () async {
-      late FakeOrcsyncBackend backend;
-      backend = FakeOrcsyncBackend(
+      final pastIso = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(hours: 2))
+          .toIso8601String();
+      final backend = FakeOrcsyncBackend(
         peers: [
           normalizeTestPeerJson({
             'device_id': 'dev_win',
@@ -2149,27 +2131,15 @@ void main() {
           }),
         ],
         contracts: [
-          _contractJson(
-            contractId: 'ctr_confirm_partial',
-            sourceDeviceId: 'dev_me',
-            targetDeviceId: 'dev_win',
-            label: 'Docs',
-            state: 'needs_confirmation',
-          ),
+          normalizeTestContractJson({
+            'contract_id': 'ctr_expired_v2',
+            'source_device_id': 'dev_win',
+            'target_device_id': 'dev_me',
+            'label': 'Old Invite',
+            'state': 'proposed',
+            'expires_at': pastIso,
+          }),
         ],
-        handler: (req) async {
-          if (req['cmd'] == 'sync_and_confirm_contract_with_peer') {
-            // Simulate step 2 persisting 'active' locally before step 3 remote confirm fails.
-            backend.contracts[0]['state'] = 'active';
-            return const {
-              'status': 'error',
-              'code': 'peer_unavailable',
-              'disposition': 'retryable',
-              'message': 'Peer unreachable during ConfirmContractRevision',
-            };
-          }
-          return backend.defaultHandle(req);
-        },
       );
 
       final controller = AppController(
@@ -2178,12 +2148,13 @@ void main() {
       );
       await controller.initialize();
 
-      final result = await controller.confirmAndActivateSync(
-        controller.contracts.first,
-      );
-      expect(result.activatedLocally, isTrue);
-      expect(result.confirmedOnPeer, isFalse);
-      expect(controller.contracts.first.state, equals('active'));
+      expect(controller.contracts, hasLength(1));
+      final ctr = controller.contracts.first;
+      expect(ctr.state, equals('proposed'));
+      expect(ctr.isExpired, isTrue);
+      expect(ctr.isDeletable, isTrue);
+      expect(ctr.friendlyStateLabel, equals('Expired'));
+      expect(controller.incomingProposals, isEmpty);
 
       controller.dispose();
     },

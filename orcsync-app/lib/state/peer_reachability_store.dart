@@ -466,13 +466,12 @@ class PeerReachabilityStore {
           if (isDisposed() || !isAppForeground()) return;
           try {
             final resp = await api
-                .queryPeerCapabilities(peerDeviceId: peer.deviceId)
+                .pingPeer(peerDeviceId: peer.deviceId)
                 .timeout(const Duration(seconds: 4));
             if (isDisposed()) return;
             recordPeerReachable(
               peer.deviceId,
-              availableCapacityBytes:
-                  resp.operationalStatus.availableCapacityBytes,
+              availableCapacityBytes: resp.availableCapacityBytes,
               activeEndpoint: directLinkEndpointsByPeerId[peer.deviceId] ??
                   peer.endpointAddr,
             );
@@ -502,13 +501,12 @@ class PeerReachabilityStore {
             if (isDisposed() || !isAppForeground()) return;
             try {
               final resp = await api
-                  .queryPeerCapabilities(peerDeviceId: peer.deviceId)
+                  .pingPeer(peerDeviceId: peer.deviceId)
                   .timeout(const Duration(seconds: 4));
               if (isDisposed()) return;
               recordPeerReachable(
                 peer.deviceId,
-                availableCapacityBytes:
-                    resp.operationalStatus.availableCapacityBytes,
+                availableCapacityBytes: resp.availableCapacityBytes,
                 activeEndpoint: directLinkEndpointsByPeerId[peer.deviceId] ??
                     peer.endpointAddr,
               );

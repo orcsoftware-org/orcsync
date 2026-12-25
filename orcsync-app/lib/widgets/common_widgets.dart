@@ -50,12 +50,12 @@ class StatusPill extends StatelessWidget {
     }
   }
 
-  factory StatusPill.forContractState(String state, {bool readyToActivate = false}) {
-    if (state == 'proposed' && readyToActivate) {
+  factory StatusPill.forContractState(String state, {bool isExpired = false}) {
+    if (state == 'proposed' && isExpired) {
       return const StatusPill(
-        label: 'Ready to Activate',
-        color: Color(0xFF0284C7),
-        icon: Icons.verified_outlined,
+        label: 'Expired',
+        color: Color(0xFF64748B),
+        icon: Icons.timer_off_outlined,
       );
     }
     switch (state) {
@@ -70,24 +70,6 @@ class StatusPill extends StatelessWidget {
           label: 'Pending Approval',
           color: Color(0xFFD97706),
           icon: Icons.hourglass_top_rounded,
-        );
-      case 'needs_confirmation':
-        return const StatusPill(
-          label: 'Needs Confirmation',
-          color: Color(0xFF0284C7),
-          icon: Icons.rule_outlined,
-        );
-      case 'expired':
-        return const StatusPill(
-          label: 'Expired',
-          color: Color(0xFF64748B),
-          icon: Icons.timer_off_outlined,
-        );
-      case 'target_approved':
-        return const StatusPill(
-          label: 'Approved',
-          color: Color(0xFF0284C7),
-          icon: Icons.check,
         );
       case 'paused':
         return const StatusPill(

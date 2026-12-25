@@ -270,10 +270,8 @@ class _FoldersScreenState extends State<FoldersScreen> {
   }
 
   static int _contractPriority(String state) => switch (state) {
-        'active' => 5,
-        'paused' => 4,
-        'target_approved' => 3,
-        'needs_confirmation' => 2,
+        'active' => 3,
+        'paused' => 2,
         'proposed' => 1,
         _ => 0,
       };
@@ -628,13 +626,15 @@ class _FoldersScreenState extends State<FoldersScreen> {
   String _deviceRuleSubtitle(ContractModel c, {required String folderTitle}) {
     final committed = c.progress?.committedCount ?? 0;
     final failed = c.progress?.failedCount ?? 0;
-    final stateStr = switch (c.state) {
-      'proposed' => 'Waiting for approval',
-      'needs_confirmation' => 'Needs confirmation',
-      'target_approved' => 'Activating…',
-      'paused' => 'Paused • $committed files',
-      _ => failed > 0 ? '$failed failed • $committed synced' : '$committed files synced',
-    };
+    final stateStr = c.isExpired
+        ? 'Expired'
+        : switch (c.state) {
+            'proposed' => 'Waiting for approval',
+            'paused' => 'Paused • $committed files',
+            _ => failed > 0
+                ? '$failed failed • $committed synced'
+                : '$committed files synced',
+          };
     if (c.mappingLabel.isNotEmpty && c.mappingLabel != folderTitle) {
       return '${c.mappingLabel} • $stateStr';
     }

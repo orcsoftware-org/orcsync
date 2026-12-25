@@ -5,42 +5,71 @@ import 'dart:io';
 import 'package:orcsync_app/backend/orcsync_backend.dart';
 import 'package:orcsync_app/models/orcsync_models.dart';
 
-/// Builds a valid [StoredContractRevisionDto]-backed [ContractModel] for tests.
+/// Builds a valid [ContractRecordDto]-backed [ContractModel] for tests.
 ContractModel makeTestContractModel({
   required String contractId,
-  int revision = 1,
   required String sourceDeviceId,
   required String targetDeviceId,
   ContractStateDto state = ContractStateDto.proposed,
-  required String documentJson,
+  String? label,
+  String? documentJson,
   String updatedAt = '2026-11-28T09:00:00Z',
 }) {
-  return ContractModel.fromDto(
-    StoredContractRevisionDto(
-      contractId: contractId,
-      revision: revision,
-      sourceDeviceId: sourceDeviceId,
-      targetDeviceId: targetDeviceId,
-      documentJson: documentJson,
-      documentDigest: ContentDigestDto(
-        algorithm: DigestAlgorithmDto.blake3,
-        value: 'a' * 64,
-      ),
-      state: state,
-      activatedAtSeqNo: 0,
-      updatedAt: updatedAt,
-    ),
-  );
+  final normalized = normalizeTestContractJson({
+    'contract_id': contractId,
+    'source_device_id': sourceDeviceId,
+    'target_device_id': targetDeviceId,
+    'state': state.wireValue,
+    'label': ?label,
+    'document_json': ?documentJson,
+    'updated_at': updatedAt,
+  });
+  return ContractModel.fromDto(ContractRecordDto.fromJson(normalized));
 }
 
-/// Ensures a raw test map has all required Rust wire fields for a
-/// [StoredContractRevisionDto] without forcing every test to repeat boilerplate.
+/// Ensures a raw test map has all required Rust wire fields for a Protocol v2
+/// [ContractRecordDto] (automatically extracting flat fields from any legacy
+/// `document_json` test fixture).
 Map<String, dynamic> normalizeTestContractJson(Map<String, dynamic> raw) {
   final out = Map<String, dynamic>.from(raw);
-  out.putIfAbsent(
-    'document_digest',
-    () => {'algorithm': 'blake3', 'value': 'a' * 64},
-  );
+  if (out['document_json'] is String) {
+    try {
+      final doc = jsonDecode(out['document_json'] as String);
+      if (doc is Map) {
+        if (doc['expires_at'] != null) {
+          out.putIfAbsent('expires_at', () => doc['expires_at']);
+        }
+        final mappings = doc['source_mappings'];
+        if (mappings is List && mappings.isNotEmpty && mappings.first is Map) {
+          final m = mappings.first as Map;
+          if (m['label'] != null) out.putIfAbsent('label', () => m['label']);
+          if (m['selection_start_mode'] != null) {
+            out.putIfAbsent(
+              'selection_start_mode',
+              () => m['selection_start_mode'],
+            );
+          }
+          if (m['rename_policy'] != null) {
+            out.putIfAbsent('rename_policy', () => m['rename_policy']);
+          }
+          if (m['include_extensions'] != null) {
+            out.putIfAbsent(
+              'include_extensions',
+              () => m['include_extensions'],
+            );
+          }
+          if (m['max_file_bytes'] != null) {
+            out.putIfAbsent('max_file_bytes', () => m['max_file_bytes']);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  out.putIfAbsent('protocol_version', () => 2);
+  out.putIfAbsent('label', () => 'Sync');
+  out.putIfAbsent('selection_start_mode', () => 'include_existing');
+  out.putIfAbsent('rename_policy', () => 'rename_existing');
+  out.putIfAbsent('include_extensions', () => const <String>[]);
   out.putIfAbsent('activated_at_seq_no', () => 0);
   out.putIfAbsent('updated_at', () => '2026-11-28T09:00:00Z');
   return out;
@@ -538,14 +567,26 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
         final cid = req['contract_id']?.toString() ?? '';
         final rawB = bindingsByContract[cid];
         if (rawB != null) {
-          return {'status': 'contract_bindings', 'contract_id': cid, ...rawB};
+          String? srcCol = rawB['source_collection_id']?.toString();
+          String? tgtEp = rawB['target_endpoint']?.toString();
+          if (srcCol == null && rawB['source_bindings'] is Map) {
+            final sb = rawB['source_bindings'] as Map;
+            if (sb.isNotEmpty) srcCol = sb.values.first?.toString();
+          }
+          if (tgtEp == null && rawB['target_endpoints'] is Map) {
+            final te = rawB['target_endpoints'] as Map;
+            if (te.isNotEmpty) tgtEp = te.values.first?.toString();
+          }
+          return ContractBindingsResponseDto(
+            contractId: cid,
+            sourceCollectionId: srcCol,
+            targetEndpoint: tgtEp,
+          ).toJson();
         }
         return ContractBindingsResponseDto(
           contractId: cid,
-          sourceBindings: const {},
-          targetEndpoints: currentContractTargetRoot != null
-              ? {'map_1': currentContractTargetRoot!}
-              : const {},
+          sourceCollectionId: null,
+          targetEndpoint: currentContractTargetRoot,
         ).toJson();
       case 'get_contract_local_policy':
         final cid = req['contract_id']?.toString() ?? '';
@@ -553,22 +594,22 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
             ContractLocalPolicyResponseDto(
               contractId: cid,
               destinationRoot: currentContractTargetRoot,
-              policies: const [],
+              policy: null,
             ).toJson();
       case 'update_contract_local_policy':
         final cid = req['contract_id']?.toString() ?? '';
         return ContractLocalPolicyResponseDto(
           contractId: cid,
           destinationRoot: req['destination_root']?.toString(),
-          policies: const [],
+          policy: null,
         ).toJson();
       case 'get_contract_progress':
         final cid = req['contract_id']?.toString() ?? '';
         final rawP = progressByContract[cid];
         if (rawP != null) {
           return {
+            'status': 'contract_progress',
             'contract_id': cid,
-            'contract_revision': req['revision'] ?? 1,
             'contiguous_acknowledged_watermark_seq': 0,
             'committed_count': 0,
             'pending_count': 0,
@@ -581,7 +622,6 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
         return ContractProgressResponseDto(
           ContractProgressSummaryDto(
             contractId: cid,
-            contractRevision: (req['revision'] as num?)?.toInt() ?? 1,
             contiguousAcknowledgedWatermarkSeq: 0,
             committedCount: defaultCommittedCount,
             pendingCount: 0,
@@ -666,19 +706,22 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
         return SafSubfolderResolvedResponseDto(
           documentUri: '$root/document/primary%3ADocuments%2FOrcsync%2F$sub',
         ).toJson();
+      case 'ping_peer':
+        return PeerPongResponseDto(
+          peerDeviceId: req['peer_device_id']?.toString() ?? 'dev_peer',
+          protocolVersion: 2,
+          availableCapacityBytes: availableArchiveBytes,
+        ).toJson();
       case 'target_approve_contract':
-        final prop = req['proposal'] as Map<String, dynamic>? ?? const {};
-        return ContractRevisionResponseDto(
-          StoredContractRevisionDto(
-            contractId: prop['contract_id']?.toString() ?? 'ctr_1',
-            revision: (prop['revision'] as num?)?.toInt() ?? 1,
-            sourceDeviceId: prop['source_device_id']?.toString() ?? 'dev_src',
-            targetDeviceId: prop['target_device_id']?.toString() ?? deviceId,
-            documentJson: '{}',
-            documentDigest: ContentDigestDto(
-              algorithm: DigestAlgorithmDto.blake3,
-              value: 'a' * 64,
-            ),
+        return ContractResponseDto(
+          ContractRecordDto(
+            contractId: req['contract_id']?.toString() ?? 'ctr_1',
+            protocolVersion: 2,
+            sourceDeviceId: 'dev_src',
+            targetDeviceId: deviceId,
+            label: 'Sync',
+            selectionStartMode: SelectionStartModeDto.includeExisting,
+            renamePolicy: RenameHandlingPolicyDto.renameExisting,
             state: ContractStateDto.active,
             activatedAtSeqNo: 0,
             updatedAt: '2026-11-30T00:00:00Z',
@@ -686,22 +729,19 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
         ).toJson();
       case 'propose_contract':
       case 'submit_proposal_to_peer':
-      case 'sync_and_confirm_contract_with_peer':
       case 'pause_contract':
       case 'resume_contract':
       case 'revoke_contract':
       case 'target_reject_contract':
-        return ContractRevisionResponseDto(
-          StoredContractRevisionDto(
+        return ContractResponseDto(
+          ContractRecordDto(
             contractId: req['contract_id']?.toString() ?? 'ctr_1',
-            revision: (req['revision'] as num?)?.toInt() ?? 1,
+            protocolVersion: 2,
             sourceDeviceId: deviceId,
-            targetDeviceId: 'dev_peer',
-            documentJson: '{}',
-            documentDigest: ContentDigestDto(
-              algorithm: DigestAlgorithmDto.blake3,
-              value: 'a' * 64,
-            ),
+            targetDeviceId: req['target_device_id']?.toString() ?? 'dev_peer',
+            label: req['label']?.toString() ?? 'Sync',
+            selectionStartMode: SelectionStartModeDto.includeExisting,
+            renamePolicy: RenameHandlingPolicyDto.renameExisting,
             state: ContractStateDto.active,
             activatedAtSeqNo: 0,
             updatedAt: '2026-11-30T00:00:00Z',
@@ -710,7 +750,6 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
       case 'delete_contract':
         return ContractDeletedResponseDto(
           contractId: req['contract_id']?.toString() ?? 'ctr_1',
-          revision: (req['revision'] as num?)?.toInt() ?? 1,
         ).toJson();
       case 'update_contract_target_root':
         currentContractTargetRoot = req['archive_root']?.toString() ?? '';
@@ -727,7 +766,6 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
                 request: ContractRefreshRequestRecordDto(
                   refreshRequestId: 'rfr_1',
                   contractId: req['contract_id']?.toString() ?? 'ctr_1',
-                  contractRevision: 1,
                   peerDeviceId: 'dev_sender',
                   direction: 'receiver_requested',
                   status: RefreshRequestStatusDto.inProgress,
@@ -1013,7 +1051,6 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
       case 'trigger_sync_now':
         return SyncTriggeredResponseDto(
           contractId: req['contract_id']?.toString() ?? '',
-          revision: (req['revision'] as num?)?.toInt() ?? 1,
           alreadyRunning: false,
         ).toJson();
       case 'trigger_sync_all':

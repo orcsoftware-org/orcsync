@@ -895,7 +895,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                     ),
 
                     if (contract.state != 'rejected' &&
-                        contract.state != 'expired') ...[
+                        !contract.isExpired) ...[
                       const SizedBox(height: 10),
                       DestinationMigrationStatusCard(
                         contract: contract,
@@ -1168,7 +1168,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
               ),
               StatusPill.forContractState(
                 contract.state,
-                readyToActivate: contract.targetApprovedReadyToConfirm,
+                isExpired: contract.isExpired,
               ),
             ],
           ),
@@ -1219,16 +1219,11 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
             const SizedBox(height: 12),
             LiveBatchProgressView(transfer: activeTransfer),
           ],
-          if ((isSending && contract.state == 'active') ||
-              contract.state == 'active' ||
+          if (contract.state == 'active' ||
               contract.state == 'paused' ||
               (isSending &&
                   contract.state == 'proposed' &&
-                  !contract.targetApprovedReadyToConfirm) ||
-              (isSending &&
-                  (contract.state == 'needs_confirmation' ||
-                      (contract.state == 'proposed' &&
-                          contract.targetApprovedReadyToConfirm)))) ...[
+                  !contract.isExpired)) ...[
             const SizedBox(height: 12),
             Wrap(
               spacing: 10,
@@ -1307,7 +1302,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                   ),
                 if (isSending &&
                     contract.state == 'proposed' &&
-                    !contract.targetApprovedReadyToConfirm)
+                    !contract.isExpired)
                   FilledButton.tonalIcon(
                     key: const Key('resend_invite_button'),
                     onPressed: () async {
@@ -1332,40 +1327,6 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                     },
                     icon: const Icon(Icons.send_outlined),
                     label: const Text('Resend Invite'),
-                  ),
-                if (isSending &&
-                    (contract.state == 'needs_confirmation' ||
-                        (contract.state == 'proposed' &&
-                            contract.targetApprovedReadyToConfirm)))
-                  FilledButton.icon(
-                    onPressed: () async {
-                      try {
-                        final res =
-                            await controller.confirmAndActivateSync(contract);
-                        if (context.mounted) {
-                          if (res.confirmedOnPeer) {
-                            showAppSnack(context, 'Sync activated!');
-                          } else {
-                            showAppSnack(
-                              context,
-                              'Sync activated locally, but $peerName couldn\'t be reached to confirm.',
-                              isError: true,
-                            );
-                          }
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          showAppSnack(
-                            context,
-                            ErrorTranslator.translate(e, peerName: peerName)
-                                .detail,
-                            isError: true,
-                          );
-                        }
-                      }
-                    },
-                    icon: const Icon(Icons.verified_outlined),
-                    label: const Text('Confirm & Activate'),
                   ),
               ],
             ),
@@ -1426,15 +1387,15 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
               dense: true,
               title: const Text('Contract ID'),
               subtitle: SelectableText(
-                '${contract.contractId} (rev ${contract.revision})',
+                contract.contractId,
                 style: const TextStyle(fontFamily: 'monospace'),
               ),
             ),
             ListTile(
               dense: true,
-              title: const Text('Agreement Digest'),
+              title: const Text('Protocol'),
               subtitle: SelectableText(
-                contract.documentDigestShort,
+                'v${contract.protocolVersion}',
                 style: const TextStyle(fontFamily: 'monospace'),
               ),
             ),

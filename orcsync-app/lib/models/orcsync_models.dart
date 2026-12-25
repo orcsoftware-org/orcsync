@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'dto_extensions.dart';
 import 'generated/wire_models.g.dart';
 import 'orcsync_errors.dart';
@@ -229,80 +227,75 @@ class PeerReachabilityInfo {
 
 class ContractModel {
   final String contractId;
-  final int revision;
+  final int protocolVersion;
   final String sourceDeviceId;
   final String targetDeviceId;
+  final String label;
+  final String selectionStartMode;
+  final String renamePolicy;
+  final List<String> includeExtensions;
+  final int? maxFileBytes;
+  final String? expiresAt;
   final String state;
-  final String documentJson;
-  final Map<String, dynamic> parsedDocument;
-  final String documentDigestShort;
   final String? localSourceCollectionId;
   final String? localTargetArchiveRoot;
   final String updatedAt;
   final ContractProgressSummaryDto? progress;
-  final bool targetApprovedReadyToConfirm;
-  final String? pendingTargetTemplate;
   final ContractLocalPolicyModel? localPolicy;
   final String? sharedLayoutPreview;
   final String? localAlias;
 
   const ContractModel({
     required this.contractId,
-    required this.revision,
+    this.protocolVersion = 2,
     required this.sourceDeviceId,
     required this.targetDeviceId,
+    required this.label,
+    this.selectionStartMode = 'include_existing',
+    this.renamePolicy = 'rename_existing',
+    this.includeExtensions = const [],
+    this.maxFileBytes,
+    this.expiresAt,
     required this.state,
-    required this.documentJson,
-    required this.parsedDocument,
-    required this.documentDigestShort,
     required this.localSourceCollectionId,
     this.localTargetArchiveRoot,
     required this.updatedAt,
     this.progress,
-    this.targetApprovedReadyToConfirm = false,
-    this.pendingTargetTemplate,
     this.localPolicy,
     this.sharedLayoutPreview,
     this.localAlias,
   });
 
   factory ContractModel.fromDto(
-    StoredContractRevisionDto dto, {
+    ContractRecordDto dto, {
     ContractProgressSummaryDto? progress,
-    bool targetApprovedReadyToConfirm = false,
-    String? pendingTargetTemplate,
     String? localSourceCollectionId,
     String? localTargetArchiveRoot,
     ContractLocalPolicyModel? localPolicy,
-    String? sharedLayoutPreview,
   }) {
-    Map<String, dynamic> doc = {};
-    try {
-      doc = jsonDecode(dto.documentJson) as Map<String, dynamic>;
-    } catch (_) {}
-
-    final digestVal = dto.documentDigest.value;
-    final digestShort =
-        digestVal.length > 12 ? digestVal.substring(0, 12) : digestVal;
     final trimmedAlias = dto.localAlias?.trim();
 
     return ContractModel(
       contractId: dto.contractId,
-      revision: dto.revision,
+      protocolVersion: dto.protocolVersion,
       sourceDeviceId: dto.sourceDeviceId,
       targetDeviceId: dto.targetDeviceId,
+      label: dto.label,
+      selectionStartMode: dto.selectionStartMode.wireValue,
+      renamePolicy: dto.renamePolicy.wireValue,
+      includeExtensions: dto.includeExtensions
+          .map((e) => e.toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false),
+      maxFileBytes: dto.maxFileBytes,
+      expiresAt: dto.expiresAt,
       state: dto.state.wireValue,
-      documentJson: dto.documentJson,
-      parsedDocument: doc,
-      documentDigestShort: digestShort,
       localSourceCollectionId: localSourceCollectionId,
       localTargetArchiveRoot: localTargetArchiveRoot,
       updatedAt: dto.updatedAt,
       progress: progress,
-      targetApprovedReadyToConfirm: targetApprovedReadyToConfirm,
-      pendingTargetTemplate: pendingTargetTemplate,
       localPolicy: localPolicy,
-      sharedLayoutPreview: sharedLayoutPreview,
+      sharedLayoutPreview: dto.sharedLayoutPreview,
       localAlias:
           (trimmedAlias != null && trimmedAlias.isNotEmpty) ? trimmedAlias : null,
     );
@@ -310,19 +303,20 @@ class ContractModel {
 
   ContractModel copyWithState(String nextState) => ContractModel(
         contractId: contractId,
-        revision: revision,
+        protocolVersion: protocolVersion,
         sourceDeviceId: sourceDeviceId,
         targetDeviceId: targetDeviceId,
+        label: label,
+        selectionStartMode: selectionStartMode,
+        renamePolicy: renamePolicy,
+        includeExtensions: includeExtensions,
+        maxFileBytes: maxFileBytes,
+        expiresAt: expiresAt,
         state: nextState,
-        documentJson: documentJson,
-        parsedDocument: parsedDocument,
-        documentDigestShort: documentDigestShort,
         localSourceCollectionId: localSourceCollectionId,
         localTargetArchiveRoot: localTargetArchiveRoot,
         updatedAt: updatedAt,
         progress: progress,
-        targetApprovedReadyToConfirm: targetApprovedReadyToConfirm,
-        pendingTargetTemplate: pendingTargetTemplate,
         localPolicy: localPolicy,
         sharedLayoutPreview: sharedLayoutPreview,
         localAlias: localAlias,
@@ -332,131 +326,69 @@ class ContractModel {
     final trimmed = nextAlias?.trim();
     return ContractModel(
       contractId: contractId,
-      revision: revision,
+      protocolVersion: protocolVersion,
       sourceDeviceId: sourceDeviceId,
       targetDeviceId: targetDeviceId,
+      label: label,
+      selectionStartMode: selectionStartMode,
+      renamePolicy: renamePolicy,
+      includeExtensions: includeExtensions,
+      maxFileBytes: maxFileBytes,
+      expiresAt: expiresAt,
       state: state,
-      documentJson: documentJson,
-      parsedDocument: parsedDocument,
-      documentDigestShort: documentDigestShort,
       localSourceCollectionId: localSourceCollectionId,
       localTargetArchiveRoot: localTargetArchiveRoot,
       updatedAt: updatedAt,
       progress: progress,
-      targetApprovedReadyToConfirm: targetApprovedReadyToConfirm,
-      pendingTargetTemplate: pendingTargetTemplate,
       localPolicy: localPolicy,
       sharedLayoutPreview: sharedLayoutPreview,
       localAlias: (trimmed != null && trimmed.isNotEmpty) ? trimmed : null,
     );
   }
 
-  String get key => '$contractId:$revision';
+  String get key => contractId;
+
+  bool get isExpired {
+    if (state != 'proposed' || expiresAt == null || expiresAt!.isEmpty) {
+      return false;
+    }
+    final parsed = DateTime.tryParse(expiresAt!);
+    return parsed != null && DateTime.now().toUtc().isAfter(parsed.toUtc());
+  }
 
   bool get isDeletable =>
-      state == 'revoked' || state == 'rejected' || state == 'expired';
-
-  String? get expiresAt => parsedDocument['expires_at']?.toString();
+      state == 'revoked' || state == 'rejected' || isExpired;
 
   bool isSourceFor(String myDeviceId) => sourceDeviceId == myDeviceId;
   bool isTargetFor(String myDeviceId) => targetDeviceId == myDeviceId;
 
-  Map<String, dynamic>? get primaryMapping {
-    final list = parsedDocument['source_mappings'];
-    if (list is List && list.isNotEmpty && list.first is Map) {
-      return Map<String, dynamic>.from(list.first as Map);
-    }
-    return null;
-  }
-
   bool get hasCustomAlias =>
       localAlias != null && localAlias!.trim().isNotEmpty;
 
-  String get rawMappingLabel => primaryMapping?['label']?.toString() ?? 'Sync';
+  String get rawMappingLabel => label.isEmpty ? 'Sync' : label;
 
   String get mappingLabel => hasCustomAlias ? localAlias!.trim() : rawMappingLabel;
 
-  String get selectionStartMode =>
-      primaryMapping?['selection_start_mode']?.toString() ?? 'include_existing';
+  String? get routingTemplate => localPolicy?.template ?? sharedLayoutPreview;
 
-  String get renamePolicy =>
-      primaryMapping?['rename_policy']?.toString() ?? 'rename_existing';
+  String? get calendarTimezone => localPolicy?.calendarTimezone;
 
-  List<String> get includeExtensions {
-    final raw = primaryMapping?['include_extensions'];
-    if (raw is List) {
-      return raw
-          .map((e) => e.toString().toLowerCase())
-          .where((e) => e.isNotEmpty)
-          .toList();
-    }
-    return const [];
-  }
+  String? get fallbackTemplate => localPolicy?.fallbackTemplate;
 
-  int? get maxFileBytes =>
-      (primaryMapping?['max_file_bytes'] as num?)?.toInt();
+  Map<String, String> get categoryOverrides =>
+      localPolicy?.categoryOverrides ?? const {};
 
-  Map<String, dynamic>? get primaryTargetTerms {
-    final terms = parsedDocument['target_terms'];
-    if (terms is Map && terms.isNotEmpty) {
-      final val = terms.values.first;
-      if (val is Map) return Map<String, dynamic>.from(val);
-    }
-    return null;
-  }
-
-  Map<String, dynamic>? get routingRule {
-    final rr = primaryTargetTerms?['routing_rule'];
-    if (rr is Map) return Map<String, dynamic>.from(rr);
-    return null;
-  }
-
-  String? get routingTemplate =>
-      localPolicy?.template ??
-      sharedLayoutPreview ??
-      pendingTargetTemplate ??
-      routingRule?['template']?.toString();
-
-  String? get calendarTimezone =>
-      localPolicy?.calendarTimezone ??
-      routingRule?['calendar_timezone']?.toString();
-
-  String? get fallbackTemplate {
-    if (localPolicy != null) return localPolicy!.fallbackTemplate;
-    final mmp = routingRule?['missing_metadata_policy'];
-    if (mmp is Map && mmp['policy'] == 'route_to_fallback_dir') {
-      return mmp['value']?.toString();
-    }
-    return null;
-  }
-
-  Map<String, String> get categoryOverrides {
-    if (localPolicy != null) return localPolicy!.categoryOverrides;
-    final raw = routingRule?['category_overrides'];
-    if (raw is Map) {
-      return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
-    }
-    return const {};
-  }
-
-  int? get maxAcceptedFileBytes =>
-      (primaryTargetTerms?['max_accepted_file_bytes'] as num?)?.toInt();
+  int? get maxAcceptedFileBytes => localPolicy?.maxAcceptedFileBytes;
 
   String get friendlyStateLabel {
-    if (state == 'proposed' && targetApprovedReadyToConfirm) {
-      return 'Ready to Activate';
+    if (isExpired) {
+      return 'Expired';
     }
     switch (state) {
       case 'active':
         return 'Active';
       case 'proposed':
         return 'Pending Approval';
-      case 'needs_confirmation':
-        return 'Needs Confirmation';
-      case 'expired':
-        return 'Expired';
-      case 'target_approved':
-        return 'Approved (Awaiting Source)';
       case 'paused':
         return 'Paused';
       case 'rejected':
@@ -524,6 +456,7 @@ class ContractLocalPolicyModel {
   final String fallbackTemplate;
   final bool shareLayoutPreviewWithSender;
   final CollisionPolicyDto collisionPolicy;
+  final int? maxAcceptedFileBytes;
   final Map<String, String> categoryOverrides;
 
   const ContractLocalPolicyModel({
@@ -535,27 +468,27 @@ class ContractLocalPolicyModel {
     required this.fallbackTemplate,
     required this.shareLayoutPreviewWithSender,
     this.collisionPolicy = CollisionPolicyDto.replace,
+    this.maxAcceptedFileBytes,
     this.categoryOverrides = const {},
   });
 
   factory ContractLocalPolicyModel.fromDto(
     ContractLocalPolicyResponseDto dto,
   ) {
-    final first = dto.policies.isNotEmpty ? dto.policies.first : null;
+    final p = dto.policy;
     return ContractLocalPolicyModel(
       contractId: dto.contractId,
       destinationRoot: dto.destinationRoot,
-      presetId: first?.presetId,
-      template:
-          first?.routingRule.template ?? '{rel_dir}/{filename}',
-      calendarTimezone: first?.routingRule.calendarTimezone ?? 'UTC',
-      fallbackTemplate: first != null
-          ? fallbackTemplateOf(first.routingRule)
+      presetId: p?.presetId,
+      template: p?.routingRule.template ?? '{rel_dir}/{filename}',
+      calendarTimezone: p?.routingRule.calendarTimezone ?? 'UTC',
+      fallbackTemplate: p != null
+          ? fallbackTemplateOf(p.routingRule)
           : 'UNSORTED/{rel_dir}/{filename}',
-      shareLayoutPreviewWithSender: first?.shareLayoutPreviewWithSender ?? false,
-      collisionPolicy:
-          first?.collisionPolicy ?? CollisionPolicyDto.replace,
-      categoryOverrides: first?.routingRule.categoryOverrides ?? const {},
+      shareLayoutPreviewWithSender: p?.shareLayoutPreviewWithSender ?? false,
+      collisionPolicy: p?.collisionPolicy ?? CollisionPolicyDto.replace,
+      maxAcceptedFileBytes: p?.maxAcceptedFileBytes,
+      categoryOverrides: p?.routingRule.categoryOverrides ?? const {},
     );
   }
 }
@@ -569,17 +502,5 @@ class ProposeSyncResult {
     required this.contractId,
     required this.deliveredToPeer,
     this.deliveryError,
-  });
-}
-
-class ConfirmSyncResult {
-  final bool activatedLocally;
-  final bool confirmedOnPeer;
-  final Object? peerError;
-
-  const ConfirmSyncResult({
-    required this.activatedLocally,
-    required this.confirmedOnPeer,
-    this.peerError,
   });
 }

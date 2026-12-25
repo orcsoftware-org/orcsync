@@ -39,7 +39,7 @@ List<FolderDestinationOption> buildSaveDestinationOptions({
   for (final contract in contracts) {
     if (contract.isTargetFor(myDeviceId) &&
         contract.state != 'rejected' &&
-        contract.state != 'expired') {
+        !contract.isExpired) {
       addIfValid(contract.localTargetArchiveRoot);
     }
   }
@@ -83,10 +83,6 @@ int _receivedStateRank(ContractStateDto state) {
       return 4;
     case ContractStateDto.paused:
       return 3;
-    case ContractStateDto.targetApproved:
-      return 2;
-    case ContractStateDto.needsConfirmation:
-      return 1;
     default:
       return 0;
   }
@@ -100,8 +96,7 @@ List<ReceivedDestinationSummaryDto> deduplicateReceivedDestinationsHelper(
 
   for (final item in rawItems) {
     if (item.contractState == ContractStateDto.proposed ||
-        item.contractState == ContractStateDto.rejected ||
-        item.contractState == ContractStateDto.expired) {
+        item.contractState == ContractStateDto.rejected) {
       continue;
     }
     if (item.contractState == ContractStateDto.revoked && item.totalFiles == 0) {
@@ -150,7 +145,6 @@ List<ReceivedDestinationSummaryDto> deduplicateReceivedDestinationsHelper(
 
       result[existingIdx] = ReceivedDestinationSummaryDto(
         contractId: winner.contractId,
-        contractRevision: winner.contractRevision,
         syncName: winner.syncName,
         sourceDeviceId: winner.sourceDeviceId,
         sourceDeviceName: winner.sourceDeviceName,

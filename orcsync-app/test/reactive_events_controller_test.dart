@@ -141,7 +141,6 @@ void main() {
           transfers: [
             ActiveTransferSnapshotDto(
               contractId: 'ctr_cam',
-              contractRevision: 1,
               peerDeviceId: 'dev_desktop',
               direction: 'uploading',
               phase: 'transferring',
@@ -160,9 +159,9 @@ void main() {
         ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(controller.activeTransfersByContractKey['ctr_cam:1']?.batchFilesDone, 3);
+      expect(controller.activeTransfersByContractKey['ctr_cam']?.batchFilesDone, 3);
       expect(
-        controller.activeTransfersByContractKey['ctr_cam:1']?.currentFileName,
+        controller.activeTransfersByContractKey['ctr_cam']?.currentFileName,
         'IMG_0003.jpg',
       );
 
@@ -170,25 +169,23 @@ void main() {
       backend.emitEvent(
         const CoreEventPayloadContractSyncStateChangedDto(
           contractId: 'ctr_cam',
-          revision: 1,
           phase: SyncRunPhaseDto.uploading,
           statusText: 'Uploading batch 1…',
         ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(controller.syncingContractKeys, contains('ctr_cam:1'));
-      expect(controller.syncStatusByContractKey['ctr_cam:1'], 'Uploading batch 1…');
+      expect(controller.syncingContractKeys, contains('ctr_cam'));
+      expect(controller.syncStatusByContractKey['ctr_cam'], 'Uploading batch 1…');
 
       backend.emitEvent(
         const CoreEventPayloadContractSyncStateChangedDto(
           contractId: 'ctr_cam',
-          revision: 1,
           phase: SyncRunPhaseDto.completed,
           statusText: 'Up to date',
         ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(controller.syncingContractKeys, isNot(contains('ctr_cam:1')));
+      expect(controller.syncingContractKeys, isNot(contains('ctr_cam')));
 
       // 3. PeerReachabilityChanged transitions OnlineWifi -> DirectLink -> Offline without flickering on Unknown.
       backend.emitEvent(

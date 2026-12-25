@@ -38,22 +38,6 @@ enum AvailabilityStateDto {
   }
 }
 
-enum CaseSensitivityDto {
-  caseSensitive('case_sensitive'),
-  caseInsensitivePreserving('case_insensitive_preserving'),
-  caseInsensitive('case_insensitive');
-
-  final String wireValue;
-  const CaseSensitivityDto(this.wireValue);
-
-  static CaseSensitivityDto fromWire(String raw) {
-    for (final v in values) {
-      if (v.wireValue == raw) return v;
-    }
-    throw FormatException('Unknown CaseSensitivityDto wire value: $raw');
-  }
-}
-
 enum CollisionPolicyDto {
   addTimestamp('add_timestamp'),
   renameAndReplace('rename_and_replace'),
@@ -72,14 +56,10 @@ enum CollisionPolicyDto {
 
 enum ContractStateDto {
   proposed('proposed'),
-  targetApproved('target_approved'),
-  needsConfirmation('needs_confirmation'),
   active('active'),
-  rejected('rejected'),
-  expired('expired'),
   paused('paused'),
-  revoked('revoked'),
-  suspendedCapabilityLoss('suspended_capability_loss');
+  rejected('rejected'),
+  revoked('revoked');
 
   final String wireValue;
   const ContractStateDto(this.wireValue);
@@ -124,22 +104,6 @@ enum DigestAlgorithmDto {
       if (v.wireValue == raw) return v;
     }
     throw FormatException('Unknown DigestAlgorithmDto wire value: $raw');
-  }
-}
-
-enum DurabilityGuaranteeDto {
-  atomicVisibility('atomic_visibility'),
-  powerLossDurable('power_loss_durable'),
-  readBackVerified('read_back_verified');
-
-  final String wireValue;
-  const DurabilityGuaranteeDto(this.wireValue);
-
-  static DurabilityGuaranteeDto fromWire(String raw) {
-    for (final v in values) {
-      if (v.wireValue == raw) return v;
-    }
-    throw FormatException('Unknown DurabilityGuaranteeDto wire value: $raw');
   }
 }
 
@@ -531,24 +495,6 @@ enum TargetPlatformDto {
   }
 }
 
-enum UnicodeNormalizationPolicyDto {
-  preserve('preserve'),
-  nfc('nfc'),
-  nfd('nfd');
-
-  final String wireValue;
-  const UnicodeNormalizationPolicyDto(this.wireValue);
-
-  static UnicodeNormalizationPolicyDto fromWire(String raw) {
-    for (final v in values) {
-      if (v.wireValue == raw) return v;
-    }
-    throw FormatException(
-      'Unknown UnicodeNormalizationPolicyDto wire value: $raw',
-    );
-  }
-}
-
 sealed class CoreEventPayloadDto {
   const CoreEventPayloadDto();
   String get type;
@@ -623,14 +569,12 @@ final class CoreEventPayloadContractSyncStateChangedDto
   final String contractId;
   final CoreErrorDto? error;
   final SyncRunPhaseDto phase;
-  final int revision;
   final String statusText;
 
   const CoreEventPayloadContractSyncStateChangedDto({
     required this.contractId,
     this.error,
     required this.phase,
-    required this.revision,
     required this.statusText,
   });
 
@@ -648,7 +592,6 @@ final class CoreEventPayloadContractSyncStateChangedDto
               Map<String, dynamic>.from(json['error'] as Map),
             ),
       phase: SyncRunPhaseDto.fromWire(json['phase'].toString()),
-      revision: (json['revision'] as num).toInt(),
       statusText: json['status_text'].toString(),
     );
   }
@@ -659,7 +602,6 @@ final class CoreEventPayloadContractSyncStateChangedDto
     'contract_id': contractId,
     if (error != null) 'error': error?.toJson(),
     'phase': phase.wireValue,
-    'revision': revision,
     'status_text': statusText,
   };
 }
@@ -1303,7 +1245,6 @@ final class ActiveTransferSnapshotDto {
   final int batchFilesTotal;
   final int bytesPerSec;
   final String contractId;
-  final int contractRevision;
   final int currentFileByteLen;
   final int currentFileBytesTransferred;
   final String? currentFileName;
@@ -1320,7 +1261,6 @@ final class ActiveTransferSnapshotDto {
     required this.batchFilesTotal,
     required this.bytesPerSec,
     required this.contractId,
-    required this.contractRevision,
     required this.currentFileByteLen,
     required this.currentFileBytesTransferred,
     this.currentFileName,
@@ -1339,7 +1279,6 @@ final class ActiveTransferSnapshotDto {
       batchFilesTotal: (json['batch_files_total'] as num).toInt(),
       bytesPerSec: (json['bytes_per_sec'] as num).toInt(),
       contractId: json['contract_id'].toString(),
-      contractRevision: (json['contract_revision'] as num).toInt(),
       currentFileByteLen: (json['current_file_byte_len'] as num).toInt(),
       currentFileBytesTransferred:
           (json['current_file_bytes_transferred'] as num).toInt(),
@@ -1359,7 +1298,6 @@ final class ActiveTransferSnapshotDto {
     'batch_files_total': batchFilesTotal,
     'bytes_per_sec': bytesPerSec,
     'contract_id': contractId,
-    'contract_revision': contractRevision,
     'current_file_byte_len': currentFileByteLen,
     'current_file_bytes_transferred': currentFileBytesTransferred,
     if (currentFileName != null) 'current_file_name': currentFileName,
@@ -1484,12 +1422,9 @@ final class ArchiveEntryRecordDto {
   final String capturedVersionId;
   final String committedAt;
   final ContentDigestDto contentDigest;
-  final ContentDigestDto contractDigest;
   final String contractId;
-  final int contractRevision;
   final String deliveryId;
   final ArchiveEntryStateDto entryState;
-  final String mappingId;
   final ExtractedMetadataDto metadata;
   final String? migratedAt;
   final String? missingAcknowledgedAt;
@@ -1509,12 +1444,9 @@ final class ArchiveEntryRecordDto {
     required this.capturedVersionId,
     required this.committedAt,
     required this.contentDigest,
-    required this.contractDigest,
     required this.contractId,
-    required this.contractRevision,
     required this.deliveryId,
     this.entryState = ArchiveEntryStateDto.active,
-    required this.mappingId,
     required this.metadata,
     this.migratedAt,
     this.missingAcknowledgedAt,
@@ -1538,16 +1470,11 @@ final class ArchiveEntryRecordDto {
       contentDigest: ContentDigestDto.fromJson(
         Map<String, dynamic>.from(json['content_digest'] as Map),
       ),
-      contractDigest: ContentDigestDto.fromJson(
-        Map<String, dynamic>.from(json['contract_digest'] as Map),
-      ),
       contractId: json['contract_id'].toString(),
-      contractRevision: (json['contract_revision'] as num).toInt(),
       deliveryId: json['delivery_id'].toString(),
       entryState: json['entry_state'] == null
           ? ArchiveEntryStateDto.active
           : ArchiveEntryStateDto.fromWire(json['entry_state'].toString()),
-      mappingId: json['mapping_id'].toString(),
       metadata: ExtractedMetadataDto.fromJson(
         Map<String, dynamic>.from(json['metadata'] as Map),
       ),
@@ -1577,12 +1504,9 @@ final class ArchiveEntryRecordDto {
     'captured_version_id': capturedVersionId,
     'committed_at': committedAt,
     'content_digest': contentDigest.toJson(),
-    'contract_digest': contractDigest.toJson(),
     'contract_id': contractId,
-    'contract_revision': contractRevision,
     'delivery_id': deliveryId,
     'entry_state': entryState.wireValue,
-    'mapping_id': mappingId,
     'metadata': metadata.toJson(),
     if (migratedAt != null) 'migrated_at': migratedAt,
     if (missingAcknowledgedAt != null)
@@ -1687,71 +1611,10 @@ final class ContentDigestDto {
   };
 }
 
-final class ContractDocumentDto {
-  final String contractId;
-  final String? expiresAt;
-  final int protocolVersion;
-  final int revision;
-  final int schemaVersion;
-  final String sourceDeviceId;
-  final List<SourceMappingOfferDto> sourceMappings;
-  final String targetDeviceId;
-  final Map<String, TargetMappingTermsDto> targetTerms;
-
-  const ContractDocumentDto({
-    required this.contractId,
-    this.expiresAt,
-    required this.protocolVersion,
-    required this.revision,
-    required this.schemaVersion,
-    required this.sourceDeviceId,
-    required this.sourceMappings,
-    required this.targetDeviceId,
-    required this.targetTerms,
-  });
-
-  factory ContractDocumentDto.fromJson(Map<String, dynamic> json) {
-    return ContractDocumentDto(
-      contractId: json['contract_id'].toString(),
-      expiresAt: json['expires_at']?.toString(),
-      protocolVersion: (json['protocol_version'] as num).toInt(),
-      revision: (json['revision'] as num).toInt(),
-      schemaVersion: (json['schema_version'] as num).toInt(),
-      sourceDeviceId: json['source_device_id'].toString(),
-      sourceMappings: (json['source_mappings'] as List<dynamic>)
-          .map(
-            (e) => SourceMappingOfferDto.fromJson(
-              Map<String, dynamic>.from(e as Map),
-            ),
-          )
-          .toList(),
-      targetDeviceId: json['target_device_id'].toString(),
-      targetTerms: (json['target_terms'] as Map<String, dynamic>).map(
-        (k, v) => MapEntry(
-          k,
-          TargetMappingTermsDto.fromJson(Map<String, dynamic>.from(v as Map)),
-        ),
-      ),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'contract_id': contractId,
-    if (expiresAt != null) 'expires_at': expiresAt,
-    'protocol_version': protocolVersion,
-    'revision': revision,
-    'schema_version': schemaVersion,
-    'source_device_id': sourceDeviceId,
-    'source_mappings': sourceMappings.map((e) => e.toJson()).toList(),
-    'target_device_id': targetDeviceId,
-    'target_terms': targetTerms.map((k, v) => MapEntry(k, v.toJson())),
-  };
-}
-
 final class ContractLocalRoutingPolicyRecordDto {
   final CollisionPolicyDto collisionPolicy;
   final String contractId;
-  final String mappingId;
+  final int? maxAcceptedFileBytes;
   final String? presetId;
   final RoutingRuleDto routingRule;
   final bool shareLayoutPreviewWithSender;
@@ -1760,7 +1623,7 @@ final class ContractLocalRoutingPolicyRecordDto {
   const ContractLocalRoutingPolicyRecordDto({
     this.collisionPolicy = CollisionPolicyDto.replace,
     required this.contractId,
-    required this.mappingId,
+    this.maxAcceptedFileBytes,
     this.presetId,
     required this.routingRule,
     required this.shareLayoutPreviewWithSender,
@@ -1775,7 +1638,7 @@ final class ContractLocalRoutingPolicyRecordDto {
           ? CollisionPolicyDto.replace
           : CollisionPolicyDto.fromWire(json['collision_policy'].toString()),
       contractId: json['contract_id'].toString(),
-      mappingId: json['mapping_id'].toString(),
+      maxAcceptedFileBytes: (json['max_accepted_file_bytes'] as num?)?.toInt(),
       presetId: json['preset_id']?.toString(),
       routingRule: RoutingRuleDto.fromJson(
         Map<String, dynamic>.from(json['routing_rule'] as Map),
@@ -1789,7 +1652,8 @@ final class ContractLocalRoutingPolicyRecordDto {
   Map<String, dynamic> toJson() => {
     'collision_policy': collisionPolicy.wireValue,
     'contract_id': contractId,
-    'mapping_id': mappingId,
+    if (maxAcceptedFileBytes != null)
+      'max_accepted_file_bytes': maxAcceptedFileBytes,
     if (presetId != null) 'preset_id': presetId,
     'routing_rule': routingRule.toJson(),
     'share_layout_preview_with_sender': shareLayoutPreviewWithSender,
@@ -1833,7 +1697,6 @@ final class ContractProgressSummaryDto {
   final int committedCount;
   final int contiguousAcknowledgedWatermarkSeq;
   final String contractId;
-  final int contractRevision;
   final int failedTerminalCount;
   final int inFlightCount;
   final int pendingCount;
@@ -1843,7 +1706,6 @@ final class ContractProgressSummaryDto {
     required this.committedCount,
     required this.contiguousAcknowledgedWatermarkSeq,
     required this.contractId,
-    required this.contractRevision,
     required this.failedTerminalCount,
     required this.inFlightCount,
     required this.pendingCount,
@@ -1856,7 +1718,6 @@ final class ContractProgressSummaryDto {
       contiguousAcknowledgedWatermarkSeq:
           (json['contiguous_acknowledged_watermark_seq'] as num).toInt(),
       contractId: json['contract_id'].toString(),
-      contractRevision: (json['contract_revision'] as num).toInt(),
       failedTerminalCount: (json['failed_terminal_count'] as num).toInt(),
       inFlightCount: (json['in_flight_count'] as num).toInt(),
       pendingCount: (json['pending_count'] as num).toInt(),
@@ -1869,11 +1730,101 @@ final class ContractProgressSummaryDto {
     'committed_count': committedCount,
     'contiguous_acknowledged_watermark_seq': contiguousAcknowledgedWatermarkSeq,
     'contract_id': contractId,
-    'contract_revision': contractRevision,
     'failed_terminal_count': failedTerminalCount,
     'in_flight_count': inFlightCount,
     'pending_count': pendingCount,
     'suspended_user_action_count': suspendedUserActionCount,
+  };
+}
+
+final class ContractRecordDto {
+  final int activatedAtSeqNo;
+  final String contractId;
+  final String? expiresAt;
+  final List<String> includeExtensions;
+  final String label;
+  final String? localAlias;
+  final int? maxFileBytes;
+  final int protocolVersion;
+  final RenameHandlingPolicyDto renamePolicy;
+  final SelectionStartModeDto selectionStartMode;
+  final String? sharedLayoutPreview;
+  final String? sourceApprovedAt;
+  final String sourceDeviceId;
+  final ContractStateDto state;
+  final String? targetApprovedAt;
+  final String targetDeviceId;
+  final String updatedAt;
+
+  const ContractRecordDto({
+    required this.activatedAtSeqNo,
+    required this.contractId,
+    this.expiresAt,
+    this.includeExtensions = const [],
+    required this.label,
+    this.localAlias,
+    this.maxFileBytes,
+    required this.protocolVersion,
+    required this.renamePolicy,
+    required this.selectionStartMode,
+    this.sharedLayoutPreview,
+    this.sourceApprovedAt,
+    required this.sourceDeviceId,
+    required this.state,
+    this.targetApprovedAt,
+    required this.targetDeviceId,
+    required this.updatedAt,
+  });
+
+  factory ContractRecordDto.fromJson(Map<String, dynamic> json) {
+    return ContractRecordDto(
+      activatedAtSeqNo: (json['activated_at_seq_no'] as num).toInt(),
+      contractId: json['contract_id'].toString(),
+      expiresAt: json['expires_at']?.toString(),
+      includeExtensions: json['include_extensions'] == null
+          ? const []
+          : (json['include_extensions'] as List<dynamic>)
+                .map((e) => e.toString())
+                .toList(),
+      label: json['label'].toString(),
+      localAlias: json['local_alias']?.toString(),
+      maxFileBytes: (json['max_file_bytes'] as num?)?.toInt(),
+      protocolVersion: (json['protocol_version'] as num).toInt(),
+      renamePolicy: RenameHandlingPolicyDto.fromWire(
+        json['rename_policy'].toString(),
+      ),
+      selectionStartMode: SelectionStartModeDto.fromWire(
+        json['selection_start_mode'].toString(),
+      ),
+      sharedLayoutPreview: json['shared_layout_preview']?.toString(),
+      sourceApprovedAt: json['source_approved_at']?.toString(),
+      sourceDeviceId: json['source_device_id'].toString(),
+      state: ContractStateDto.fromWire(json['state'].toString()),
+      targetApprovedAt: json['target_approved_at']?.toString(),
+      targetDeviceId: json['target_device_id'].toString(),
+      updatedAt: json['updated_at'].toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'activated_at_seq_no': activatedAtSeqNo,
+    'contract_id': contractId,
+    if (expiresAt != null) 'expires_at': expiresAt,
+    'include_extensions': includeExtensions.map((e) => e).toList(),
+    'label': label,
+    if (localAlias != null) 'local_alias': localAlias,
+    if (maxFileBytes != null) 'max_file_bytes': maxFileBytes,
+    'protocol_version': protocolVersion,
+    'rename_policy': renamePolicy.wireValue,
+    'selection_start_mode': selectionStartMode.wireValue,
+    if (sharedLayoutPreview != null)
+      'shared_layout_preview': sharedLayoutPreview,
+    if (sourceApprovedAt != null) 'source_approved_at': sourceApprovedAt,
+    'source_device_id': sourceDeviceId,
+    'state': state.wireValue,
+    if (targetApprovedAt != null) 'target_approved_at': targetApprovedAt,
+    'target_device_id': targetDeviceId,
+    'updated_at': updatedAt,
   };
 }
 
@@ -1882,7 +1833,6 @@ final class ContractRefreshItemRecordDto {
   final String? errorMessage;
   final int expectedByteLen;
   final ContentDigestDto expectedContentDigest;
-  final String mappingId;
   final String originalDeliveryId;
   final String? refreshDeliveryId;
   final String refreshRequestId;
@@ -1894,7 +1844,6 @@ final class ContractRefreshItemRecordDto {
     this.errorMessage,
     required this.expectedByteLen,
     required this.expectedContentDigest,
-    required this.mappingId,
     required this.originalDeliveryId,
     this.refreshDeliveryId,
     required this.refreshRequestId,
@@ -1910,7 +1859,6 @@ final class ContractRefreshItemRecordDto {
       expectedContentDigest: ContentDigestDto.fromJson(
         Map<String, dynamic>.from(json['expected_content_digest'] as Map),
       ),
-      mappingId: json['mapping_id'].toString(),
       originalDeliveryId: json['original_delivery_id'].toString(),
       refreshDeliveryId: json['refresh_delivery_id']?.toString(),
       refreshRequestId: json['refresh_request_id'].toString(),
@@ -1924,7 +1872,6 @@ final class ContractRefreshItemRecordDto {
     if (errorMessage != null) 'error_message': errorMessage,
     'expected_byte_len': expectedByteLen,
     'expected_content_digest': expectedContentDigest.toJson(),
-    'mapping_id': mappingId,
     'original_delivery_id': originalDeliveryId,
     if (refreshDeliveryId != null) 'refresh_delivery_id': refreshDeliveryId,
     'refresh_request_id': refreshRequestId,
@@ -1937,7 +1884,6 @@ final class ContractRefreshRequestRecordDto {
   final int availableOnSender;
   final String? completedAt;
   final String contractId;
-  final int contractRevision;
   final String createdAt;
   final String direction;
   final String? lastError;
@@ -1954,7 +1900,6 @@ final class ContractRefreshRequestRecordDto {
     required this.availableOnSender,
     this.completedAt,
     required this.contractId,
-    required this.contractRevision,
     required this.createdAt,
     required this.direction,
     this.lastError,
@@ -1973,7 +1918,6 @@ final class ContractRefreshRequestRecordDto {
       availableOnSender: (json['available_on_sender'] as num).toInt(),
       completedAt: json['completed_at']?.toString(),
       contractId: json['contract_id'].toString(),
-      contractRevision: (json['contract_revision'] as num).toInt(),
       createdAt: json['created_at'].toString(),
       direction: json['direction'].toString(),
       lastError: json['last_error']?.toString(),
@@ -1992,7 +1936,6 @@ final class ContractRefreshRequestRecordDto {
     'available_on_sender': availableOnSender,
     if (completedAt != null) 'completed_at': completedAt,
     'contract_id': contractId,
-    'contract_revision': contractRevision,
     'created_at': createdAt,
     'direction': direction,
     if (lastError != null) 'last_error': lastError,
@@ -2081,15 +2024,12 @@ final class DeliveryRecordDto {
   final int bytesTransferred;
   final String? committedArchiveEntryId;
   final ContentDigestDto contentDigest;
-  final ContentDigestDto contractDigest;
   final String contractId;
-  final int contractRevision;
   final String createdAt;
   final String deliveryId;
   final int journalSeqNo;
   final String? lastErrorCode;
   final String? lastErrorMessage;
-  final String mappingId;
   final ExtractedMetadataDto metadata;
   final List<String> provenanceHops;
   final String sourceRelativePath;
@@ -2103,15 +2043,12 @@ final class DeliveryRecordDto {
     required this.bytesTransferred,
     this.committedArchiveEntryId,
     required this.contentDigest,
-    required this.contractDigest,
     required this.contractId,
-    required this.contractRevision,
     required this.createdAt,
     required this.deliveryId,
     required this.journalSeqNo,
     this.lastErrorCode,
     this.lastErrorMessage,
-    required this.mappingId,
     required this.metadata,
     this.provenanceHops = const [],
     required this.sourceRelativePath,
@@ -2129,17 +2066,12 @@ final class DeliveryRecordDto {
       contentDigest: ContentDigestDto.fromJson(
         Map<String, dynamic>.from(json['content_digest'] as Map),
       ),
-      contractDigest: ContentDigestDto.fromJson(
-        Map<String, dynamic>.from(json['contract_digest'] as Map),
-      ),
       contractId: json['contract_id'].toString(),
-      contractRevision: (json['contract_revision'] as num).toInt(),
       createdAt: json['created_at'].toString(),
       deliveryId: json['delivery_id'].toString(),
       journalSeqNo: (json['journal_seq_no'] as num).toInt(),
       lastErrorCode: json['last_error_code']?.toString(),
       lastErrorMessage: json['last_error_message']?.toString(),
-      mappingId: json['mapping_id'].toString(),
       metadata: ExtractedMetadataDto.fromJson(
         Map<String, dynamic>.from(json['metadata'] as Map),
       ),
@@ -2162,15 +2094,12 @@ final class DeliveryRecordDto {
     if (committedArchiveEntryId != null)
       'committed_archive_entry_id': committedArchiveEntryId,
     'content_digest': contentDigest.toJson(),
-    'contract_digest': contractDigest.toJson(),
     'contract_id': contractId,
-    'contract_revision': contractRevision,
     'created_at': createdAt,
     'delivery_id': deliveryId,
     'journal_seq_no': journalSeqNo,
     if (lastErrorCode != null) 'last_error_code': lastErrorCode,
     if (lastErrorMessage != null) 'last_error_message': lastErrorMessage,
-    'mapping_id': mappingId,
     'metadata': metadata.toJson(),
     'provenance_hops': provenanceHops.map((e) => e).toList(),
     'source_relative_path': sourceRelativePath,
@@ -2900,7 +2829,6 @@ final class PendingPairingRequestDto {
 
 final class ReceivedDestinationSummaryDto {
   final String contractId;
-  final int contractRevision;
   final ContractStateDto contractState;
   final String destinationRoot;
   final int lastSyncAddedFiles;
@@ -2913,7 +2841,6 @@ final class ReceivedDestinationSummaryDto {
 
   const ReceivedDestinationSummaryDto({
     required this.contractId,
-    required this.contractRevision,
     required this.contractState,
     required this.destinationRoot,
     required this.lastSyncAddedFiles,
@@ -2928,7 +2855,6 @@ final class ReceivedDestinationSummaryDto {
   factory ReceivedDestinationSummaryDto.fromJson(Map<String, dynamic> json) {
     return ReceivedDestinationSummaryDto(
       contractId: json['contract_id'].toString(),
-      contractRevision: (json['contract_revision'] as num).toInt(),
       contractState: ContractStateDto.fromWire(
         json['contract_state'].toString(),
       ),
@@ -2949,7 +2875,6 @@ final class ReceivedDestinationSummaryDto {
 
   Map<String, dynamic> toJson() => {
     'contract_id': contractId,
-    'contract_revision': contractRevision,
     'contract_state': contractState.wireValue,
     'destination_root': destinationRoot,
     'last_sync_added_files': lastSyncAddedFiles,
@@ -2959,79 +2884,6 @@ final class ReceivedDestinationSummaryDto {
     'source_device_name': sourceDeviceName,
     'sync_name': syncName,
     'total_files': totalFiles,
-  };
-}
-
-final class ReceivingCapabilityManifestDto {
-  final List<DurabilityGuaranteeDto> availableGuarantees;
-  final int generation;
-  final int maxConcurrentTransfers;
-  final int maxTransferBytes;
-  final TargetNamingPolicyDto namingPolicy;
-  final int schemaVersion;
-  final List<String> supportedMetadataFields;
-  final List<int> supportedProtocolVersions;
-  final List<int> supportedRoutingTemplateVersions;
-  final bool supportsResumableStaging;
-
-  const ReceivingCapabilityManifestDto({
-    required this.availableGuarantees,
-    required this.generation,
-    required this.maxConcurrentTransfers,
-    required this.maxTransferBytes,
-    required this.namingPolicy,
-    required this.schemaVersion,
-    required this.supportedMetadataFields,
-    required this.supportedProtocolVersions,
-    required this.supportedRoutingTemplateVersions,
-    required this.supportsResumableStaging,
-  });
-
-  factory ReceivingCapabilityManifestDto.fromJson(Map<String, dynamic> json) {
-    return ReceivingCapabilityManifestDto(
-      availableGuarantees: (json['available_guarantees'] as List<dynamic>)
-          .map((e) => DurabilityGuaranteeDto.fromWire(e.toString()))
-          .toList(),
-      generation: (json['generation'] as num).toInt(),
-      maxConcurrentTransfers: (json['max_concurrent_transfers'] as num).toInt(),
-      maxTransferBytes: (json['max_transfer_bytes'] as num).toInt(),
-      namingPolicy: TargetNamingPolicyDto.fromJson(
-        Map<String, dynamic>.from(json['naming_policy'] as Map),
-      ),
-      schemaVersion: (json['schema_version'] as num).toInt(),
-      supportedMetadataFields:
-          (json['supported_metadata_fields'] as List<dynamic>)
-              .map((e) => e.toString())
-              .toList(),
-      supportedProtocolVersions:
-          (json['supported_protocol_versions'] as List<dynamic>)
-              .map((e) => (e as num).toInt())
-              .toList(),
-      supportedRoutingTemplateVersions:
-          (json['supported_routing_template_versions'] as List<dynamic>)
-              .map((e) => (e as num).toInt())
-              .toList(),
-      supportsResumableStaging: json['supports_resumable_staging'] as bool,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'available_guarantees': availableGuarantees
-        .map((e) => e.wireValue)
-        .toList(),
-    'generation': generation,
-    'max_concurrent_transfers': maxConcurrentTransfers,
-    'max_transfer_bytes': maxTransferBytes,
-    'naming_policy': namingPolicy.toJson(),
-    'schema_version': schemaVersion,
-    'supported_metadata_fields': supportedMetadataFields.map((e) => e).toList(),
-    'supported_protocol_versions': supportedProtocolVersions
-        .map((e) => e)
-        .toList(),
-    'supported_routing_template_versions': supportedRoutingTemplateVersions
-        .map((e) => e)
-        .toList(),
-    'supports_resumable_staging': supportsResumableStaging,
   };
 }
 
@@ -3426,124 +3278,6 @@ final class SourceCollectionOverviewDto {
   };
 }
 
-final class SourceMappingOfferDto {
-  final List<String> includeExtensions;
-  final String label;
-  final String mappingId;
-  final int? maxFileBytes;
-  final List<String> offeredMetadataFields;
-  final RenameHandlingPolicyDto renamePolicy;
-  final SelectionStartModeDto selectionStartMode;
-
-  const SourceMappingOfferDto({
-    required this.includeExtensions,
-    required this.label,
-    required this.mappingId,
-    this.maxFileBytes,
-    required this.offeredMetadataFields,
-    required this.renamePolicy,
-    required this.selectionStartMode,
-  });
-
-  factory SourceMappingOfferDto.fromJson(Map<String, dynamic> json) {
-    return SourceMappingOfferDto(
-      includeExtensions: (json['include_extensions'] as List<dynamic>)
-          .map((e) => e.toString())
-          .toList(),
-      label: json['label'].toString(),
-      mappingId: json['mapping_id'].toString(),
-      maxFileBytes: (json['max_file_bytes'] as num?)?.toInt(),
-      offeredMetadataFields: (json['offered_metadata_fields'] as List<dynamic>)
-          .map((e) => e.toString())
-          .toList(),
-      renamePolicy: RenameHandlingPolicyDto.fromWire(
-        json['rename_policy'].toString(),
-      ),
-      selectionStartMode: SelectionStartModeDto.fromWire(
-        json['selection_start_mode'].toString(),
-      ),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'include_extensions': includeExtensions.map((e) => e).toList(),
-    'label': label,
-    'mapping_id': mappingId,
-    if (maxFileBytes != null) 'max_file_bytes': maxFileBytes,
-    'offered_metadata_fields': offeredMetadataFields.map((e) => e).toList(),
-    'rename_policy': renamePolicy.wireValue,
-    'selection_start_mode': selectionStartMode.wireValue,
-  };
-}
-
-final class StoredContractRevisionDto {
-  final int activatedAtSeqNo;
-  final String contractId;
-  final ContentDigestDto documentDigest;
-  final String documentJson;
-  final String? localAlias;
-  final int revision;
-  final String? sourceApprovedAt;
-  final String? sourceConfirmedAt;
-  final String sourceDeviceId;
-  final ContractStateDto state;
-  final String? targetApprovedAt;
-  final String targetDeviceId;
-  final String updatedAt;
-
-  const StoredContractRevisionDto({
-    required this.activatedAtSeqNo,
-    required this.contractId,
-    required this.documentDigest,
-    required this.documentJson,
-    this.localAlias,
-    required this.revision,
-    this.sourceApprovedAt,
-    this.sourceConfirmedAt,
-    required this.sourceDeviceId,
-    required this.state,
-    this.targetApprovedAt,
-    required this.targetDeviceId,
-    required this.updatedAt,
-  });
-
-  factory StoredContractRevisionDto.fromJson(Map<String, dynamic> json) {
-    return StoredContractRevisionDto(
-      activatedAtSeqNo: (json['activated_at_seq_no'] as num).toInt(),
-      contractId: json['contract_id'].toString(),
-      documentDigest: ContentDigestDto.fromJson(
-        Map<String, dynamic>.from(json['document_digest'] as Map),
-      ),
-      documentJson: json['document_json'].toString(),
-      localAlias: json['local_alias']?.toString(),
-      revision: (json['revision'] as num).toInt(),
-      sourceApprovedAt: json['source_approved_at']?.toString(),
-      sourceConfirmedAt: json['source_confirmed_at']?.toString(),
-      sourceDeviceId: json['source_device_id'].toString(),
-      state: ContractStateDto.fromWire(json['state'].toString()),
-      targetApprovedAt: json['target_approved_at']?.toString(),
-      targetDeviceId: json['target_device_id'].toString(),
-      updatedAt: json['updated_at'].toString(),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'activated_at_seq_no': activatedAtSeqNo,
-    'contract_id': contractId,
-    'document_digest': documentDigest.toJson(),
-    'document_json': documentJson,
-    if (localAlias != null) 'local_alias': localAlias,
-    'revision': revision,
-    if (sourceApprovedAt != null) 'source_approved_at': sourceApprovedAt,
-    if (sourceConfirmedAt != null) 'source_confirmed_at': sourceConfirmedAt,
-    'source_device_id': sourceDeviceId,
-    'state': state.wireValue,
-    if (targetApprovedAt != null) 'target_approved_at': targetApprovedAt,
-    'target_device_id': targetDeviceId,
-    'updated_at': updatedAt,
-  };
-}
-
 final class SyncFeedEventRecordDto {
   final SyncFeedActionStateDto actionState;
   final String? contractId;
@@ -3620,121 +3354,9 @@ final class SyncFeedEventRecordDto {
   };
 }
 
-final class TargetMappingTermsDto {
-  final String mappingId;
-  final int? maxAcceptedFileBytes;
-  final TargetNamingPolicyDto namingPolicy;
-  final List<DurabilityGuaranteeDto> requiredGuarantees;
-  final RoutingRuleDto? routingRule;
-
-  const TargetMappingTermsDto({
-    required this.mappingId,
-    this.maxAcceptedFileBytes,
-    required this.namingPolicy,
-    required this.requiredGuarantees,
-    this.routingRule,
-  });
-
-  factory TargetMappingTermsDto.fromJson(Map<String, dynamic> json) {
-    return TargetMappingTermsDto(
-      mappingId: json['mapping_id'].toString(),
-      maxAcceptedFileBytes: (json['max_accepted_file_bytes'] as num?)?.toInt(),
-      namingPolicy: TargetNamingPolicyDto.fromJson(
-        Map<String, dynamic>.from(json['naming_policy'] as Map),
-      ),
-      requiredGuarantees: (json['required_guarantees'] as List<dynamic>)
-          .map((e) => DurabilityGuaranteeDto.fromWire(e.toString()))
-          .toList(),
-      routingRule: json['routing_rule'] == null
-          ? null
-          : RoutingRuleDto.fromJson(
-              Map<String, dynamic>.from(json['routing_rule'] as Map),
-            ),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'mapping_id': mappingId,
-    if (maxAcceptedFileBytes != null)
-      'max_accepted_file_bytes': maxAcceptedFileBytes,
-    'naming_policy': namingPolicy.toJson(),
-    'required_guarantees': requiredGuarantees.map((e) => e.wireValue).toList(),
-    if (routingRule != null) 'routing_rule': routingRule?.toJson(),
-  };
-}
-
-final class TargetNamingPolicyDto {
-  final CaseSensitivityDto caseSensitivity;
-  final int maxComponentBytes;
-  final int maxRelativePathBytes;
-  final bool rejectTrailingDotsAndSpaces;
-  final bool rejectWindowsReservedNames;
-  final UnicodeNormalizationPolicyDto unicodeNormalization;
-
-  const TargetNamingPolicyDto({
-    required this.caseSensitivity,
-    required this.maxComponentBytes,
-    required this.maxRelativePathBytes,
-    required this.rejectTrailingDotsAndSpaces,
-    required this.rejectWindowsReservedNames,
-    required this.unicodeNormalization,
-  });
-
-  factory TargetNamingPolicyDto.fromJson(Map<String, dynamic> json) {
-    return TargetNamingPolicyDto(
-      caseSensitivity: CaseSensitivityDto.fromWire(
-        json['case_sensitivity'].toString(),
-      ),
-      maxComponentBytes: (json['max_component_bytes'] as num).toInt(),
-      maxRelativePathBytes: (json['max_relative_path_bytes'] as num).toInt(),
-      rejectTrailingDotsAndSpaces:
-          json['reject_trailing_dots_and_spaces'] as bool,
-      rejectWindowsReservedNames: json['reject_windows_reserved_names'] as bool,
-      unicodeNormalization: UnicodeNormalizationPolicyDto.fromWire(
-        json['unicode_normalization'].toString(),
-      ),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'case_sensitivity': caseSensitivity.wireValue,
-    'max_component_bytes': maxComponentBytes,
-    'max_relative_path_bytes': maxRelativePathBytes,
-    'reject_trailing_dots_and_spaces': rejectTrailingDotsAndSpaces,
-    'reject_windows_reserved_names': rejectWindowsReservedNames,
-    'unicode_normalization': unicodeNormalization.wireValue,
-  };
-}
-
-final class TargetOperationalStatusDto {
-  final int? availableCapacityBytes;
-  final bool temporarilyPausedBackground;
-
-  const TargetOperationalStatusDto({
-    this.availableCapacityBytes,
-    required this.temporarilyPausedBackground,
-  });
-
-  factory TargetOperationalStatusDto.fromJson(Map<String, dynamic> json) {
-    return TargetOperationalStatusDto(
-      availableCapacityBytes: (json['available_capacity_bytes'] as num?)
-          ?.toInt(),
-      temporarilyPausedBackground:
-          json['temporarily_paused_background'] as bool,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    if (availableCapacityBytes != null)
-      'available_capacity_bytes': availableCapacityBytes,
-    'temporarily_paused_background': temporarilyPausedBackground,
-  };
-}
-
 final class TransferRunSummaryDto {
   final int bytesSentInSession;
   final String contractId;
-  final int contractRevision;
   final int deliveriesCommitted;
   final int deliveriesDeferred;
   final int deliveriesPlanned;
@@ -3743,7 +3365,6 @@ final class TransferRunSummaryDto {
   const TransferRunSummaryDto({
     required this.bytesSentInSession,
     required this.contractId,
-    required this.contractRevision,
     required this.deliveriesCommitted,
     required this.deliveriesDeferred,
     required this.deliveriesPlanned,
@@ -3754,7 +3375,6 @@ final class TransferRunSummaryDto {
     return TransferRunSummaryDto(
       bytesSentInSession: (json['bytes_sent_in_session'] as num).toInt(),
       contractId: json['contract_id'].toString(),
-      contractRevision: (json['contract_revision'] as num).toInt(),
       deliveriesCommitted: (json['deliveries_committed'] as num).toInt(),
       deliveriesDeferred: (json['deliveries_deferred'] as num).toInt(),
       deliveriesPlanned: (json['deliveries_planned'] as num).toInt(),
@@ -3765,7 +3385,6 @@ final class TransferRunSummaryDto {
   Map<String, dynamic> toJson() => {
     'bytes_sent_in_session': bytesSentInSession,
     'contract_id': contractId,
-    'contract_revision': contractRevision,
     'deliveries_committed': deliveriesCommitted,
     'deliveries_deferred': deliveriesDeferred,
     'deliveries_planned': deliveriesPlanned,
@@ -3873,14 +3492,12 @@ sealed class ManagementRequestDto {
         return ListSourceCollectionsRequestDto.fromJson(json);
       case 'list_indexed_files':
         return ListIndexedFilesRequestDto.fromJson(json);
-      case 'query_peer_capabilities':
-        return QueryPeerCapabilitiesRequestDto.fromJson(json);
+      case 'ping_peer':
+        return PingPeerRequestDto.fromJson(json);
       case 'list_contracts':
         return ListContractsRequestDto.fromJson(json);
       case 'submit_proposal_to_peer':
         return SubmitProposalToPeerRequestDto.fromJson(json);
-      case 'sync_and_confirm_contract_with_peer':
-        return SyncAndConfirmContractWithPeerRequestDto.fromJson(json);
       case 'preview_routing':
         return PreviewRoutingRequestDto.fromJson(json);
       case 'list_file_type_mappings':
@@ -3909,10 +3526,6 @@ sealed class ManagementRequestDto {
         return TargetApproveContractRequestDto.fromJson(json);
       case 'target_reject_contract':
         return TargetRejectContractRequestDto.fromJson(json);
-      case 'source_confirm_contract':
-        return SourceConfirmContractRequestDto.fromJson(json);
-      case 'target_activate_confirmed_contract':
-        return TargetActivateConfirmedContractRequestDto.fromJson(json);
       case 'pause_contract':
         return PauseContractRequestDto.fromJson(json);
       case 'resume_contract':
@@ -3965,8 +3578,6 @@ sealed class ManagementRequestDto {
         return SetContractAliasRequestDto.fromJson(json);
       case 'acknowledge_missing_entries':
         return AcknowledgeMissingEntriesRequestDto.fromJson(json);
-      case 'fetch_peer_contract_revision':
-        return FetchPeerContractRevisionRequestDto.fromJson(json);
       case 'get_contract_bindings':
         return GetContractBindingsRequestDto.fromJson(json);
       case 'update_contract_target_root':
@@ -4450,23 +4061,21 @@ final class ListIndexedFilesRequestDto extends ManagementRequestDto {
   };
 }
 
-final class QueryPeerCapabilitiesRequestDto extends ManagementRequestDto {
+final class PingPeerRequestDto extends ManagementRequestDto {
   final String peerDeviceId;
 
-  const QueryPeerCapabilitiesRequestDto({required this.peerDeviceId});
+  const PingPeerRequestDto({required this.peerDeviceId});
 
   @override
-  String get cmd => 'query_peer_capabilities';
+  String get cmd => 'ping_peer';
 
-  factory QueryPeerCapabilitiesRequestDto.fromJson(Map<String, dynamic> json) {
-    return QueryPeerCapabilitiesRequestDto(
-      peerDeviceId: json['peer_device_id'].toString(),
-    );
+  factory PingPeerRequestDto.fromJson(Map<String, dynamic> json) {
+    return PingPeerRequestDto(peerDeviceId: json['peer_device_id'].toString());
   }
 
   @override
   Map<String, dynamic> toJson() => {
-    'cmd': 'query_peer_capabilities',
+    'cmd': 'ping_peer',
     'peer_device_id': peerDeviceId,
   };
 }
@@ -4487,12 +4096,8 @@ final class ListContractsRequestDto extends ManagementRequestDto {
 
 final class SubmitProposalToPeerRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const SubmitProposalToPeerRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const SubmitProposalToPeerRequestDto({required this.contractId});
 
   @override
   String get cmd => 'submit_proposal_to_peer';
@@ -4500,7 +4105,6 @@ final class SubmitProposalToPeerRequestDto extends ManagementRequestDto {
   factory SubmitProposalToPeerRequestDto.fromJson(Map<String, dynamic> json) {
     return SubmitProposalToPeerRequestDto(
       contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
     );
   }
 
@@ -4508,44 +4112,12 @@ final class SubmitProposalToPeerRequestDto extends ManagementRequestDto {
   Map<String, dynamic> toJson() => {
     'cmd': 'submit_proposal_to_peer',
     'contract_id': contractId,
-    'revision': revision,
-  };
-}
-
-final class SyncAndConfirmContractWithPeerRequestDto
-    extends ManagementRequestDto {
-  final String contractId;
-  final int revision;
-
-  const SyncAndConfirmContractWithPeerRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
-
-  @override
-  String get cmd => 'sync_and_confirm_contract_with_peer';
-
-  factory SyncAndConfirmContractWithPeerRequestDto.fromJson(
-    Map<String, dynamic> json,
-  ) {
-    return SyncAndConfirmContractWithPeerRequestDto(
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
-  }
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'cmd': 'sync_and_confirm_contract_with_peer',
-    'contract_id': contractId,
-    'revision': revision,
   };
 }
 
 final class PreviewRoutingRequestDto extends ManagementRequestDto {
   final ContentDigestDto contentDigest;
   final ExtractedMetadataDto metadata;
-  final TargetNamingPolicyDto namingPolicy;
   final String? peerId;
   final String? peerName;
   final RoutingRuleDto rule;
@@ -4556,7 +4128,6 @@ final class PreviewRoutingRequestDto extends ManagementRequestDto {
   const PreviewRoutingRequestDto({
     required this.contentDigest,
     required this.metadata,
-    required this.namingPolicy,
     this.peerId,
     this.peerName,
     required this.rule,
@@ -4576,9 +4147,6 @@ final class PreviewRoutingRequestDto extends ManagementRequestDto {
       metadata: ExtractedMetadataDto.fromJson(
         Map<String, dynamic>.from(json['metadata'] as Map),
       ),
-      namingPolicy: TargetNamingPolicyDto.fromJson(
-        Map<String, dynamic>.from(json['naming_policy'] as Map),
-      ),
       peerId: json['peer_id']?.toString(),
       peerName: json['peer_name']?.toString(),
       rule: RoutingRuleDto.fromJson(
@@ -4595,7 +4163,6 @@ final class PreviewRoutingRequestDto extends ManagementRequestDto {
     'cmd': 'preview_routing',
     'content_digest': contentDigest.toJson(),
     'metadata': metadata.toJson(),
-    'naming_policy': namingPolicy.toJson(),
     if (peerId != null) 'peer_id': peerId,
     if (peerName != null) 'peer_name': peerName,
     'rule': rule.toJson(),
@@ -4846,17 +4413,21 @@ final class GetContractLocalPolicyRequestDto extends ManagementRequestDto {
 }
 
 final class UpdateContractLocalPolicyRequestDto extends ManagementRequestDto {
+  final bool clearMaxAcceptedFileBytes;
   final CollisionPolicyDto? collisionPolicy;
   final String contractId;
   final String? destinationRoot;
+  final int? maxAcceptedFileBytes;
   final String? presetId;
   final RoutingRuleDto? routingRule;
   final bool? shareLayoutPreviewWithSender;
 
   const UpdateContractLocalPolicyRequestDto({
+    this.clearMaxAcceptedFileBytes = false,
     this.collisionPolicy,
     required this.contractId,
     this.destinationRoot,
+    this.maxAcceptedFileBytes,
     this.presetId,
     this.routingRule,
     this.shareLayoutPreviewWithSender,
@@ -4869,11 +4440,15 @@ final class UpdateContractLocalPolicyRequestDto extends ManagementRequestDto {
     Map<String, dynamic> json,
   ) {
     return UpdateContractLocalPolicyRequestDto(
+      clearMaxAcceptedFileBytes: json['clear_max_accepted_file_bytes'] == null
+          ? false
+          : json['clear_max_accepted_file_bytes'] as bool,
       collisionPolicy: json['collision_policy'] == null
           ? null
           : CollisionPolicyDto.fromWire(json['collision_policy'].toString()),
       contractId: json['contract_id'].toString(),
       destinationRoot: json['destination_root']?.toString(),
+      maxAcceptedFileBytes: (json['max_accepted_file_bytes'] as num?)?.toInt(),
       presetId: json['preset_id']?.toString(),
       routingRule: json['routing_rule'] == null
           ? null
@@ -4888,9 +4463,12 @@ final class UpdateContractLocalPolicyRequestDto extends ManagementRequestDto {
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'update_contract_local_policy',
+    'clear_max_accepted_file_bytes': clearMaxAcceptedFileBytes,
     if (collisionPolicy != null) 'collision_policy': collisionPolicy?.wireValue,
     'contract_id': contractId,
     if (destinationRoot != null) 'destination_root': destinationRoot,
+    if (maxAcceptedFileBytes != null)
+      'max_accepted_file_bytes': maxAcceptedFileBytes,
     if (presetId != null) 'preset_id': presetId,
     if (routingRule != null) 'routing_rule': routingRule?.toJson(),
     if (shareLayoutPreviewWithSender != null)
@@ -4899,12 +4477,26 @@ final class UpdateContractLocalPolicyRequestDto extends ManagementRequestDto {
 }
 
 final class ProposeContractRequestDto extends ManagementRequestDto {
-  final Map<String, String> localSourceBindings;
-  final ContractDocumentDto proposal;
+  final String? contractId;
+  final String? expiresAt;
+  final List<String> includeExtensions;
+  final String label;
+  final int? maxFileBytes;
+  final RenameHandlingPolicyDto renamePolicy;
+  final SelectionStartModeDto selectionStartMode;
+  final String sourceCollectionId;
+  final String targetDeviceId;
 
   const ProposeContractRequestDto({
-    required this.localSourceBindings,
-    required this.proposal,
+    this.contractId,
+    this.expiresAt,
+    this.includeExtensions = const [],
+    required this.label,
+    this.maxFileBytes,
+    this.renamePolicy = RenameHandlingPolicyDto.renameExisting,
+    this.selectionStartMode = SelectionStartModeDto.includeExisting,
+    required this.sourceCollectionId,
+    required this.targetDeviceId,
   });
 
   @override
@@ -4912,41 +4504,60 @@ final class ProposeContractRequestDto extends ManagementRequestDto {
 
   factory ProposeContractRequestDto.fromJson(Map<String, dynamic> json) {
     return ProposeContractRequestDto(
-      localSourceBindings:
-          (json['local_source_bindings'] as Map<String, dynamic>).map(
-            (k, v) => MapEntry(k, v.toString()),
-          ),
-      proposal: ContractDocumentDto.fromJson(
-        Map<String, dynamic>.from(json['proposal'] as Map),
-      ),
+      contractId: json['contract_id']?.toString(),
+      expiresAt: json['expires_at']?.toString(),
+      includeExtensions: json['include_extensions'] == null
+          ? const []
+          : (json['include_extensions'] as List<dynamic>)
+                .map((e) => e.toString())
+                .toList(),
+      label: json['label'].toString(),
+      maxFileBytes: (json['max_file_bytes'] as num?)?.toInt(),
+      renamePolicy: json['rename_policy'] == null
+          ? RenameHandlingPolicyDto.renameExisting
+          : RenameHandlingPolicyDto.fromWire(json['rename_policy'].toString()),
+      selectionStartMode: json['selection_start_mode'] == null
+          ? SelectionStartModeDto.includeExisting
+          : SelectionStartModeDto.fromWire(
+              json['selection_start_mode'].toString(),
+            ),
+      sourceCollectionId: json['source_collection_id'].toString(),
+      targetDeviceId: json['target_device_id'].toString(),
     );
   }
 
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'propose_contract',
-    'local_source_bindings': localSourceBindings.map((k, v) => MapEntry(k, v)),
-    'proposal': proposal.toJson(),
+    if (contractId != null) 'contract_id': contractId,
+    if (expiresAt != null) 'expires_at': expiresAt,
+    'include_extensions': includeExtensions.map((e) => e).toList(),
+    'label': label,
+    if (maxFileBytes != null) 'max_file_bytes': maxFileBytes,
+    'rename_policy': renamePolicy.wireValue,
+    'selection_start_mode': selectionStartMode.wireValue,
+    'source_collection_id': sourceCollectionId,
+    'target_device_id': targetDeviceId,
   };
 }
 
 final class TargetApproveContractRequestDto extends ManagementRequestDto {
   final CollisionPolicyDto? collisionPolicy;
-  final Map<String, RoutingRuleDto> localRoutingRules;
-  final Map<String, String> localTargetEndpoints;
+  final String contractId;
+  final String? destinationRoot;
+  final int? maxAcceptedFileBytes;
   final String? presetId;
-  final ContractDocumentDto proposal;
+  final RoutingRuleDto? routingRule;
   final bool shareLayoutPreviewWithSender;
-  final Map<String, TargetMappingTermsDto> targetTerms;
 
   const TargetApproveContractRequestDto({
     this.collisionPolicy,
-    this.localRoutingRules = const {},
-    required this.localTargetEndpoints,
+    required this.contractId,
+    this.destinationRoot,
+    this.maxAcceptedFileBytes,
     this.presetId,
-    required this.proposal,
+    this.routingRule,
     this.shareLayoutPreviewWithSender = false,
-    required this.targetTerms,
   });
 
   @override
@@ -4957,32 +4568,19 @@ final class TargetApproveContractRequestDto extends ManagementRequestDto {
       collisionPolicy: json['collision_policy'] == null
           ? null
           : CollisionPolicyDto.fromWire(json['collision_policy'].toString()),
-      localRoutingRules: json['local_routing_rules'] == null
-          ? const {}
-          : (json['local_routing_rules'] as Map<String, dynamic>).map(
-              (k, v) => MapEntry(
-                k,
-                RoutingRuleDto.fromJson(Map<String, dynamic>.from(v as Map)),
-              ),
-            ),
-      localTargetEndpoints:
-          (json['local_target_endpoints'] as Map<String, dynamic>).map(
-            (k, v) => MapEntry(k, v.toString()),
-          ),
+      contractId: json['contract_id'].toString(),
+      destinationRoot: json['destination_root']?.toString(),
+      maxAcceptedFileBytes: (json['max_accepted_file_bytes'] as num?)?.toInt(),
       presetId: json['preset_id']?.toString(),
-      proposal: ContractDocumentDto.fromJson(
-        Map<String, dynamic>.from(json['proposal'] as Map),
-      ),
+      routingRule: json['routing_rule'] == null
+          ? null
+          : RoutingRuleDto.fromJson(
+              Map<String, dynamic>.from(json['routing_rule'] as Map),
+            ),
       shareLayoutPreviewWithSender:
           json['share_layout_preview_with_sender'] == null
           ? false
           : json['share_layout_preview_with_sender'] as bool,
-      targetTerms: (json['target_terms'] as Map<String, dynamic>).map(
-        (k, v) => MapEntry(
-          k,
-          TargetMappingTermsDto.fromJson(Map<String, dynamic>.from(v as Map)),
-        ),
-      ),
     );
   }
 
@@ -4990,26 +4588,23 @@ final class TargetApproveContractRequestDto extends ManagementRequestDto {
   Map<String, dynamic> toJson() => {
     'cmd': 'target_approve_contract',
     if (collisionPolicy != null) 'collision_policy': collisionPolicy?.wireValue,
-    'local_routing_rules': localRoutingRules.map(
-      (k, v) => MapEntry(k, v.toJson()),
-    ),
-    'local_target_endpoints': localTargetEndpoints.map(
-      (k, v) => MapEntry(k, v),
-    ),
+    'contract_id': contractId,
+    if (destinationRoot != null) 'destination_root': destinationRoot,
+    if (maxAcceptedFileBytes != null)
+      'max_accepted_file_bytes': maxAcceptedFileBytes,
     if (presetId != null) 'preset_id': presetId,
-    'proposal': proposal.toJson(),
+    if (routingRule != null) 'routing_rule': routingRule?.toJson(),
     'share_layout_preview_with_sender': shareLayoutPreviewWithSender,
-    'target_terms': targetTerms.map((k, v) => MapEntry(k, v.toJson())),
   };
 }
 
 final class TargetRejectContractRequestDto extends ManagementRequestDto {
-  final ContractDocumentDto proposal;
+  final String contractId;
   final String reason;
 
   const TargetRejectContractRequestDto({
-    required this.proposal,
-    required this.reason,
+    required this.contractId,
+    this.reason = '',
   });
 
   @override
@@ -5017,193 +4612,92 @@ final class TargetRejectContractRequestDto extends ManagementRequestDto {
 
   factory TargetRejectContractRequestDto.fromJson(Map<String, dynamic> json) {
     return TargetRejectContractRequestDto(
-      proposal: ContractDocumentDto.fromJson(
-        Map<String, dynamic>.from(json['proposal'] as Map),
-      ),
-      reason: json['reason'].toString(),
+      contractId: json['contract_id'].toString(),
+      reason: json['reason'] == null ? '' : json['reason'].toString(),
     );
   }
 
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'target_reject_contract',
-    'proposal': proposal.toJson(),
-    'reason': reason,
-  };
-}
-
-final class SourceConfirmContractRequestDto extends ManagementRequestDto {
-  final ContractDocumentDto completedDoc;
-  final ContentDigestDto expectedTargetDigest;
-
-  const SourceConfirmContractRequestDto({
-    required this.completedDoc,
-    required this.expectedTargetDigest,
-  });
-
-  @override
-  String get cmd => 'source_confirm_contract';
-
-  factory SourceConfirmContractRequestDto.fromJson(Map<String, dynamic> json) {
-    return SourceConfirmContractRequestDto(
-      completedDoc: ContractDocumentDto.fromJson(
-        Map<String, dynamic>.from(json['completed_doc'] as Map),
-      ),
-      expectedTargetDigest: ContentDigestDto.fromJson(
-        Map<String, dynamic>.from(json['expected_target_digest'] as Map),
-      ),
-    );
-  }
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'cmd': 'source_confirm_contract',
-    'completed_doc': completedDoc.toJson(),
-    'expected_target_digest': expectedTargetDigest.toJson(),
-  };
-}
-
-final class TargetActivateConfirmedContractRequestDto
-    extends ManagementRequestDto {
-  final ContentDigestDto confirmedDigest;
-  final String contractId;
-  final int revision;
-
-  const TargetActivateConfirmedContractRequestDto({
-    required this.confirmedDigest,
-    required this.contractId,
-    required this.revision,
-  });
-
-  @override
-  String get cmd => 'target_activate_confirmed_contract';
-
-  factory TargetActivateConfirmedContractRequestDto.fromJson(
-    Map<String, dynamic> json,
-  ) {
-    return TargetActivateConfirmedContractRequestDto(
-      confirmedDigest: ContentDigestDto.fromJson(
-        Map<String, dynamic>.from(json['confirmed_digest'] as Map),
-      ),
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
-  }
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'cmd': 'target_activate_confirmed_contract',
-    'confirmed_digest': confirmedDigest.toJson(),
     'contract_id': contractId,
-    'revision': revision,
+    'reason': reason,
   };
 }
 
 final class PauseContractRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const PauseContractRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const PauseContractRequestDto({required this.contractId});
 
   @override
   String get cmd => 'pause_contract';
 
   factory PauseContractRequestDto.fromJson(Map<String, dynamic> json) {
-    return PauseContractRequestDto(
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
+    return PauseContractRequestDto(contractId: json['contract_id'].toString());
   }
 
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'pause_contract',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
 final class ResumeContractRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const ResumeContractRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const ResumeContractRequestDto({required this.contractId});
 
   @override
   String get cmd => 'resume_contract';
 
   factory ResumeContractRequestDto.fromJson(Map<String, dynamic> json) {
-    return ResumeContractRequestDto(
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
+    return ResumeContractRequestDto(contractId: json['contract_id'].toString());
   }
 
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'resume_contract',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
 final class RevokeContractRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const RevokeContractRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const RevokeContractRequestDto({required this.contractId});
 
   @override
   String get cmd => 'revoke_contract';
 
   factory RevokeContractRequestDto.fromJson(Map<String, dynamic> json) {
-    return RevokeContractRequestDto(
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
+    return RevokeContractRequestDto(contractId: json['contract_id'].toString());
   }
 
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'revoke_contract',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
 final class DeleteContractRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const DeleteContractRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const DeleteContractRequestDto({required this.contractId});
 
   @override
   String get cmd => 'delete_contract';
 
   factory DeleteContractRequestDto.fromJson(Map<String, dynamic> json) {
-    return DeleteContractRequestDto(
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
+    return DeleteContractRequestDto(contractId: json['contract_id'].toString());
   }
 
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'delete_contract',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
@@ -5354,12 +4848,8 @@ final class RunScanAndCaptureRequestDto extends ManagementRequestDto {
 
 final class RunLocalIngestionRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const RunLocalIngestionRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const RunLocalIngestionRequestDto({required this.contractId});
 
   @override
   String get cmd => 'run_local_ingestion';
@@ -5367,7 +4857,6 @@ final class RunLocalIngestionRequestDto extends ManagementRequestDto {
   factory RunLocalIngestionRequestDto.fromJson(Map<String, dynamic> json) {
     return RunLocalIngestionRequestDto(
       contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
     );
   }
 
@@ -5375,18 +4864,15 @@ final class RunLocalIngestionRequestDto extends ManagementRequestDto {
   Map<String, dynamic> toJson() => {
     'cmd': 'run_local_ingestion',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
 final class RunRemoteIngestionRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
   final String targetAddr;
 
   const RunRemoteIngestionRequestDto({
     required this.contractId,
-    required this.revision,
     required this.targetAddr,
   });
 
@@ -5396,7 +4882,6 @@ final class RunRemoteIngestionRequestDto extends ManagementRequestDto {
   factory RunRemoteIngestionRequestDto.fromJson(Map<String, dynamic> json) {
     return RunRemoteIngestionRequestDto(
       contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
       targetAddr: json['target_addr'].toString(),
     );
   }
@@ -5405,19 +4890,14 @@ final class RunRemoteIngestionRequestDto extends ManagementRequestDto {
   Map<String, dynamic> toJson() => {
     'cmd': 'run_remote_ingestion',
     'contract_id': contractId,
-    'revision': revision,
     'target_addr': targetAddr,
   };
 }
 
 final class GetContractProgressRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const GetContractProgressRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const GetContractProgressRequestDto({required this.contractId});
 
   @override
   String get cmd => 'get_contract_progress';
@@ -5425,7 +4905,6 @@ final class GetContractProgressRequestDto extends ManagementRequestDto {
   factory GetContractProgressRequestDto.fromJson(Map<String, dynamic> json) {
     return GetContractProgressRequestDto(
       contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
     );
   }
 
@@ -5433,34 +4912,25 @@ final class GetContractProgressRequestDto extends ManagementRequestDto {
   Map<String, dynamic> toJson() => {
     'cmd': 'get_contract_progress',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
 final class ListDeliveriesRequestDto extends ManagementRequestDto {
   final String contractId;
-  final int revision;
 
-  const ListDeliveriesRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const ListDeliveriesRequestDto({required this.contractId});
 
   @override
   String get cmd => 'list_deliveries';
 
   factory ListDeliveriesRequestDto.fromJson(Map<String, dynamic> json) {
-    return ListDeliveriesRequestDto(
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
+    return ListDeliveriesRequestDto(contractId: json['contract_id'].toString());
   }
 
   @override
   Map<String, dynamic> toJson() => {
     'cmd': 'list_deliveries',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
@@ -5717,35 +5187,6 @@ final class AcknowledgeMissingEntriesRequestDto extends ManagementRequestDto {
     if (archiveEntryIds != null)
       'archive_entry_ids': archiveEntryIds?.map((e) => e).toList(),
     'contract_id': contractId,
-  };
-}
-
-final class FetchPeerContractRevisionRequestDto extends ManagementRequestDto {
-  final String contractId;
-  final int revision;
-
-  const FetchPeerContractRevisionRequestDto({
-    required this.contractId,
-    required this.revision,
-  });
-
-  @override
-  String get cmd => 'fetch_peer_contract_revision';
-
-  factory FetchPeerContractRevisionRequestDto.fromJson(
-    Map<String, dynamic> json,
-  ) {
-    return FetchPeerContractRevisionRequestDto(
-      contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
-    );
-  }
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'cmd': 'fetch_peer_contract_revision',
-    'contract_id': contractId,
-    'revision': revision,
   };
 }
 
@@ -6412,12 +5853,10 @@ final class UpdateSchedulerConfigRequestDto extends ManagementRequestDto {
 final class TriggerSyncNowRequestDto extends ManagementRequestDto {
   final bool awaitCompletion;
   final String contractId;
-  final int revision;
 
   const TriggerSyncNowRequestDto({
     this.awaitCompletion = false,
     required this.contractId,
-    required this.revision,
   });
 
   @override
@@ -6429,7 +5868,6 @@ final class TriggerSyncNowRequestDto extends ManagementRequestDto {
           ? false
           : json['await_completion'] as bool,
       contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
     );
   }
 
@@ -6438,7 +5876,6 @@ final class TriggerSyncNowRequestDto extends ManagementRequestDto {
     'cmd': 'trigger_sync_now',
     'await_completion': awaitCompletion,
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
@@ -6582,8 +6019,8 @@ sealed class ManagementResponseDto {
         return SourceCollectionsResponseDto.fromJson(json);
       case 'indexed_files':
         return IndexedFilesResponseDto.fromJson(json);
-      case 'peer_capabilities':
-        return PeerCapabilitiesResponseDto.fromJson(json);
+      case 'peer_pong':
+        return PeerPongResponseDto.fromJson(json);
       case 'contracts':
         return ContractsResponseDto.fromJson(json);
       case 'routing_preview':
@@ -6602,8 +6039,8 @@ sealed class ManagementResponseDto {
         return OrganizationPresetDeletedResponseDto.fromJson(json);
       case 'contract_local_policy':
         return ContractLocalPolicyResponseDto.fromJson(json);
-      case 'contract_revision':
-        return ContractRevisionResponseDto.fromJson(json);
+      case 'contract':
+        return ContractResponseDto.fromJson(json);
       case 'scan_completed':
         return ScanCompletedResponseDto.fromJson(json);
       case 'transfer_completed':
@@ -6632,8 +6069,6 @@ sealed class ManagementResponseDto {
         return PeerAliasUpdatedResponseDto.fromJson(json);
       case 'contract_alias_updated':
         return ContractAliasUpdatedResponseDto.fromJson(json);
-      case 'peer_contract_revision':
-        return PeerContractRevisionResponseDto.fromJson(json);
       case 'contract_bindings':
         return ContractBindingsResponseDto.fromJson(json);
       case 'contract_target_root_updated':
@@ -7110,43 +6545,41 @@ final class IndexedFilesResponseDto extends ManagementResponseDto {
   };
 }
 
-final class PeerCapabilitiesResponseDto extends ManagementResponseDto {
-  final ReceivingCapabilityManifestDto manifest;
-  final TargetOperationalStatusDto operationalStatus;
-  final String targetDeviceId;
+final class PeerPongResponseDto extends ManagementResponseDto {
+  final int? availableCapacityBytes;
+  final String peerDeviceId;
+  final int protocolVersion;
 
-  const PeerCapabilitiesResponseDto({
-    required this.manifest,
-    required this.operationalStatus,
-    required this.targetDeviceId,
+  const PeerPongResponseDto({
+    this.availableCapacityBytes,
+    required this.peerDeviceId,
+    required this.protocolVersion,
   });
 
   @override
-  String get status => 'peer_capabilities';
+  String get status => 'peer_pong';
 
-  factory PeerCapabilitiesResponseDto.fromJson(Map<String, dynamic> json) {
-    return PeerCapabilitiesResponseDto(
-      manifest: ReceivingCapabilityManifestDto.fromJson(
-        Map<String, dynamic>.from(json['manifest'] as Map),
-      ),
-      operationalStatus: TargetOperationalStatusDto.fromJson(
-        Map<String, dynamic>.from(json['operational_status'] as Map),
-      ),
-      targetDeviceId: json['target_device_id'].toString(),
+  factory PeerPongResponseDto.fromJson(Map<String, dynamic> json) {
+    return PeerPongResponseDto(
+      availableCapacityBytes: (json['available_capacity_bytes'] as num?)
+          ?.toInt(),
+      peerDeviceId: json['peer_device_id'].toString(),
+      protocolVersion: (json['protocol_version'] as num).toInt(),
     );
   }
 
   @override
   Map<String, dynamic> toJson() => {
-    'status': 'peer_capabilities',
-    'manifest': manifest.toJson(),
-    'operational_status': operationalStatus.toJson(),
-    'target_device_id': targetDeviceId,
+    'status': 'peer_pong',
+    if (availableCapacityBytes != null)
+      'available_capacity_bytes': availableCapacityBytes,
+    'peer_device_id': peerDeviceId,
+    'protocol_version': protocolVersion,
   };
 }
 
 final class ContractsResponseDto extends ManagementResponseDto {
-  final List<StoredContractRevisionDto> items;
+  final List<ContractRecordDto> items;
 
   const ContractsResponseDto({required this.items});
 
@@ -7157,9 +6590,8 @@ final class ContractsResponseDto extends ManagementResponseDto {
     return ContractsResponseDto(
       items: (json['items'] as List<dynamic>)
           .map(
-            (e) => StoredContractRevisionDto.fromJson(
-              Map<String, dynamic>.from(e as Map),
-            ),
+            (e) =>
+                ContractRecordDto.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList(),
     );
@@ -7330,13 +6762,13 @@ final class ContractLocalPolicyResponseDto extends ManagementResponseDto {
   final String contractId;
   final String? destinationRoot;
   final ContractMigrationStatusSummaryDto? migration;
-  final List<ContractLocalRoutingPolicyRecordDto> policies;
+  final ContractLocalRoutingPolicyRecordDto? policy;
 
   const ContractLocalPolicyResponseDto({
     required this.contractId,
     this.destinationRoot,
     this.migration,
-    required this.policies,
+    this.policy,
   });
 
   @override
@@ -7351,13 +6783,11 @@ final class ContractLocalPolicyResponseDto extends ManagementResponseDto {
           : ContractMigrationStatusSummaryDto.fromJson(
               Map<String, dynamic>.from(json['migration'] as Map),
             ),
-      policies: (json['policies'] as List<dynamic>)
-          .map(
-            (e) => ContractLocalRoutingPolicyRecordDto.fromJson(
-              Map<String, dynamic>.from(e as Map),
+      policy: json['policy'] == null
+          ? null
+          : ContractLocalRoutingPolicyRecordDto.fromJson(
+              Map<String, dynamic>.from(json['policy'] as Map),
             ),
-          )
-          .toList(),
     );
   }
 
@@ -7367,26 +6797,23 @@ final class ContractLocalPolicyResponseDto extends ManagementResponseDto {
     'contract_id': contractId,
     if (destinationRoot != null) 'destination_root': destinationRoot,
     if (migration != null) 'migration': migration?.toJson(),
-    'policies': policies.map((e) => e.toJson()).toList(),
+    if (policy != null) 'policy': policy?.toJson(),
   };
 }
 
-final class ContractRevisionResponseDto extends ManagementResponseDto {
-  final StoredContractRevisionDto value;
+final class ContractResponseDto extends ManagementResponseDto {
+  final ContractRecordDto value;
 
-  const ContractRevisionResponseDto(this.value);
-
-  @override
-  String get status => 'contract_revision';
-
-  factory ContractRevisionResponseDto.fromJson(Map<String, dynamic> json) =>
-      ContractRevisionResponseDto(StoredContractRevisionDto.fromJson(json));
+  const ContractResponseDto(this.value);
 
   @override
-  Map<String, dynamic> toJson() => {
-    'status': 'contract_revision',
-    ...value.toJson(),
-  };
+  String get status => 'contract';
+
+  factory ContractResponseDto.fromJson(Map<String, dynamic> json) =>
+      ContractResponseDto(ContractRecordDto.fromJson(json));
+
+  @override
+  Map<String, dynamic> toJson() => {'status': 'contract', ...value.toJson()};
 }
 
 final class ScanCompletedResponseDto extends ManagementResponseDto {
@@ -7716,63 +7143,15 @@ final class ContractAliasUpdatedResponseDto extends ManagementResponseDto {
   };
 }
 
-final class PeerContractRevisionResponseDto extends ManagementResponseDto {
-  final String contractId;
-  final ContentDigestDto digest;
-  final ContractDocumentDto document;
-  final int revision;
-  final String? sharedLayoutPreview;
-  final ContractStateDto state;
-
-  const PeerContractRevisionResponseDto({
-    required this.contractId,
-    required this.digest,
-    required this.document,
-    required this.revision,
-    this.sharedLayoutPreview,
-    required this.state,
-  });
-
-  @override
-  String get status => 'peer_contract_revision';
-
-  factory PeerContractRevisionResponseDto.fromJson(Map<String, dynamic> json) {
-    return PeerContractRevisionResponseDto(
-      contractId: json['contract_id'].toString(),
-      digest: ContentDigestDto.fromJson(
-        Map<String, dynamic>.from(json['digest'] as Map),
-      ),
-      document: ContractDocumentDto.fromJson(
-        Map<String, dynamic>.from(json['document'] as Map),
-      ),
-      revision: (json['revision'] as num).toInt(),
-      sharedLayoutPreview: json['shared_layout_preview']?.toString(),
-      state: ContractStateDto.fromWire(json['state'].toString()),
-    );
-  }
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'status': 'peer_contract_revision',
-    'contract_id': contractId,
-    'digest': digest.toJson(),
-    'document': document.toJson(),
-    'revision': revision,
-    if (sharedLayoutPreview != null)
-      'shared_layout_preview': sharedLayoutPreview,
-    'state': state.wireValue,
-  };
-}
-
 final class ContractBindingsResponseDto extends ManagementResponseDto {
   final String contractId;
-  final Map<String, String> sourceBindings;
-  final Map<String, String> targetEndpoints;
+  final String? sourceCollectionId;
+  final String? targetEndpoint;
 
   const ContractBindingsResponseDto({
     required this.contractId,
-    required this.sourceBindings,
-    required this.targetEndpoints,
+    this.sourceCollectionId,
+    this.targetEndpoint,
   });
 
   @override
@@ -7781,12 +7160,8 @@ final class ContractBindingsResponseDto extends ManagementResponseDto {
   factory ContractBindingsResponseDto.fromJson(Map<String, dynamic> json) {
     return ContractBindingsResponseDto(
       contractId: json['contract_id'].toString(),
-      sourceBindings: (json['source_bindings'] as Map<String, dynamic>).map(
-        (k, v) => MapEntry(k, v.toString()),
-      ),
-      targetEndpoints: (json['target_endpoints'] as Map<String, dynamic>).map(
-        (k, v) => MapEntry(k, v.toString()),
-      ),
+      sourceCollectionId: json['source_collection_id']?.toString(),
+      targetEndpoint: json['target_endpoint']?.toString(),
     );
   }
 
@@ -7794,8 +7169,8 @@ final class ContractBindingsResponseDto extends ManagementResponseDto {
   Map<String, dynamic> toJson() => {
     'status': 'contract_bindings',
     'contract_id': contractId,
-    'source_bindings': sourceBindings.map((k, v) => MapEntry(k, v)),
-    'target_endpoints': targetEndpoints.map((k, v) => MapEntry(k, v)),
+    if (sourceCollectionId != null) 'source_collection_id': sourceCollectionId,
+    if (targetEndpoint != null) 'target_endpoint': targetEndpoint,
   };
 }
 
@@ -8003,12 +7378,8 @@ final class SafSubfolderResolvedResponseDto extends ManagementResponseDto {
 
 final class ContractDeletedResponseDto extends ManagementResponseDto {
   final String contractId;
-  final int revision;
 
-  const ContractDeletedResponseDto({
-    required this.contractId,
-    required this.revision,
-  });
+  const ContractDeletedResponseDto({required this.contractId});
 
   @override
   String get status => 'contract_deleted';
@@ -8016,7 +7387,6 @@ final class ContractDeletedResponseDto extends ManagementResponseDto {
   factory ContractDeletedResponseDto.fromJson(Map<String, dynamic> json) {
     return ContractDeletedResponseDto(
       contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
     );
   }
 
@@ -8024,7 +7394,6 @@ final class ContractDeletedResponseDto extends ManagementResponseDto {
   Map<String, dynamic> toJson() => {
     'status': 'contract_deleted',
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 
@@ -8605,12 +7974,10 @@ final class SchedulerStatusResponseDto extends ManagementResponseDto {
 final class SyncTriggeredResponseDto extends ManagementResponseDto {
   final bool alreadyRunning;
   final String contractId;
-  final int revision;
 
   const SyncTriggeredResponseDto({
     required this.alreadyRunning,
     required this.contractId,
-    required this.revision,
   });
 
   @override
@@ -8620,7 +7987,6 @@ final class SyncTriggeredResponseDto extends ManagementResponseDto {
     return SyncTriggeredResponseDto(
       alreadyRunning: json['already_running'] as bool,
       contractId: json['contract_id'].toString(),
-      revision: (json['revision'] as num).toInt(),
     );
   }
 
@@ -8629,7 +7995,6 @@ final class SyncTriggeredResponseDto extends ManagementResponseDto {
     'status': 'sync_triggered',
     'already_running': alreadyRunning,
     'contract_id': contractId,
-    'revision': revision,
   };
 }
 

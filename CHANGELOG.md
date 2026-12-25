@@ -8,6 +8,11 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ### [Unreleased]
 
+- **Zero-behavior-change core & Flutter maintainability refactorings (`orcsync-core`, `orcsync-app`)**:
+  - Decomposed the remaining Rust complexity hotspots into focused submodules: `orcsync-core/src/routing/` (`mod.rs`, `template.rs`, `naming.rs`, `tests.rs`), `orcsync-core/src/archive/` (`mod.rs`, `types.rs`, `collision.rs`, `admission.rs`, `publish.rs`, `recovery.rs`), and `orcsync-core/src/transfer/server/` (`mod.rs`, `pairing.rs`, `control_plane.rs`, `ingestion.rs`).
+  - Dropped 21 pure 1-to-1 Dart DTO wrapper classes from `orcsync-app/lib/models/orcsync_models.dart` (1,456 → 585 lines) in favor of using generated `*Dto` wire types directly with UI helper extensions in `orcsync-app/lib/models/dto_extensions.dart`.
+  - Split `orcsync-app/lib/state/app_controller.dart` (3,835 → 1,706 lines) into a reactive composition root backed by 6 domain state modules (`peer_reachability_store.dart`, `direct_link_controller.dart`, `sync_feed_controller.dart`, `peer_actions_controller.dart`, `contract_actions_controller.dart`, `catalog_settings_controller.dart`).
+  - Pruned unused `cupertino_icons` dependency from `orcsync-app/pubspec.yaml`.
 - **Core-owned autonomous sync scheduler, typed push event stream & OS filesystem watchers (`orcsync-core`, `orcsync-app`, Android — ADR-0008 Phases 1–5)**:
   - Added typed `EventHub` (512 broadcast / 256 replay ring) and 13-variant `CoreEventPayload` (`TransferProgress`, `ContractSyncStateChanged`, `PeerReachabilityChanged`, `MigrationProgress`, `SyncFeedUpdated`, `PowerRequirementChanged`, `SchedulerStateChanged`, `ResyncRequired`, etc.) exported through ADR-0004 schemars/Dart codegen.
   - Added persistent framed `SubscribeEvents` streaming on Desktop `LoopbackManagementServer` (`DesktopIpcBackend`) and dedicated long-polling `orcsync_core_poll_events` FFI transport (`AndroidCoreBackend`).

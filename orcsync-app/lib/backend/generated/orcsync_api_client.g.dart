@@ -1104,6 +1104,16 @@ class OrcsyncApiClient {
     return res;
   }
 
+  Future<EventSubscriptionStartedResponseDto> subscribeEvents({
+    int? afterSeq,
+  }) async {
+    final res = await _execute<EventSubscriptionStartedResponseDto>(
+      SubscribeEventsRequestDto(afterSeq: afterSeq),
+      'event_subscription_started',
+    );
+    return res;
+  }
+
   Future<void> shutdownDaemon() async {
     await _execute<DaemonShuttingDownResponseDto>(
       const ShutdownDaemonRequestDto(),

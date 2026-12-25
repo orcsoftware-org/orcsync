@@ -2,7 +2,7 @@
 
 use crate::bridge_execute_management_json;
 use crate::contracts::ReceivingCapabilityManifest;
-use crate::management::{AgentInitOptions, OrcsyncAgent};
+use crate::management::{AgentInitOptions, EventReplayResult, OrcsyncAgent};
 use crate::persistence::PersistenceStore;
 use crate::platform::{
     resolve_advertised_peer_addr, CancellationFlag, FileCredentialStore,
@@ -404,6 +404,199 @@ pub unsafe extern "C" fn orcsync_core_execute_json(envelope_ptr: *const c_char) 
         &envelope_json,
         &cancel,
     ));
+    to_c_string(response)
+}
+
+/// Long-polls the embedded node's typed `EventHub` for up to `timeout_ms` milliseconds, returning
+/// a JSON envelope `{"ok":bool,"events":[...],"last_seq":i64,"closed":bool,"error"?:string}`.
+///
+/// Pass `after_seq < 0` on the first call to start streaming from the current head sequence without
+/// replaying historical startup events. Immediately returns `closed: true` when `orcsync_core_shutdown()`
+/// cancels the embedded node, preventing any shutdown deadlock.
+/// Caller MUST free the returned string via `orcsync_core_free_string`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn orcsync_core_poll_events(
+    auth_token_ptr: *const c_char,
+    after_seq: i64,
+    timeout_ms: u64,
+    max_events: u32,
+) -> *mut c_char {
+    let Some(auth_token) = (unsafe { read_c_str(auth_token_ptr) }).filter(|s| !s.is_empty()) else {
+        return to_c_string(
+            serde_json::json!({
+                "ok": false,
+                "error": "auth_token is null or empty",
+                "events": [],
+                "last_seq": after_seq,
+                "closed": true,
+            })
+            .to_string(),
+        );
+    };
+
+    let (runtime, agent, cancel) = {
+        let guard = match state_slot().lock() {
+            Ok(g) => g,
+            Err(_) => {
+                return to_c_string(
+                    serde_json::json!({
+                        "ok": false,
+                        "error": "Embedded state lock poisoned",
+                        "events": [],
+                        "last_seq": after_seq,
+                        "closed": true,
+                    })
+                    .to_string(),
+                );
+            }
+        };
+
+        let Some(ref state) = *guard else {
+            return to_c_string(
+                serde_json::json!({
+                    "ok": true,
+                    "events": [],
+                    "last_seq": after_seq,
+                    "closed": true,
+                })
+                .to_string(),
+            );
+        };
+        (state.runtime.clone(), state.agent.clone(), state.cancel.clone())
+    };
+
+    let response = runtime.block_on(async move {
+        if cancel.is_cancelled() {
+            return serde_json::json!({
+                "ok": true,
+                "events": [],
+                "last_seq": after_seq,
+                "closed": true,
+            })
+            .to_string();
+        }
+
+        if let Err(err) = agent
+            .verify_management_token_cached(&auth_token, "read")
+            .await
+        {
+            return serde_json::json!({
+                "ok": false,
+                "error": err.message,
+                "events": [],
+                "last_seq": after_seq,
+                "closed": true,
+            })
+            .to_string();
+        }
+
+        let bounded_timeout = Duration::from_millis(timeout_ms.clamp(50, 30_000));
+        let limit = (max_events as usize).clamp(1, 64);
+
+        // Subscribe BEFORE reading current_seq or replaying missed events so none are skipped.
+        let mut rx = agent.event_hub().subscribe();
+        let mut last_seq = if after_seq < 0 {
+            agent.event_hub().current_seq()
+        } else {
+            match agent.event_hub().replay_after(after_seq) {
+                EventReplayResult::Lagged { current_seq, .. } => {
+                    let resync = agent.event_hub().make_resync_event("event_buffer_lagged");
+                    let next_seq = current_seq.max(resync.seq_no);
+                    return serde_json::json!({
+                        "ok": true,
+                        "events": [resync],
+                        "last_seq": next_seq,
+                        "closed": false,
+                    })
+                    .to_string();
+                }
+                EventReplayResult::Events(mut missed) if !missed.is_empty() => {
+                    if missed.len() > limit {
+                        missed.truncate(limit);
+                    }
+                    let next_seq = missed.last().map(|e| e.seq_no).unwrap_or(after_seq);
+                    return serde_json::json!({
+                        "ok": true,
+                        "events": missed,
+                        "last_seq": next_seq,
+                        "closed": false,
+                    })
+                    .to_string();
+                }
+                EventReplayResult::Events(_) => after_seq,
+            }
+        };
+
+        let mut batch = Vec::new();
+        let mut closed = false;
+        let timer = tokio::time::sleep(bounded_timeout);
+        tokio::pin!(timer);
+
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    closed = true;
+                    break;
+                }
+                recv_res = rx.recv() => {
+                    match recv_res {
+                        Ok(ev) => {
+                            if ev.seq_no <= last_seq {
+                                continue;
+                            }
+                            last_seq = ev.seq_no;
+                            batch.push(ev);
+                            while batch.len() < limit {
+                                match rx.try_recv() {
+                                    Ok(next_ev) => {
+                                        if next_ev.seq_no > last_seq {
+                                            last_seq = next_ev.seq_no;
+                                            batch.push(next_ev);
+                                        }
+                                    }
+                                    Err(tokio::sync::broadcast::error::TryRecvError::Lagged(skipped)) => {
+                                        let resync = agent
+                                            .event_hub()
+                                            .make_resync_event(format!("event_stream_lagged:{skipped}"));
+                                        last_seq = resync.seq_no;
+                                        batch.push(resync);
+                                        break;
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            break;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                            let resync = agent
+                                .event_hub()
+                                .make_resync_event(format!("event_stream_lagged:{skipped}"));
+                            last_seq = resync.seq_no;
+                            batch.push(resync);
+                            break;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            closed = true;
+                            break;
+                        }
+                    }
+                }
+                _ = &mut timer => {
+                    break;
+                }
+            }
+        }
+
+        serde_json::json!({
+            "ok": true,
+            "events": batch,
+            "last_seq": last_seq,
+            "closed": closed,
+        })
+        .to_string()
+    });
+
     to_c_string(response)
 }
 

@@ -3378,6 +3378,26 @@
         },
         {
           "properties": {
+            "after_seq": {
+              "default": null,
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cmd": {
+              "const": "subscribe_events",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "cmd": {
               "const": "shutdown_daemon",
               "type": "string"
@@ -4790,6 +4810,23 @@
             "trusted_peers_count",
             "contracts_count",
             "history_entries_count"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "current_seq": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "status": {
+              "const": "event_subscription_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "current_seq"
           ],
           "type": "object"
         },

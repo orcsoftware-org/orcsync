@@ -485,6 +485,10 @@ pub enum ManagementRequest {
         #[serde(default)]
         passphrase: Option<String>,
     },
+    SubscribeEvents {
+        #[serde(default)]
+        after_seq: Option<i64>,
+    },
     ShutdownDaemon,
 }
 
@@ -732,6 +736,9 @@ pub enum ManagementResponse {
         contracts_count: usize,
         history_entries_count: usize,
     },
+    EventSubscriptionStarted {
+        current_seq: i64,
+    },
     DaemonShuttingDown,
     Error(CoreError),
 }
@@ -767,7 +774,8 @@ pub(super) fn required_scope_for_request(req: &ManagementRequest) -> &'static st
         | ManagementRequest::ListPeerDirectCredentialIds
         | ManagementRequest::AnnounceDirectPresence { .. }
         | ManagementRequest::QuerySyncFeed { .. }
-        | ManagementRequest::ReconcilePeerContracts { .. } => "read",
+        | ManagementRequest::ReconcilePeerContracts { .. }
+        | ManagementRequest::SubscribeEvents { .. } => "read",
         ManagementRequest::ApprovePeerPairing { .. }
         | ManagementRequest::RevokePeerTrust { .. }
         | ManagementRequest::DeleteTrustedPeer { .. }

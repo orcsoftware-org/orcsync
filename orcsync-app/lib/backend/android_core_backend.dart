@@ -35,6 +35,72 @@ typedef _ShutdownDart = void Function();
 typedef _FreeStrNative = ffi.Void Function(ffi.Pointer<Utf8> ptr);
 typedef _FreeStrDart = void Function(ffi.Pointer<Utf8> ptr);
 
+typedef _PollEventsNative = ffi.Pointer<Utf8> Function(
+  ffi.Pointer<Utf8> authToken,
+  ffi.Int64 afterSeq,
+  ffi.Uint64 timeoutMs,
+  ffi.Uint32 maxEvents,
+);
+typedef _PollEventsDart = ffi.Pointer<Utf8> Function(
+  ffi.Pointer<Utf8> authToken,
+  int afterSeq,
+  int timeoutMs,
+  int maxEvents,
+);
+
+/// Entrypoint for the dedicated lightweight Android event long-poll isolate.
+/// Kept completely separate from [PersistentFfiWorkerPool] so blocking in
+/// `orcsync_core_poll_events` never consumes any RPC/transfer worker slot.
+void _androidEventPollerMain(List<Object?> args) {
+  final mainPort = args[0] as SendPort;
+  final authToken = args[1] as String;
+  final pollTimeoutMs = args[2] as int;
+  final maxEvents = args[3] as int;
+
+  final lib = ffi.DynamicLibrary.open('liborcsync_core.so');
+  final pollFn = lib.lookupFunction<_PollEventsNative, _PollEventsDart>(
+    'orcsync_core_poll_events',
+  );
+  final freeStrFn = lib.lookupFunction<_FreeStrNative, _FreeStrDart>(
+    'orcsync_core_free_string',
+  );
+
+  final tokenPtr = authToken.toNativeUtf8();
+  var afterSeq = -1;
+  try {
+    while (true) {
+      final resPtr = pollFn(tokenPtr, afterSeq, pollTimeoutMs, maxEvents);
+      final raw = resPtr.toDartString();
+      freeStrFn(resPtr);
+
+      Map<String, dynamic> decoded;
+      try {
+        decoded = jsonDecode(raw) as Map<String, dynamic>;
+      } catch (_) {
+        break;
+      }
+
+      final ok = decoded['ok'] == true;
+      final closed = decoded['closed'] == true;
+      final lastSeq = (decoded['last_seq'] as num?)?.toInt();
+      if (lastSeq != null && lastSeq >= 0) {
+        afterSeq = lastSeq;
+      }
+
+      final events = decoded['events'];
+      if (events is List && events.isNotEmpty) {
+        mainPort.send(raw);
+      }
+
+      if (!ok || closed) {
+        break;
+      }
+    }
+  } finally {
+    malloc.free(tokenPtr);
+  }
+}
+
 class _LoadedCoreFfi {
   final _InitAndroidDart initFn;
   final _ExecDart execFn;
@@ -446,6 +512,13 @@ class AndroidCoreBackend extends OrcsyncBackend {
   static const MethodChannel _channel = MethodChannel('com.orcsync.app/platform');
 
   final PersistentFfiWorkerPool _workerPool;
+  final bool _enableEventPoller;
+  final void Function(List<Object?>) _eventPollerEntryPoint;
+  final StreamController<SequencedManagementEventDto> _eventController =
+      StreamController<SequencedManagementEventDto>.broadcast();
+  Isolate? _eventPollerIsolate;
+  ReceivePort? _eventPollerPort;
+  ReceivePort? _eventPollerExitPort;
   String _dataDir = '';
   String _archiveDir = '';
   String _authToken = '';
@@ -453,7 +526,14 @@ class AndroidCoreBackend extends OrcsyncBackend {
 
   AndroidCoreBackend({
     @visibleForTesting PersistentFfiWorkerPool? workerPool,
-  }) : _workerPool = workerPool ?? PersistentFfiWorkerPool();
+    @visibleForTesting bool? enableEventPoller,
+    @visibleForTesting void Function(List<Object?>)? eventPollerEntryPoint,
+  })  : _workerPool = workerPool ?? PersistentFfiWorkerPool(),
+        _enableEventPoller = enableEventPoller ?? (workerPool == null),
+        _eventPollerEntryPoint = eventPollerEntryPoint ?? _androidEventPollerMain;
+
+  @override
+  Stream<SequencedManagementEventDto> get events => _eventController.stream;
 
   @override
   String get dataDir => _dataDir;
@@ -498,11 +578,74 @@ class AndroidCoreBackend extends OrcsyncBackend {
     _authToken = decoded['auth_token']?.toString() ?? '';
     _archiveDir = decoded['archive_dir']?.toString() ?? '$_dataDir/archive';
     _initializedCore = true;
+    if (_enableEventPoller && _authToken.isNotEmpty) {
+      await _startEventPoller(_authToken);
+    }
+  }
+
+  Future<void> _startEventPoller(String authToken) async {
+    await _stopEventPoller();
+    final port = ReceivePort();
+    final exitPort = ReceivePort();
+    _eventPollerPort = port;
+    _eventPollerExitPort = exitPort;
+
+    port.listen((message) {
+      if (message is! String || _eventController.isClosed) return;
+      try {
+        final decoded = jsonDecode(message) as Map<String, dynamic>;
+        final rawEvents = decoded['events'];
+        if (rawEvents is List) {
+          for (final item in rawEvents) {
+            if (item is Map<String, dynamic>) {
+              _eventController.add(SequencedManagementEventDto.fromJson(item));
+            }
+          }
+        }
+      } catch (_) {}
+    });
+
+    exitPort.listen((_) {
+      if (identical(_eventPollerPort, port)) {
+        _eventPollerPort?.close();
+        _eventPollerPort = null;
+        _eventPollerExitPort?.close();
+        _eventPollerExitPort = null;
+        _eventPollerIsolate = null;
+      }
+    });
+
+    try {
+      _eventPollerIsolate = await Isolate.spawn(
+        _eventPollerEntryPoint,
+        <Object?>[port.sendPort, authToken, 15000, 32],
+        onExit: exitPort.sendPort,
+        debugName: 'orcsync_ffi_event_poller',
+      );
+    } catch (_) {
+      port.close();
+      exitPort.close();
+      _eventPollerPort = null;
+      _eventPollerExitPort = null;
+      _eventPollerIsolate = null;
+    }
+  }
+
+  Future<void> _stopEventPoller() async {
+    final iso = _eventPollerIsolate;
+    final port = _eventPollerPort;
+    final exitPort = _eventPollerExitPort;
+    _eventPollerIsolate = null;
+    _eventPollerPort = null;
+    _eventPollerExitPort = null;
+    port?.close();
+    exitPort?.close();
+    iso?.kill(priority: Isolate.immediate);
   }
 
   @override
   Future<void> restartWithPeerPort(int? fixedPeerPort) async {
-    await dispose();
+    await _shutdownCoreOnly();
     await initialize(fixedPeerPort: fixedPeerPort);
   }
 
@@ -538,13 +681,23 @@ class AndroidCoreBackend extends OrcsyncBackend {
     return super.cancelActiveTransfers();
   }
 
-  @override
-  Future<void> dispose() async {
+  Future<void> _shutdownCoreOnly() async {
     final shouldShutdown = _initializedCore;
     _initializedCore = false;
     _authToken = '';
     try {
+      // Shutdown core first so any blocking `orcsync_core_poll_events` wakes immediately
+      // with `closed: true` before we clean up the poller isolate.
       await _workerPool.shutdownAndClose(invokeCoreShutdown: shouldShutdown);
     } catch (_) {}
+    await _stopEventPoller();
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _shutdownCoreOnly();
+    if (!_eventController.isClosed) {
+      await _eventController.close();
+    }
   }
 }

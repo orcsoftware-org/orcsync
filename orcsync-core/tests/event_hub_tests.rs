@@ -13,16 +13,20 @@ use orcsync_core::domain::{
     RenameHandlingPolicy, SelectionStartMode, TargetNamingPolicy,
 };
 use orcsync_core::management::{
-    CoreEventPayload, EventHub, ManagementRequest, ManagementResponse, SequencedManagementEvent,
+    AuthenticatedManagementEnvelope, CoreEventPayload, EventHub, LoopbackManagementServer,
+    ManagementRequest, ManagementResponse, SequencedManagementEvent,
 };
 use orcsync_core::observation::ScanAndCaptureOptions;
 use orcsync_core::platform::CancellationFlag;
+use orcsync_core::protocol::{read_frame, write_frame};
 use orcsync_core::transfer::{ActiveTransferTracker, PeerTargetServer};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{CStr, CString};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::tempdir;
+use tokio::net::TcpStream;
 
 #[tokio::test]
 async fn active_transfer_tracker_emits_lifecycle_and_throttles_byte_updates() {
@@ -340,4 +344,219 @@ async fn peer_target_server_emits_typed_events_for_pairing_proposals_and_transfe
     assert!(has_feed_update, "expected SyncFeedUpdated on Node B");
 
     cancel_b.cancel();
+}
+
+#[tokio::test]
+async fn loopback_management_server_streams_live_events_replays_and_handles_lag() {
+    let dir = tempdir().unwrap();
+    let (agent, _tgt, token) = setup_agent(dir.path(), "IPC Stream Node").await;
+
+    let cancel = CancellationFlag::new();
+    let server = LoopbackManagementServer::new(agent.clone());
+    let bind: SocketAddr = "127.0.0.1:0".parse().unwrap();
+    let (ipc_addr, _handle) = server.spawn_loopback(bind, cancel.clone()).await.unwrap();
+
+    // Emit 2 events before connecting.
+    let e1 = agent.event_hub().emit(
+        "peer",
+        "ev1",
+        CoreEventPayload::PeersChanged {
+            peer_device_id: None,
+            reason: "ev1".to_string(),
+        },
+    );
+    let e2 = agent.event_hub().emit(
+        "contract",
+        "ev2",
+        CoreEventPayload::ContractsChanged {
+            contract_id: None,
+            reason: "ev2".to_string(),
+        },
+    );
+    assert_eq!(e1.seq_no, 1);
+    assert_eq!(e2.seq_no, 2);
+
+    // Subscribe starting after_seq = 1: should replay seq 2 and then push live seq 3.
+    let mut stream = TcpStream::connect(ipc_addr).await.unwrap();
+    write_frame(
+        &mut stream,
+        &AuthenticatedManagementEnvelope {
+            auth_token: token.clone(),
+            request: ManagementRequest::SubscribeEvents { after_seq: Some(1) },
+        },
+    )
+    .await
+    .unwrap();
+
+    let started: ManagementResponse = read_frame(&mut stream).await.unwrap().unwrap();
+    assert!(matches!(
+        started,
+        ManagementResponse::EventSubscriptionStarted { current_seq: 2 }
+    ));
+
+    let replayed: SequencedManagementEvent = read_frame(&mut stream).await.unwrap().unwrap();
+    assert_eq!(replayed.seq_no, 2);
+    assert!(matches!(
+        replayed.payload,
+        Some(CoreEventPayload::ContractsChanged { ref reason, .. }) if reason == "ev2"
+    ));
+
+    // Emit live event seq 3 and assert push delivery.
+    agent.event_hub().emit(
+        "trust",
+        "live_pairing",
+        CoreEventPayload::PairingRequestsChanged { pending_count: 1 },
+    );
+    let live: SequencedManagementEvent =
+        tokio::time::timeout(Duration::from_secs(2), read_frame(&mut stream))
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+    assert_eq!(live.seq_no, 3);
+    assert!(matches!(
+        live.payload,
+        Some(CoreEventPayload::PairingRequestsChanged { pending_count: 1 })
+    ));
+    drop(stream);
+
+    // Overflow replay buffer (>256 events) and subscribe with stale after_seq=1 -> ResyncRequired.
+    for i in 0..300 {
+        agent.event_hub().emit(
+            "system",
+            format!("burst_{i}"),
+            CoreEventPayload::Generic {
+                detail: format!("burst_{i}"),
+            },
+        );
+    }
+    let mut lag_stream = TcpStream::connect(ipc_addr).await.unwrap();
+    write_frame(
+        &mut lag_stream,
+        &AuthenticatedManagementEnvelope {
+            auth_token: token,
+            request: ManagementRequest::SubscribeEvents { after_seq: Some(1) },
+        },
+    )
+    .await
+    .unwrap();
+    let lag_started: ManagementResponse = read_frame(&mut lag_stream).await.unwrap().unwrap();
+    assert!(matches!(
+        lag_started,
+        ManagementResponse::EventSubscriptionStarted { current_seq } if current_seq >= 303
+    ));
+    let resync_ev: SequencedManagementEvent =
+        tokio::time::timeout(Duration::from_secs(2), read_frame(&mut lag_stream))
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+    assert!(matches!(
+        resync_ev.payload,
+        Some(CoreEventPayload::ResyncRequired { ref reason }) if reason == "event_buffer_lagged"
+    ));
+
+    // Cancelling the server flag cleanly closes the stream.
+    cancel.cancel();
+    let eof: Option<SequencedManagementEvent> =
+        tokio::time::timeout(Duration::from_secs(2), read_frame(&mut lag_stream))
+            .await
+            .unwrap()
+            .unwrap();
+    assert!(eof.is_none());
+}
+
+#[test]
+fn ffi_poll_events_delivers_live_events_and_wakes_immediately_on_shutdown() {
+    use orcsync_core::ffi::{
+        orcsync_core_execute_json, orcsync_core_free_string, orcsync_core_init,
+        orcsync_core_poll_events, orcsync_core_shutdown,
+    };
+
+    let dir = tempdir().unwrap();
+    let dir_c = CString::new(dir.path().to_string_lossy().as_ref()).unwrap();
+    let name_c = CString::new("FFI Poll Node").unwrap();
+    let bind_c = CString::new("127.0.0.1:0").unwrap();
+
+    let init_raw = unsafe {
+        let ptr = orcsync_core_init(dir_c.as_ptr(), name_c.as_ptr(), bind_c.as_ptr());
+        let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+        orcsync_core_free_string(ptr);
+        s
+    };
+    let init_val: serde_json::Value = serde_json::from_str(&init_raw).unwrap();
+    assert_eq!(init_val["ok"], true, "init failed: {init_raw}");
+    let auth_token = init_val["auth_token"].as_str().unwrap().to_string();
+
+    // 1. Start blocking long-poll in a background thread, then trigger a management command.
+    let token_for_poll = auth_token.clone();
+    let poller = std::thread::spawn(move || {
+        let tok_c = CString::new(token_for_poll).unwrap();
+        let started = Instant::now();
+        let raw = unsafe {
+            let ptr = orcsync_core_poll_events(tok_c.as_ptr(), -1, 10_000, 32);
+            let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            orcsync_core_free_string(ptr);
+            s
+        };
+        (raw, started.elapsed())
+    });
+
+    std::thread::sleep(Duration::from_millis(80));
+    let rename_env = serde_json::json!({
+        "auth_token": auth_token,
+        "request": {
+            "cmd": "update_display_name",
+            "display_name": "FFI Poll Renamed"
+        }
+    })
+    .to_string();
+    let env_c = CString::new(rename_env).unwrap();
+    let exec_raw = unsafe {
+        let ptr = orcsync_core_execute_json(env_c.as_ptr());
+        let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+        orcsync_core_free_string(ptr);
+        s
+    };
+    let exec_val: serde_json::Value = serde_json::from_str(&exec_raw).unwrap();
+    assert_eq!(exec_val["status"], "display_name_updated", "exec: {exec_raw}");
+
+    let (poll_raw, elapsed) = poller.join().unwrap();
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "long-poll should wake immediately on event, took {elapsed:?}"
+    );
+    let poll_val: serde_json::Value = serde_json::from_str(&poll_raw).unwrap();
+    assert_eq!(poll_val["ok"], true, "poll_raw: {poll_raw}");
+    assert_eq!(poll_val["closed"], false);
+    let events = poll_val["events"].as_array().unwrap();
+    assert!(!events.is_empty(), "expected at least 1 event: {poll_raw}");
+    let last_seq = poll_val["last_seq"].as_i64().unwrap();
+    assert!(last_seq >= 1);
+
+    // 2. Start an idle long-poll (15s timeout), then call orcsync_core_shutdown() and assert immediate wakeup.
+    let token_for_shutdown = auth_token;
+    let shutdown_poller = std::thread::spawn(move || {
+        let tok_c = CString::new(token_for_shutdown).unwrap();
+        let started = Instant::now();
+        let raw = unsafe {
+            let ptr = orcsync_core_poll_events(tok_c.as_ptr(), last_seq, 15_000, 32);
+            let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            orcsync_core_free_string(ptr);
+            s
+        };
+        (raw, started.elapsed())
+    });
+
+    std::thread::sleep(Duration::from_millis(80));
+    orcsync_core_shutdown();
+
+    let (close_raw, close_elapsed) = shutdown_poller.join().unwrap();
+    assert!(
+        close_elapsed < Duration::from_secs(3),
+        "shutdown should wake orcsync_core_poll_events immediately, took {close_elapsed:?}"
+    );
+    let close_val: serde_json::Value = serde_json::from_str(&close_raw).unwrap();
+    assert_eq!(close_val["ok"], true, "close_raw: {close_raw}");
+    assert_eq!(close_val["closed"], true, "expected closed=true on shutdown: {close_raw}");
 }

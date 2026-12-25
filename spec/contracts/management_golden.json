@@ -80,6 +80,7 @@
     "source_confirm_contract": "contract_revision",
     "start_pairing_session_v2": "pairing_offer_v2",
     "submit_proposal_to_peer": "contract_revision",
+    "subscribe_events": "event_subscription_started",
     "sync_and_confirm_contract_with_peer": "contract_revision",
     "target_activate_confirmed_contract": "contract_revision",
     "target_approve_contract": "contract_revision",
@@ -1045,6 +1046,10 @@
       "cmd": "import_database_backup",
       "input_path": null,
       "passphrase": null
+    },
+    {
+      "after_seq": 0,
+      "cmd": "subscribe_events"
     },
     {
       "cmd": "shutdown_daemon"
@@ -2232,6 +2237,10 @@
       "include_history": false,
       "status": "database_backup_imported",
       "trusted_peers_count": 1
+    },
+    {
+      "current_seq": 42,
+      "status": "event_subscription_started"
     },
     {
       "status": "daemon_shutting_down"

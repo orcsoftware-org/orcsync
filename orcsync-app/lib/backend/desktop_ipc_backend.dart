@@ -21,6 +21,13 @@ class DesktopIpcBackend extends OrcsyncBackend {
   int _port = 0;
   String _authToken = '';
   Process? _spawnedProcess;
+  final StreamController<SequencedManagementEventDto> _eventController =
+      StreamController<SequencedManagementEventDto>.broadcast();
+  Socket? _eventSocket;
+  StreamSubscription<Uint8List>? _eventSocketSub;
+  int _eventLoopGeneration = 0;
+  int _lastEventSeq = -1;
+  bool _disposed = false;
 
   DesktopIpcBackend({
     required this.dataDir,
@@ -28,6 +35,9 @@ class DesktopIpcBackend extends OrcsyncBackend {
     String? daemonBinaryPath,
     this.archiveDirOverride,
   }) : daemonBinaryPath = daemonBinaryPath ?? resolveDefaultDaemonBinary();
+
+  @override
+  Stream<SequencedManagementEventDto> get events => _eventController.stream;
 
   @override
   String get archiveDir => _archiveDir.isNotEmpty
@@ -193,6 +203,7 @@ class DesktopIpcBackend extends OrcsyncBackend {
         } else if (ipcAddr.isNotEmpty && token.isNotEmpty) {
           _applyConnection(ipcAddr, token, info['archive_dir']?.toString() ?? '');
           await sendCommand({'cmd': 'get_diagnostics'});
+          _startEventSubscription();
           return;
         }
       } catch (_) {
@@ -242,6 +253,7 @@ class DesktopIpcBackend extends OrcsyncBackend {
             if (ipcAddr.isNotEmpty) {
               _applyConnection(ipcAddr, rawToken, info['archive_dir']?.toString() ?? '');
               await sendCommand({'cmd': 'get_diagnostics'});
+              _startEventSubscription();
               return;
             }
           }
@@ -268,6 +280,7 @@ class DesktopIpcBackend extends OrcsyncBackend {
   /// Requests a clean daemon shutdown via IPC and waits briefly for the process
   /// to exit (falling back to PID termination if it does not exit promptly).
   Future<void> shutdownDaemon() async {
+    await _stopEventSubscription();
     int? pidFromInfo;
     final infoFile = File(joinLocalFolder(dataDir, 'daemon_info.json'));
     if (await infoFile.exists()) {
@@ -427,7 +440,185 @@ class DesktopIpcBackend extends OrcsyncBackend {
     return super.cancelActiveTransfers();
   }
 
+  void _startEventSubscription() {
+    if (_disposed || _port <= 0 || _authToken.isEmpty) return;
+    _eventLoopGeneration++;
+    final gen = _eventLoopGeneration;
+    _lastEventSeq = -1;
+    unawaited(_closeEventSocketOnly());
+    unawaited(_runEventSubscriptionLoop(gen));
+  }
+
+  Future<void> _closeEventSocketOnly() async {
+    final sub = _eventSocketSub;
+    _eventSocketSub = null;
+    final sock = _eventSocket;
+    _eventSocket = null;
+    try {
+      await sub?.cancel();
+    } catch (_) {}
+    try {
+      sock?.destroy();
+    } catch (_) {}
+  }
+
+  Future<void> _stopEventSubscription() async {
+    _eventLoopGeneration++;
+    await _closeEventSocketOnly();
+  }
+
+  Future<void> _runEventSubscriptionLoop(int gen) async {
+    var backoffMs = 500;
+    var hadPriorConnection = false;
+
+    while (!_disposed && gen == _eventLoopGeneration && _port > 0 && _authToken.isNotEmpty) {
+      Socket? socket;
+      try {
+        socket = await Socket.connect(
+          _host,
+          _port,
+          timeout: const Duration(seconds: 5),
+        );
+        if (_disposed || gen != _eventLoopGeneration) {
+          socket.destroy();
+          return;
+        }
+        _eventSocket = socket;
+
+        final request = <String, dynamic>{
+          'cmd': 'subscribe_events',
+          if (_lastEventSeq >= 0) 'after_seq': _lastEventSeq,
+        };
+        final envelope = <String, dynamic>{
+          'auth_token': _authToken,
+          'request': request,
+        };
+        final jsonBytes = utf8.encode(jsonEncode(envelope));
+        final header = ByteData(4)..setUint32(0, jsonBytes.length, Endian.big);
+        socket.add(header.buffer.asUint8List());
+        socket.add(jsonBytes);
+        await socket.flush();
+
+        final done = Completer<void>();
+        var buffer = Uint8List(0);
+        var handshakeDone = false;
+        var fatalHandshakeError = false;
+
+        _eventSocketSub = socket.listen(
+          (chunk) {
+            if (_disposed || gen != _eventLoopGeneration) return;
+            if (buffer.isEmpty) {
+              buffer = Uint8List.fromList(chunk);
+            } else {
+              final merged = Uint8List(buffer.length + chunk.length);
+              merged.setAll(0, buffer);
+              merged.setAll(buffer.length, chunk);
+              buffer = merged;
+            }
+
+            var offset = 0;
+            while (buffer.length - offset >= 4) {
+              final bd = ByteData.sublistView(buffer, offset, offset + 4);
+              final frameLen = bd.getUint32(0, Endian.big);
+              if (buffer.length - offset < 4 + frameLen) {
+                break;
+              }
+              final payloadBytes = Uint8List.sublistView(
+                buffer,
+                offset + 4,
+                offset + 4 + frameLen,
+              );
+              offset += 4 + frameLen;
+
+              try {
+                final decoded = jsonDecode(utf8.decode(payloadBytes)) as Map<String, dynamic>;
+                if (!handshakeDone) {
+                  handshakeDone = true;
+                  if (decoded['status'] != 'event_subscription_started') {
+                    fatalHandshakeError = true;
+                    if (!done.isCompleted) done.complete();
+                    return;
+                  }
+                  final currentSeq = (decoded['current_seq'] as num?)?.toInt() ?? 0;
+                  final daemonRestarted = hadPriorConnection && currentSeq < _lastEventSeq;
+                  if (_lastEventSeq < 0 || daemonRestarted) {
+                    _lastEventSeq = currentSeq;
+                  }
+                  backoffMs = 500;
+                  if (daemonRestarted && !_eventController.isClosed) {
+                    _eventController.add(
+                      SequencedManagementEventDto(
+                        seqNo: currentSeq,
+                        eventKind: 'system',
+                        summary: 'resync_required',
+                        occurredAt: DateTime.now().toUtc().toIso8601String(),
+                        payload: const CoreEventPayloadResyncRequiredDto(
+                          reason: 'ipc_reconnected',
+                        ),
+                      ),
+                    );
+                  }
+                  hadPriorConnection = true;
+                } else {
+                  final ev = SequencedManagementEventDto.fromJson(decoded);
+                  if (ev.seqNo > _lastEventSeq) {
+                    _lastEventSeq = ev.seqNo;
+                  }
+                  if (!_eventController.isClosed) {
+                    _eventController.add(ev);
+                  }
+                }
+              } catch (_) {
+                // Ignore malformed frame and let reconnect recover if stream broke.
+              }
+            }
+            if (offset > 0) {
+              buffer = offset >= buffer.length
+                  ? Uint8List(0)
+                  : Uint8List.sublistView(buffer, offset);
+            }
+          },
+          onError: (_) {
+            if (!done.isCompleted) done.complete();
+          },
+          onDone: () {
+            if (!done.isCompleted) done.complete();
+          },
+          cancelOnError: true,
+        );
+
+        await done.future;
+        await _closeEventSocketOnly();
+        if (fatalHandshakeError) {
+          // Older daemon without subscribe_events or unauthorized token; stop retrying.
+          return;
+        }
+      } catch (_) {
+        try {
+          socket?.destroy();
+        } catch (_) {}
+        await _closeEventSocketOnly();
+      }
+
+      if (_disposed || gen != _eventLoopGeneration || _port <= 0 || _authToken.isEmpty) {
+        return;
+      }
+      await Future<void>.delayed(Duration(milliseconds: backoffMs));
+      backoffMs = (backoffMs * 2).clamp(500, 5000);
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _disposed = true;
+    await _stopEventSubscription();
+    if (!_eventController.isClosed) {
+      await _eventController.close();
+    }
+  }
+
   void disposeProcessIfSpawnedInTests() {
+    unawaited(_stopEventSubscription());
     _spawnedProcess?.kill();
     _spawnedProcess = null;
   }

@@ -345,7 +345,7 @@ impl OrcsyncAgent {
         )
     }
 
-    async fn verify_management_token_cached(
+    pub async fn verify_management_token_cached(
         &self,
         raw_secret_token: &str,
         required_scope: &str,
@@ -776,6 +776,11 @@ impl OrcsyncAgent {
             r @ (ManagementRequest::ExportDatabaseBackup { .. }
             | ManagementRequest::ImportDatabaseBackup { .. }) => {
                 self.dispatch_backup(r, &actor).await
+            }
+            ManagementRequest::SubscribeEvents { .. } => {
+                Ok(ManagementResponse::EventSubscriptionStarted {
+                    current_seq: self.event_hub.current_seq(),
+                })
             }
         }
     }

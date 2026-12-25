@@ -1,3 +1,5 @@
+import '../models/orcsync_models.dart';
+
 /// Abstract backend connecting the Flutter UI to a single-node Orcsync Core agent.
 ///
 /// Desktop uses [DesktopIpcBackend] over loopback TCP IPC to `orcsync-daemon`;
@@ -6,6 +8,10 @@ abstract class OrcsyncBackend {
   String get dataDir;
   String get archiveDir;
   String get backendLabel;
+
+  /// Live stream of typed, sequenced events pushed by `orcsync-core`.
+  /// Defaults to an empty stream for lightweight test doubles that do not emit push events.
+  Stream<SequencedManagementEventDto> get events => const Stream.empty();
 
   Future<void> initialize({int? fixedPeerPort});
 

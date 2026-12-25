@@ -412,6 +412,7 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::DismissFeedEvent { .. } => "sync_feed_event_updated",
         ManagementRequest::ExportDatabaseBackup { .. } => "database_backup_exported",
         ManagementRequest::ImportDatabaseBackup { .. } => "database_backup_imported",
+        ManagementRequest::SubscribeEvents { .. } => "event_subscription_started",
         ManagementRequest::ShutdownDaemon => "daemon_shutting_down",
     }
 }
@@ -494,6 +495,7 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::SyncFeedEventUpdated(_) => "sync_feed_event_updated",
         ManagementResponse::DatabaseBackupExported { .. } => "database_backup_exported",
         ManagementResponse::DatabaseBackupImported { .. } => "database_backup_imported",
+        ManagementResponse::EventSubscriptionStarted { .. } => "event_subscription_started",
         ManagementResponse::DaemonShuttingDown => "daemon_shutting_down",
         ManagementResponse::Error(_) => "error",
     }
@@ -844,6 +846,9 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
             backup_json: Some("{\"format_version\":1}".to_string()),
             input_path: None,
             passphrase: None,
+        },
+        ManagementRequest::SubscribeEvents {
+            after_seq: Some(0),
         },
         ManagementRequest::ShutdownDaemon,
     ]
@@ -1336,6 +1341,7 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             contracts_count: 1,
             history_entries_count: 0,
         },
+        ManagementResponse::EventSubscriptionStarted { current_seq: 42 },
         ManagementResponse::DaemonShuttingDown,
         ManagementResponse::Error(CoreError::new(
             ErrorCode::ValidationError,

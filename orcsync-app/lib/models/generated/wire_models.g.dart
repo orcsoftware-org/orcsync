@@ -3967,6 +3967,8 @@ sealed class ManagementRequestDto {
         return ExportDatabaseBackupRequestDto.fromJson(json);
       case 'import_database_backup':
         return ImportDatabaseBackupRequestDto.fromJson(json);
+      case 'subscribe_events':
+        return SubscribeEventsRequestDto.fromJson(json);
       case 'shutdown_daemon':
         return ShutdownDaemonRequestDto.fromJson(json);
       default:
@@ -6287,6 +6289,27 @@ final class ImportDatabaseBackupRequestDto extends ManagementRequestDto {
   };
 }
 
+final class SubscribeEventsRequestDto extends ManagementRequestDto {
+  final int? afterSeq;
+
+  const SubscribeEventsRequestDto({this.afterSeq});
+
+  @override
+  String get cmd => 'subscribe_events';
+
+  factory SubscribeEventsRequestDto.fromJson(Map<String, dynamic> json) {
+    return SubscribeEventsRequestDto(
+      afterSeq: (json['after_seq'] as num?)?.toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'subscribe_events',
+    if (afterSeq != null) 'after_seq': afterSeq,
+  };
+}
+
 final class ShutdownDaemonRequestDto extends ManagementRequestDto {
   const ShutdownDaemonRequestDto();
 
@@ -6447,6 +6470,8 @@ sealed class ManagementResponseDto {
         return DatabaseBackupExportedResponseDto.fromJson(json);
       case 'database_backup_imported':
         return DatabaseBackupImportedResponseDto.fromJson(json);
+      case 'event_subscription_started':
+        return EventSubscriptionStartedResponseDto.fromJson(json);
       case 'daemon_shutting_down':
         return DaemonShuttingDownResponseDto.fromJson(json);
       case 'error':
@@ -8286,6 +8311,29 @@ final class DatabaseBackupImportedResponseDto extends ManagementResponseDto {
     'history_entries_count': historyEntriesCount,
     'include_history': includeHistory,
     'trusted_peers_count': trustedPeersCount,
+  };
+}
+
+final class EventSubscriptionStartedResponseDto extends ManagementResponseDto {
+  final int currentSeq;
+
+  const EventSubscriptionStartedResponseDto({required this.currentSeq});
+
+  @override
+  String get status => 'event_subscription_started';
+
+  factory EventSubscriptionStartedResponseDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return EventSubscriptionStartedResponseDto(
+      currentSeq: (json['current_seq'] as num).toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'status': 'event_subscription_started',
+    'current_seq': currentSeq,
   };
 }
 

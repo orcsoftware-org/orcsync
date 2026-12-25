@@ -1,10 +1,15 @@
-use super::{AuthenticatedManagementEnvelope, ManagementResponse, OrcsyncAgent};
+use super::{
+    AuthenticatedManagementEnvelope, EventReplayResult, ManagementRequest, ManagementResponse,
+    OrcsyncAgent,
+};
 use crate::domain::{CoreError, ErrorCode};
 use crate::platform::CancellationFlag;
 use crate::protocol::{read_frame, write_frame};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
+use tokio::sync::broadcast::error::RecvError;
 
 pub struct LoopbackManagementServer {
     agent: Arc<OrcsyncAgent>,
@@ -46,6 +51,19 @@ impl LoopbackManagementServer {
                     loop {
                         match read_frame::<_, AuthenticatedManagementEnvelope>(&mut stream).await {
                             Ok(Some(env)) => {
+                                if let ManagementRequest::SubscribeEvents { after_seq } =
+                                    env.request
+                                {
+                                    Self::handle_event_subscription(
+                                        &ag,
+                                        &mut stream,
+                                        &env.auth_token,
+                                        after_seq,
+                                        &c_flag,
+                                    )
+                                    .await;
+                                    break;
+                                }
                                 let resp = ag.execute_authenticated(env, &c_flag).await;
                                 if write_frame(&mut stream, &resp).await.is_err() {
                                     break;
@@ -69,5 +87,99 @@ impl LoopbackManagementServer {
         });
 
         Ok((local_addr, handle))
+    }
+
+    async fn handle_event_subscription(
+        agent: &OrcsyncAgent,
+        stream: &mut tokio::net::TcpStream,
+        auth_token: &str,
+        after_seq: Option<i64>,
+        cancel: &CancellationFlag,
+    ) {
+        if let Err(err) = agent
+            .verify_management_token_cached(auth_token, "read")
+            .await
+        {
+            let _ = write_frame(stream, &ManagementResponse::Error(err)).await;
+            return;
+        }
+
+        // Subscribe BEFORE inspecting current_seq / replay buffer so zero events can slip between replay and live delivery.
+        let mut rx = agent.event_hub().subscribe();
+        let current_seq = agent.event_hub().current_seq();
+
+        if write_frame(
+            stream,
+            &ManagementResponse::EventSubscriptionStarted { current_seq },
+        )
+        .await
+        .is_err()
+        {
+            return;
+        }
+
+        let mut last_sent_seq = after_seq.unwrap_or(current_seq);
+        if let Some(since) = after_seq {
+            match agent.event_hub().replay_after(since) {
+                EventReplayResult::Events(missed) => {
+                    for ev in missed {
+                        if ev.seq_no <= last_sent_seq {
+                            continue;
+                        }
+                        last_sent_seq = ev.seq_no;
+                        if write_frame(stream, &ev).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+                EventReplayResult::Lagged {
+                    current_seq: lag_seq,
+                    ..
+                } => {
+                    let resync = agent.event_hub().make_resync_event("event_buffer_lagged");
+                    last_sent_seq = lag_seq.max(resync.seq_no);
+                    if write_frame(stream, &resync).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+
+        let mut eof_probe = [0u8; 1];
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => break,
+                read_res = stream.read(&mut eof_probe) => {
+                    match read_res {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                }
+                recv_res = rx.recv() => {
+                    match recv_res {
+                        Ok(ev) => {
+                            if ev.seq_no <= last_sent_seq {
+                                continue;
+                            }
+                            last_sent_seq = ev.seq_no;
+                            if write_frame(stream, &ev).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(RecvError::Lagged(skipped)) => {
+                            let resync = agent
+                                .event_hub()
+                                .make_resync_event(format!("event_stream_lagged:{skipped}"));
+                            last_sent_seq = resync.seq_no;
+                            if write_frame(stream, &resync).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
     }
 }

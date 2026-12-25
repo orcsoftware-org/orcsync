@@ -17,6 +17,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.util.ArrayDeque
 import java.util.UUID
@@ -33,6 +34,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * read/write receiver target endpoints (`/target/...`) per ADR-0003.
  */
 class SafBridgeServer(private val appContext: Context) {
+    companion object {
+        private const val IDLE_KEEP_ALIVE_TIMEOUT_MS = 30_000
+    }
+
+    private class HttpResponse(
+        val stream: OutputStream,
+        var keepAlive: Boolean,
+    )
+
     val token: String = UUID.randomUUID().toString().replace("-", "")
     private val serverSocket: ServerSocket =
         ServerSocket(0, 32, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
@@ -74,110 +84,141 @@ class SafBridgeServer(private val appContext: Context) {
             try {
                 try {
                     sock.tcpNoDelay = true
+                    sock.soTimeout = IDLE_KEEP_ALIVE_TIMEOUT_MS
                 } catch (_: Exception) {
                 }
                 val input = BufferedInputStream(sock.getInputStream())
-                val output = sock.getOutputStream()
+                val rawOutput = sock.getOutputStream()
 
-                val headerText = readHttpHeaders(input) ?: return
-                val lines = headerText.split("\r\n")
-                val requestLine = lines.firstOrNull() ?: return
-                val parts = requestLine.split(" ")
-                if (parts.size < 2) {
-                    writeTextResponse(output, 400, "Bad Request", "malformed request line")
-                    return
-                }
-                val method = parts[0].uppercase()
-                if (method != "GET" && method != "POST" && method != "DELETE") {
-                    writeTextResponse(output, 405, "Method Not Allowed", "method not allowed")
-                    return
-                }
+                while (running.get()) {
+                    val headerText = try {
+                        readHttpHeaders(input)
+                    } catch (_: SocketTimeoutException) {
+                        null
+                    } ?: break
 
-                var providedToken: String? = null
-                var contentLength = 0L
-                for (i in 1 until lines.size) {
-                    val line = lines[i]
-                    val colon = line.indexOf(':')
-                    if (colon > 0) {
-                        val key = line.substring(0, colon).trim()
-                        val value = line.substring(colon + 1).trim()
-                        if (key.equals("X-Orcsync-Saf-Token", ignoreCase = true)) {
-                            providedToken = value
-                        } else if (key.equals("Content-Length", ignoreCase = true)) {
-                            contentLength = value.toLongOrNull() ?: -1L
+                    val lines = headerText.split("\r\n")
+                    val requestLine = lines.firstOrNull() ?: break
+                    val parts = requestLine.split(" ")
+                    val response = HttpResponse(rawOutput, keepAlive = false)
+                    if (parts.size < 2) {
+                        writeTextResponse(response, 400, "Bad Request", "malformed request line")
+                        break
+                    }
+                    val method = parts[0].uppercase()
+                    if (method != "GET" && method != "POST" && method != "DELETE") {
+                        writeTextResponse(response, 405, "Method Not Allowed", "method not allowed")
+                        break
+                    }
+
+                    var providedToken: String? = null
+                    var contentLength = 0L
+                    var connectionHeader: String? = null
+                    for (i in 1 until lines.size) {
+                        val line = lines[i]
+                        val colon = line.indexOf(':')
+                        if (colon > 0) {
+                            val key = line.substring(0, colon).trim()
+                            val value = line.substring(colon + 1).trim()
+                            if (key.equals("X-Orcsync-Saf-Token", ignoreCase = true)) {
+                                providedToken = value
+                            } else if (key.equals("Content-Length", ignoreCase = true)) {
+                                contentLength = value.toLongOrNull() ?: -1L
+                            } else if (key.equals("Connection", ignoreCase = true)) {
+                                connectionHeader = value
+                            }
                         }
                     }
-                }
-                if (providedToken != token) {
-                    writeTextResponse(output, 403, "Forbidden", "unauthorized")
-                    return
-                }
+                    if (providedToken != token) {
+                        writeTextResponse(response, 403, "Forbidden", "unauthorized")
+                        break
+                    }
 
-                val fullTarget = parts[1]
-                val qIdx = fullTarget.indexOf('?')
-                val path = if (qIdx >= 0) fullTarget.substring(0, qIdx) else fullTarget
-                val query = if (qIdx >= 0) parseQuery(fullTarget.substring(qIdx + 1)) else emptyMap()
+                    val clientWantsKeepAlive = connectionHeader
+                        ?.split(',')
+                        ?.none { it.trim().equals("close", ignoreCase = true) }
+                        ?: true
 
-                when {
-                    method == "GET" && path == "/check" -> handleCheck(query["tree_uri"], output)
-                    method == "GET" && path == "/list" -> handleList(query["tree_uri"], output)
-                    method == "GET" && path == "/stat" -> handleStat(query["doc_uri"], query["rel_path"], output)
-                    method == "GET" && path == "/read" -> handleRead(
-                        query["doc_uri"],
-                        query["offset"]?.toLongOrNull() ?: 0L,
-                        output
-                    )
-                    // ADR-0003 receiver target endpoints
-                    method == "GET" && path == "/target/check" -> handleTargetCheck(query["root_uri"], output)
-                    method == "POST" && path == "/target/resolve_subfolder" -> handleTargetResolveSubfolder(
-                        query["root_uri"],
-                        query["name"],
-                        output
-                    )
-                    method == "GET" && path == "/target/stat" -> handleTargetStat(
-                        query["root_uri"],
-                        query["rel_path"],
-                        output
-                    )
-                    method == "GET" && path == "/target/read" -> handleTargetRead(
-                        query["root_uri"],
-                        query["rel_path"],
-                        query["offset"]?.toLongOrNull() ?: 0L,
-                        output
-                    )
-                    method == "POST" && path == "/target/write" -> handleTargetWrite(
-                        query["root_uri"],
-                        query["rel_path"],
-                        query["mime"] ?: "application/octet-stream",
-                        query["atomic"] != "false",
-                        query["fsync"] != "false",
-                        query["replace"] == "true" || query["replace"] == "1",
-                        contentLength,
-                        input,
-                        output
-                    )
-                    method == "POST" && path == "/target/move" -> handleTargetMove(
-                        query["root_uri"],
-                        query["src_rel"],
-                        query["dst_rel"],
-                        output
-                    )
-                    method == "DELETE" && path == "/target/file" -> handleTargetDeleteFile(
-                        query["root_uri"],
-                        query["rel_path"],
-                        output
-                    )
-                    method == "DELETE" && path == "/target/empty_dir" -> handleTargetDeleteEmptyDir(
-                        query["root_uri"],
-                        query["rel_path"],
-                        output
-                    )
-                    else -> writeTextResponse(output, 404, "Not Found", "unknown endpoint")
+                    val fullTarget = parts[1]
+                    val qIdx = fullTarget.indexOf('?')
+                    val path = if (qIdx >= 0) fullTarget.substring(0, qIdx) else fullTarget
+                    val query = if (qIdx >= 0) parseQuery(fullTarget.substring(qIdx + 1)) else emptyMap()
+
+                    // Fixed-length endpoints without a request body can safely stay open for keep-alive.
+                    // `/read` & `/target/read` stream to EOF (`keepAlive = false`), and `/target/write`
+                    // enables `keepAlive` only after consuming all `contentLength` request bytes.
+                    val isStreamingRead = method == "GET" && (path == "/read" || path == "/target/read")
+                    val isTargetWrite = method == "POST" && path == "/target/write"
+                    if (!isStreamingRead && !isTargetWrite && contentLength == 0L) {
+                        response.keepAlive = clientWantsKeepAlive
+                    }
+
+                    when {
+                        method == "GET" && path == "/check" -> handleCheck(query["tree_uri"], response)
+                        method == "GET" && path == "/list" -> handleList(query["tree_uri"], response)
+                        method == "GET" && path == "/stat" -> handleStat(query["doc_uri"], query["rel_path"], response)
+                        method == "GET" && path == "/read" -> handleRead(
+                            query["doc_uri"],
+                            query["offset"]?.toLongOrNull() ?: 0L,
+                            response
+                        )
+                        // ADR-0003 receiver target endpoints
+                        method == "GET" && path == "/target/check" -> handleTargetCheck(query["root_uri"], response)
+                        method == "POST" && path == "/target/resolve_subfolder" -> handleTargetResolveSubfolder(
+                            query["root_uri"],
+                            query["name"],
+                            response
+                        )
+                        method == "GET" && path == "/target/stat" -> handleTargetStat(
+                            query["root_uri"],
+                            query["rel_path"],
+                            response
+                        )
+                        method == "GET" && path == "/target/read" -> handleTargetRead(
+                            query["root_uri"],
+                            query["rel_path"],
+                            query["offset"]?.toLongOrNull() ?: 0L,
+                            response
+                        )
+                        method == "POST" && path == "/target/write" -> handleTargetWrite(
+                            query["root_uri"],
+                            query["rel_path"],
+                            query["mime"] ?: "application/octet-stream",
+                            query["atomic"] != "false",
+                            query["fsync"] != "false",
+                            query["replace"] == "true" || query["replace"] == "1",
+                            contentLength,
+                            clientWantsKeepAlive,
+                            input,
+                            response
+                        )
+                        method == "POST" && path == "/target/move" -> handleTargetMove(
+                            query["root_uri"],
+                            query["src_rel"],
+                            query["dst_rel"],
+                            response
+                        )
+                        method == "DELETE" && path == "/target/file" -> handleTargetDeleteFile(
+                            query["root_uri"],
+                            query["rel_path"],
+                            response
+                        )
+                        method == "DELETE" && path == "/target/empty_dir" -> handleTargetDeleteEmptyDir(
+                            query["root_uri"],
+                            query["rel_path"],
+                            response
+                        )
+                        else -> writeTextResponse(response, 404, "Not Found", "unknown endpoint")
+                    }
+
+                    if (!response.keepAlive) {
+                        break
+                    }
                 }
             } catch (e: Exception) {
                 try {
                     writeTextResponse(
-                        sock.getOutputStream(),
+                        HttpResponse(sock.getOutputStream(), keepAlive = false),
                         500,
                         "Internal Server Error",
                         e.message ?: "internal error"
@@ -188,7 +229,7 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun handleCheck(treeUriStr: String?, output: OutputStream) {
+    private fun handleCheck(treeUriStr: String?, output: HttpResponse) {
         if (treeUriStr.isNullOrBlank()) {
             writeJsonResponse(
                 output,
@@ -251,7 +292,7 @@ class SafBridgeServer(private val appContext: Context) {
         writeJsonResponse(output, 200, resp)
     }
 
-    private fun handleList(treeUriStr: String?, output: OutputStream) {
+    private fun handleList(treeUriStr: String?, output: HttpResponse) {
         if (treeUriStr.isNullOrBlank()) {
             writeTextResponse(output, 400, "Bad Request", "missing tree_uri")
             return
@@ -339,7 +380,7 @@ class SafBridgeServer(private val appContext: Context) {
         writeJsonResponse(output, 200, resp)
     }
 
-    private fun handleStat(docUriStr: String?, relPathHint: String?, output: OutputStream) {
+    private fun handleStat(docUriStr: String?, relPathHint: String?, output: HttpResponse) {
         if (docUriStr.isNullOrBlank()) {
             writeTextResponse(output, 400, "Bad Request", "missing doc_uri")
             return
@@ -394,7 +435,8 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun handleRead(docUriStr: String?, offset: Long, output: OutputStream) {
+    private fun handleRead(docUriStr: String?, offset: Long, output: HttpResponse) {
+        output.keepAlive = false
         if (docUriStr.isNullOrBlank()) {
             writeTextResponse(output, 400, "Bad Request", "missing doc_uri")
             return
@@ -437,13 +479,13 @@ class SafBridgeServer(private val appContext: Context) {
             }
 
             val headers = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n"
-            output.write(headers.toByteArray(Charsets.US_ASCII))
+            output.stream.write(headers.toByteArray(Charsets.US_ASCII))
             while (true) {
                 val n = stream.read(scratch)
                 if (n <= 0) break
-                output.write(scratch, 0, n)
+                output.stream.write(scratch, 0, n)
             }
-            output.flush()
+            output.stream.flush()
         }
     }
 
@@ -500,7 +542,7 @@ class SafBridgeServer(private val appContext: Context) {
         return map
     }
 
-    private fun writeJsonResponse(output: OutputStream, code: Int, json: JSONObject) {
+    private fun writeJsonResponse(output: HttpResponse, code: Int, json: JSONObject) {
         val reason = when (code) {
             200 -> "OK"
             400 -> "Bad Request"
@@ -511,18 +553,20 @@ class SafBridgeServer(private val appContext: Context) {
             else -> "Error"
         }
         val body = json.toString().toByteArray(Charsets.UTF_8)
-        val headers = "HTTP/1.1 $code $reason\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-        output.write(headers.toByteArray(Charsets.US_ASCII))
-        output.write(body)
-        output.flush()
+        val conn = if (output.keepAlive) "keep-alive" else "close"
+        val headers = "HTTP/1.1 $code $reason\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: $conn\r\n\r\n"
+        output.stream.write(headers.toByteArray(Charsets.US_ASCII))
+        output.stream.write(body)
+        output.stream.flush()
     }
 
-    private fun writeTextResponse(output: OutputStream, code: Int, reason: String, text: String) {
+    private fun writeTextResponse(output: HttpResponse, code: Int, reason: String, text: String) {
         val body = text.toByteArray(Charsets.UTF_8)
-        val headers = "HTTP/1.1 $code $reason\r\nContent-Type: text/plain\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-        output.write(headers.toByteArray(Charsets.US_ASCII))
-        output.write(body)
-        output.flush()
+        val conn = if (output.keepAlive) "keep-alive" else "close"
+        val headers = "HTTP/1.1 $code $reason\r\nContent-Type: text/plain\r\nContent-Length: ${body.size}\r\nConnection: $conn\r\n\r\n"
+        output.stream.write(headers.toByteArray(Charsets.US_ASCII))
+        output.stream.write(body)
+        output.stream.flush()
     }
 
     // -------------------------------------------------------------------------
@@ -814,7 +858,7 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun handleTargetCheck(rootUriStr: String?, output: OutputStream) {
+    private fun handleTargetCheck(rootUriStr: String?, output: HttpResponse) {
         val root = parseSafRoot(rootUriStr)
         if (root == null) {
             writeJsonResponse(
@@ -900,7 +944,7 @@ class SafBridgeServer(private val appContext: Context) {
         writeJsonResponse(output, 200, resp)
     }
 
-    private fun handleTargetResolveSubfolder(rootUriStr: String?, name: String?, output: OutputStream) {
+    private fun handleTargetResolveSubfolder(rootUriStr: String?, name: String?, output: HttpResponse) {
         val root = parseSafRoot(rootUriStr)
         val safeName = name?.trim()
         if (root == null || safeName.isNullOrEmpty() || safeName.contains('/') || safeName.contains('\\') || safeName == "." || safeName == "..") {
@@ -924,7 +968,7 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun handleTargetStat(rootUriStr: String?, relPath: String?, output: OutputStream) {
+    private fun handleTargetStat(rootUriStr: String?, relPath: String?, output: HttpResponse) {
         val root = parseSafRoot(rootUriStr)
         val segments = splitSafeRelPath(relPath)
         if (root == null || segments == null) {
@@ -960,7 +1004,8 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun handleTargetRead(rootUriStr: String?, relPath: String?, offset: Long, output: OutputStream) {
+    private fun handleTargetRead(rootUriStr: String?, relPath: String?, offset: Long, output: HttpResponse) {
+        output.keepAlive = false
         val root = parseSafRoot(rootUriStr)
         val segments = splitSafeRelPath(relPath)
         if (root == null || segments == null) {
@@ -985,14 +1030,15 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun drainInput(input: InputStream, bytes: Long) {
+    private fun drainInput(input: InputStream, bytes: Long): Boolean {
         var remaining = bytes
         val buf = ByteArray(16 * 1024)
         while (remaining > 0L) {
             val n = input.read(buf, 0, remaining.coerceAtMost(buf.size.toLong()).toInt())
-            if (n <= 0) break
+            if (n <= 0) return false
             remaining -= n.toLong()
         }
+        return true
     }
 
     private fun handleTargetWrite(
@@ -1003,9 +1049,11 @@ class SafBridgeServer(private val appContext: Context) {
         fsync: Boolean,
         replace: Boolean,
         contentLength: Long,
+        clientWantsKeepAlive: Boolean,
         input: BufferedInputStream,
-        output: OutputStream,
+        output: HttpResponse,
     ) {
+        output.keepAlive = false
         val root = parseSafRoot(rootUriStr)
         val segments = splitSafeRelPath(relPath)
         if (root == null || segments == null || contentLength < 0L) {
@@ -1013,7 +1061,7 @@ class SafBridgeServer(private val appContext: Context) {
             return
         }
         if (replace && !atomic) {
-            drainInput(input, contentLength)
+            output.keepAlive = clientWantsKeepAlive && drainInput(input, contentLength)
             writeTextResponse(output, 501, "Not Implemented", "replace_requires_atomic_rename")
             return
         }
@@ -1026,7 +1074,7 @@ class SafBridgeServer(private val appContext: Context) {
             var parentDocId = ensureDirPath(root, dirSegments)
             // Strict non-overwriting guard when replace is false (ADR-0003 D1.2 / ADR-0006 D1)
             if (!replace && findChildByName(root, parentDocId, fileName) != null) {
-                drainInput(input, contentLength)
+                output.keepAlive = clientWantsKeepAlive && drainInput(input, contentLength)
                 writeTextResponse(output, 409, "Conflict", "target_exists")
                 return
             }
@@ -1048,7 +1096,7 @@ class SafBridgeServer(private val appContext: Context) {
                 invalidateDirCache(root, dirSegments)
                 parentDocId = ensureDirPath(root, dirSegments)
                 if (!replace && findChildByName(root, parentDocId, fileName) != null) {
-                    drainInput(input, contentLength)
+                    output.keepAlive = clientWantsKeepAlive && drainInput(input, contentLength)
                     writeTextResponse(output, 409, "Conflict", "target_exists")
                     return
                 }
@@ -1110,6 +1158,9 @@ class SafBridgeServer(private val appContext: Context) {
                 }
             }
 
+            // Entire request body has been consumed; keep-alive is safe from this point forward.
+            val bodyConsumed = totalWritten == contentLength
+
             var finalUri = createdUri
             if (atomic) {
                 // Only delete the verified existing target AFTER the temp file is fully written & flushed.
@@ -1133,11 +1184,13 @@ class SafBridgeServer(private val appContext: Context) {
                     DocumentsContract.deleteDocument(resolver, finalUri)
                 } catch (_: Exception) {
                 }
+                output.keepAlive = clientWantsKeepAlive && bodyConsumed
                 writeTextResponse(output, 409, "Conflict", "target_exists_auto_suffixed")
                 return
             }
 
             createdUri = null // Committed successfully; do not delete in catch
+            output.keepAlive = clientWantsKeepAlive && bodyConsumed
             writeJsonResponse(
                 output,
                 200,
@@ -1146,6 +1199,7 @@ class SafBridgeServer(private val appContext: Context) {
                     .put("byte_len", totalWritten)
             )
         } catch (se: SecurityException) {
+            output.keepAlive = false
             if (createdUri != null) {
                 try {
                     DocumentsContract.deleteDocument(resolver, createdUri)
@@ -1154,6 +1208,7 @@ class SafBridgeServer(private val appContext: Context) {
             }
             writeTextResponse(output, 403, "Forbidden", se.message ?: "permission denied")
         } catch (e: Exception) {
+            output.keepAlive = false
             if (createdUri != null) {
                 try {
                     DocumentsContract.deleteDocument(resolver, createdUri)
@@ -1168,7 +1223,7 @@ class SafBridgeServer(private val appContext: Context) {
         rootUriStr: String?,
         srcRel: String?,
         dstRel: String?,
-        output: OutputStream,
+        output: HttpResponse,
     ) {
         val root = parseSafRoot(rootUriStr)
         val srcSegs = splitSafeRelPath(srcRel)
@@ -1227,7 +1282,7 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun handleTargetDeleteFile(rootUriStr: String?, relPath: String?, output: OutputStream) {
+    private fun handleTargetDeleteFile(rootUriStr: String?, relPath: String?, output: HttpResponse) {
         val root = parseSafRoot(rootUriStr)
         val segments = splitSafeRelPath(relPath)
         if (root == null || segments == null) {
@@ -1255,7 +1310,7 @@ class SafBridgeServer(private val appContext: Context) {
         }
     }
 
-    private fun handleTargetDeleteEmptyDir(rootUriStr: String?, relPath: String?, output: OutputStream) {
+    private fun handleTargetDeleteEmptyDir(rootUriStr: String?, relPath: String?, output: HttpResponse) {
         val root = parseSafRoot(rootUriStr)
         val segments = splitSafeRelPath(relPath)
         if (root == null || segments == null) {

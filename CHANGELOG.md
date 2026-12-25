@@ -8,6 +8,12 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ### [Unreleased]
 
+- **Android SAF loopback bridge HTTP/1.1 keep-alive pooling (`orcsync-core`, Android)**:
+  - Upgraded `SafBridgeServer.kt` to loop multiple requests per TCP socket with a 30s idle `soTimeout`, strict body-consumption guards on `POST /target/write`, and `Connection: keep-alive` on all fixed-length endpoints (while keeping `/read` and `/target/read` byte streams on `Connection: close`).
+  - Added a bounded idle TCP connection pool (max 8 sockets, 20s TTL, non-blocking `try_read` readiness probe, and transparent 1-shot retry on idle-closed sockets) to `LoopbackSafBridge` (`orcsync-core/src/saf_bridge.rs`), eliminating per-request socket/thread churn during SAF scans and parallel migrations.
+- **SQLite `WAL + NORMAL` synchronous mode with shutdown checkpoint (`orcsync-core`, `spec/core.md`)**:
+  - Switched `PersistenceStore` (`orcsync-core/src/persistence/mod.rs`) from `PRAGMA synchronous = FULL` to `PRAGMA synchronous = NORMAL` in WAL mode for dramatically faster write throughput on Android flash while preserving crash-safety and Orcsync's acknowledgement contract (received files + v3 recovery sidecars are synced before SQLite commit; sender retries are idempotent).
+  - Added best-effort `PRAGMA wal_checkpoint(PASSIVE)` (`PersistenceStore::checkpoint_wal_passive`) on clean `orcsync-daemon` and Android FFI shutdown.
 - **Protocol v2 simplified contracts & 2-step handshake (`orcsync-core`, `orcsync-app`, `spec/contracts` — ADR-0009)**:
   - Replaced the 9-state bilateral contract negotiation engine (`ContractDocument`, `MappingId`, contract revisions, `ReceivingCapabilityManifest`, `TargetMappingTerms`, RFC 8785 JCS canonical hashing, `NeedsConfirmation`/`TargetApproved`/`SuspendedCapabilityLoss`/`Expired` states) with flat 1:1 Protocol v2 contracts (`ContractProposal` / `ContractRecord`) and a 5-state lifecycle (`Proposed`, `Active`, `Paused`, `Rejected`, `Revoked`) with lazy expiry via `expires_at`.
   - Replaced the 3-step handshake and capability RPCs with a 2-step 1-RT handshake (`ProposeContract` → `AcceptContract`), lightweight `Ping`/`Pong` peer reachability (`ManagementRequest::PingPeer`), and single-pass `ReconcileContracts` (handling offline-target proposal re-delivery, offline-source auto-activation, and opt-in `shared_layout_preview` propagation).

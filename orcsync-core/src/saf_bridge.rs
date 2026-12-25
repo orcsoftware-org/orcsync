@@ -17,9 +17,34 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
+
+/// Maximum number of idle loopback HTTP/1.1 keep-alive sockets cached per `LoopbackSafBridge`.
+const SAF_POOL_MAX_IDLE: usize = 8;
+/// Idle sockets older than this TTL are discarded before reuse (shorter than Kotlin's 30s soTimeout).
+const SAF_POOL_IDLE_TTL: Duration = Duration::from_secs(20);
+
+struct PooledConn {
+    stream: TcpStream,
+    returned_at: Instant,
+}
+
+struct ParsedHttpHeaders {
+    status_code: u16,
+    content_length: Option<usize>,
+    keep_alive: bool,
+    body_prefix: Vec<u8>,
+}
+
+enum HeaderReadError {
+    /// Connection closed or errored before a single response byte arrived (safe to retry if pooled).
+    ClosedBeforeResponse(String),
+    /// Protocol or mid-response error (must not silently retry).
+    Fatal(CoreError),
+}
 
 #[derive(Debug, Deserialize)]
 struct CheckResponse {
@@ -67,12 +92,14 @@ impl AsyncRead for PrefixedTcpReader {
     }
 }
 
-/// Connects to the host Android Kotlin loopback SAF server (`127.0.0.1:<port>`).
+/// Connects to the host Android Kotlin loopback SAF server (`127.0.0.1:<port>`)
+/// using a bounded pool of persistent HTTP/1.1 keep-alive TCP connections.
 pub struct LoopbackSafBridge {
     addr: String,
     token: String,
     known_rel_paths: RwLock<HashMap<String, String>>,
     log_buffer: Option<Arc<RuntimeLogBuffer>>,
+    idle_conns: Mutex<Vec<PooledConn>>,
 }
 
 impl LoopbackSafBridge {
@@ -82,6 +109,7 @@ impl LoopbackSafBridge {
             token: token.into(),
             known_rel_paths: RwLock::new(HashMap::new()),
             log_buffer: None,
+            idle_conns: Mutex::new(Vec::new()),
         }
     }
 
@@ -95,6 +123,7 @@ impl LoopbackSafBridge {
             token: token.into(),
             known_rel_paths: RwLock::new(HashMap::new()),
             log_buffer: Some(log_buffer),
+            idle_conns: Mutex::new(Vec::new()),
         }
     }
 
@@ -104,15 +133,60 @@ impl LoopbackSafBridge {
         }
     }
 
-    async fn send_get(&self, path_and_query: &str) -> Result<(u16, Vec<u8>, TcpStream), CoreError> {
-        let mut stream = TcpStream::connect(&self.addr).await.map_err(|e| {
+    async fn connect_fresh(&self) -> Result<TcpStream, CoreError> {
+        let stream = TcpStream::connect(&self.addr).await.map_err(|e| {
             CoreError::new(
                 ErrorCode::UnavailableSource,
                 format!("Could not connect to Android SAF bridge ({}): {e}", self.addr),
             )
         })?;
         let _ = stream.set_nodelay(true);
+        Ok(stream)
+    }
 
+    async fn acquire_conn(&self) -> Result<(TcpStream, bool), CoreError> {
+        loop {
+            let candidate = {
+                let mut pool = self.idle_conns.lock().await;
+                pool.pop()
+            };
+            let Some(conn) = candidate else {
+                break;
+            };
+            if conn.returned_at.elapsed() >= SAF_POOL_IDLE_TTL {
+                continue;
+            }
+            // Non-blocking readiness check: a healthy idle socket has no pending EOF or stray bytes.
+            let mut probe = [0u8; 1];
+            match conn.stream.try_read(&mut probe) {
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    return Ok((conn.stream, true));
+                }
+                _ => continue,
+            }
+        }
+        let stream = self.connect_fresh().await?;
+        Ok((stream, false))
+    }
+
+    async fn release_conn(&self, stream: TcpStream) {
+        let mut pool = self.idle_conns.lock().await;
+        pool.retain(|c| c.returned_at.elapsed() < SAF_POOL_IDLE_TTL);
+        if pool.len() < SAF_POOL_MAX_IDLE {
+            pool.push(PooledConn {
+                stream,
+                returned_at: Instant::now(),
+            });
+        }
+    }
+
+    /// Sends a streaming GET request (`/read` or `/target/read`) over a dedicated `Connection: close`
+    /// socket so the caller can stream arbitrary-length SAF bytes until EOF.
+    async fn send_get_streaming(
+        &self,
+        path_and_query: &str,
+    ) -> Result<(u16, Vec<u8>, TcpStream), CoreError> {
+        let mut stream = self.connect_fresh().await?;
         let req = format!(
             "GET {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Orcsync-Saf-Token: {}\r\nConnection: close\r\n\r\n",
             self.token
@@ -120,42 +194,96 @@ impl LoopbackSafBridge {
         stream.write_all(req.as_bytes()).await?;
         stream.flush().await?;
 
-        let mut header_buf = Vec::with_capacity(1024);
-        let mut tmp = [0u8; 4096];
-        let header_end = loop {
-            let n = stream.read(&mut tmp).await?;
-            if n == 0 {
-                return Err(CoreError::new(
-                    ErrorCode::UnavailableSource,
-                    "Android SAF bridge closed connection before sending headers",
-                ));
+        let (parsed, stream) = Self::read_response_headers(stream).await.map_err(|err| match err {
+            HeaderReadError::ClosedBeforeResponse(msg) => {
+                CoreError::new(ErrorCode::UnavailableSource, msg)
             }
-            header_buf.extend_from_slice(&tmp[..n]);
-            if let Some(pos) = find_header_end(&header_buf) {
-                break pos;
+            HeaderReadError::Fatal(e) => e,
+        })?;
+        Ok((parsed.status_code, parsed.body_prefix, stream))
+    }
+
+    async fn execute_no_body(
+        &self,
+        method: &str,
+        path_and_query: &str,
+    ) -> Result<(u16, Vec<u8>), CoreError> {
+        let content_len_header = if method == "GET" {
+            ""
+        } else {
+            "Content-Length: 0\r\n"
+        };
+        let req = format!(
+            "{method} {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Orcsync-Saf-Token: {}\r\n{content_len_header}Connection: keep-alive\r\n\r\n",
+            self.token
+        );
+
+        let mut use_pool = true;
+        loop {
+            let (mut stream, from_pool) = if use_pool {
+                self.acquire_conn().await?
+            } else {
+                (self.connect_fresh().await?, false)
+            };
+
+            if let Err(err) = async {
+                stream.write_all(req.as_bytes()).await?;
+                stream.flush().await
             }
-            if header_buf.len() > 64 * 1024 {
+            .await
+            {
+                if from_pool {
+                    use_pool = false;
+                    continue;
+                }
+                return Err(err.into());
+            }
+
+            match Self::read_response_headers(stream).await {
+                Ok((parsed, stream)) => return self.finish_response_body(parsed, stream).await,
+                Err(HeaderReadError::ClosedBeforeResponse(_)) if from_pool => {
+                    use_pool = false;
+                    continue;
+                }
+                Err(HeaderReadError::ClosedBeforeResponse(msg)) => {
+                    return Err(CoreError::new(ErrorCode::UnavailableSource, msg));
+                }
+                Err(HeaderReadError::Fatal(e)) => return Err(e),
+            }
+        }
+    }
+
+    async fn finish_response_body(
+        &self,
+        parsed: ParsedHttpHeaders,
+        mut stream: TcpStream,
+    ) -> Result<(u16, Vec<u8>), CoreError> {
+        if let Some(content_length) = parsed.content_length {
+            if parsed.body_prefix.len() > content_length {
                 return Err(CoreError::new(
                     ErrorCode::InternalFailure,
-                    "Android SAF bridge returned oversized response headers",
+                    "Android SAF bridge returned more bytes than Content-Length",
                 ));
             }
-        };
-
-        let header_str = std::str::from_utf8(&header_buf[..header_end]).map_err(|_| {
-            CoreError::new(
-                ErrorCode::InternalFailure,
-                "Invalid UTF-8 headers from Android SAF bridge",
-            )
-        })?;
-        let status_code = parse_http_status(header_str)?;
-        let body_prefix = header_buf[(header_end + 4)..].to_vec();
-        Ok((status_code, body_prefix, stream))
+            let prefix_len = parsed.body_prefix.len();
+            let mut body = vec![0u8; content_length];
+            body[..prefix_len].copy_from_slice(&parsed.body_prefix);
+            if prefix_len < content_length {
+                stream.read_exact(&mut body[prefix_len..]).await?;
+            }
+            if parsed.keep_alive {
+                self.release_conn(stream).await;
+            }
+            Ok((parsed.status_code, body))
+        } else {
+            let mut body = parsed.body_prefix;
+            stream.read_to_end(&mut body).await?;
+            Ok((parsed.status_code, body))
+        }
     }
 
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, path_and_query: &str) -> Result<T, CoreError> {
-        let (status, mut body, mut stream) = self.send_get(path_and_query).await?;
-        stream.read_to_end(&mut body).await?;
+        let (status, body) = self.execute_no_body("GET", path_and_query).await?;
         if status == 403 {
             return Err(CoreError::new(
                 ErrorCode::MissingPermission,
@@ -311,7 +439,7 @@ impl AndroidStorageProviderBridge for LoopbackSafBridge {
             "/read?doc_uri={}&offset={offset}",
             percent_encode(document_uri)
         );
-        let (status, prefix, mut stream) = self.send_get(&q).await?;
+        let (status, prefix, mut stream) = self.send_get_streaming(&q).await?;
         if status == 403 {
             return Err(CoreError::new(
                 ErrorCode::MissingPermission,
@@ -485,62 +613,63 @@ struct TargetDeleteJson {
 }
 
 impl LoopbackSafBridge {
-    async fn send_request_no_body(
-        &self,
-        method: &str,
-        path_and_query: &str,
-    ) -> Result<(u16, Vec<u8>, TcpStream), CoreError> {
-        let mut stream = TcpStream::connect(&self.addr).await.map_err(|e| {
-            CoreError::new(
-                ErrorCode::UnavailableSource,
-                format!("Could not connect to Android SAF bridge ({}): {e}", self.addr),
-            )
-        })?;
-        let _ = stream.set_nodelay(true);
-
-        let req = format!(
-            "{method} {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Orcsync-Saf-Token: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-            self.token
-        );
-        stream.write_all(req.as_bytes()).await?;
-        stream.flush().await?;
-        Self::read_response_headers(stream).await
-    }
-
     async fn read_response_headers(
         mut stream: TcpStream,
-    ) -> Result<(u16, Vec<u8>, TcpStream), CoreError> {
+    ) -> Result<(ParsedHttpHeaders, TcpStream), HeaderReadError> {
         let mut header_buf = Vec::with_capacity(1024);
         let mut tmp = [0u8; 4096];
         let header_end = loop {
-            let n = stream.read(&mut tmp).await?;
+            let n = match stream.read(&mut tmp).await {
+                Ok(n) => n,
+                Err(e) if header_buf.is_empty() => {
+                    return Err(HeaderReadError::ClosedBeforeResponse(format!(
+                        "Android SAF bridge read failed before headers: {e}"
+                    )));
+                }
+                Err(e) => return Err(HeaderReadError::Fatal(e.into())),
+            };
             if n == 0 {
-                return Err(CoreError::new(
+                if header_buf.is_empty() {
+                    return Err(HeaderReadError::ClosedBeforeResponse(
+                        "Android SAF bridge closed connection before sending headers".to_string(),
+                    ));
+                }
+                return Err(HeaderReadError::Fatal(CoreError::new(
                     ErrorCode::UnavailableSource,
-                    "Android SAF bridge closed connection before sending headers",
-                ));
+                    "Android SAF bridge closed connection mid-headers",
+                )));
             }
             header_buf.extend_from_slice(&tmp[..n]);
             if let Some(pos) = find_header_end(&header_buf) {
                 break pos;
             }
             if header_buf.len() > 64 * 1024 {
-                return Err(CoreError::new(
+                return Err(HeaderReadError::Fatal(CoreError::new(
                     ErrorCode::InternalFailure,
                     "Android SAF bridge returned oversized response headers",
-                ));
+                )));
             }
         };
 
         let header_str = std::str::from_utf8(&header_buf[..header_end]).map_err(|_| {
-            CoreError::new(
+            HeaderReadError::Fatal(CoreError::new(
                 ErrorCode::InternalFailure,
                 "Invalid UTF-8 headers from Android SAF bridge",
-            )
+            ))
         })?;
-        let status_code = parse_http_status(header_str)?;
+        let status_code = parse_http_status(header_str).map_err(HeaderReadError::Fatal)?;
+        let (content_length, keep_alive) =
+            parse_response_framing(header_str).map_err(HeaderReadError::Fatal)?;
         let body_prefix = header_buf[(header_end + 4)..].to_vec();
-        Ok((status_code, body_prefix, stream))
+        Ok((
+            ParsedHttpHeaders {
+                status_code,
+                content_length,
+                keep_alive,
+                body_prefix,
+            },
+            stream,
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -555,7 +684,6 @@ impl LoopbackSafBridge {
         fsync: bool,
         replace: bool,
     ) -> Result<String, CoreError> {
-        let mut file = tokio::fs::File::open(src_file).await?;
         let q = format!(
             "/target/write?root_uri={}&rel_path={}&mime={}&atomic={}&fsync={}{}",
             percent_encode(root_uri),
@@ -565,38 +693,64 @@ impl LoopbackSafBridge {
             if fsync { "true" } else { "false" },
             if replace { "&replace=1" } else { "" }
         );
-        let mut stream = TcpStream::connect(&self.addr).await.map_err(|e| {
-            CoreError::new(
-                ErrorCode::UnavailableSource,
-                format!("Could not connect to Android SAF bridge ({}): {e}", self.addr),
-            )
-        })?;
-        let _ = stream.set_nodelay(true);
-
         let headers = format!(
-            "POST {q} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Orcsync-Saf-Token: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {byte_len}\r\nConnection: close\r\n\r\n",
+            "POST {q} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Orcsync-Saf-Token: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {byte_len}\r\nConnection: keep-alive\r\n\r\n",
             self.token
         );
-        stream.write_all(headers.as_bytes()).await?;
 
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut remaining = byte_len;
-        while remaining > 0 {
-            let to_read = (remaining as usize).min(buf.len());
-            let n = file.read(&mut buf[..to_read]).await?;
-            if n == 0 {
-                return Err(CoreError::new(
-                    ErrorCode::IntegrityFailure,
-                    "Staged file ended prematurely while streaming to Android SAF bridge",
-                ));
+        let mut use_pool = true;
+        let (status, body) = loop {
+            let mut file = tokio::fs::File::open(src_file).await?;
+            let (mut stream, from_pool) = if use_pool {
+                self.acquire_conn().await?
+            } else {
+                (self.connect_fresh().await?, false)
+            };
+
+            let write_res: Result<(), CoreError> = async {
+                stream.write_all(headers.as_bytes()).await?;
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut remaining = byte_len;
+                while remaining > 0 {
+                    let to_read = (remaining as usize).min(buf.len());
+                    let n = file.read(&mut buf[..to_read]).await?;
+                    if n == 0 {
+                        return Err(CoreError::new(
+                            ErrorCode::IntegrityFailure,
+                            "Staged file ended prematurely while streaming to Android SAF bridge",
+                        ));
+                    }
+                    stream.write_all(&buf[..n]).await?;
+                    remaining -= n as u64;
+                }
+                stream.flush().await?;
+                Ok(())
             }
-            stream.write_all(&buf[..n]).await?;
-            remaining -= n as u64;
-        }
-        stream.flush().await?;
+            .await;
 
-        let (status, mut body, mut resp_stream) = Self::read_response_headers(stream).await?;
-        resp_stream.read_to_end(&mut body).await?;
+            if let Err(err) = write_res {
+                if from_pool && err.code != ErrorCode::IntegrityFailure {
+                    use_pool = false;
+                    continue;
+                }
+                return Err(err);
+            }
+
+            match Self::read_response_headers(stream).await {
+                Ok((parsed, resp_stream)) => {
+                    break self.finish_response_body(parsed, resp_stream).await?;
+                }
+                Err(HeaderReadError::ClosedBeforeResponse(_)) if from_pool => {
+                    use_pool = false;
+                    continue;
+                }
+                Err(HeaderReadError::ClosedBeforeResponse(msg)) => {
+                    return Err(CoreError::new(ErrorCode::UnavailableSource, msg));
+                }
+                Err(HeaderReadError::Fatal(e)) => return Err(e),
+            }
+        };
+
         if status == 409 {
             return Err(CoreError::new(
                 ErrorCode::Conflict,
@@ -667,8 +821,7 @@ impl AndroidSafTargetBridge for LoopbackSafBridge {
             percent_encode(root_uri),
             percent_encode(name)
         );
-        let (status, mut body, mut stream) = self.send_request_no_body("POST", &q).await?;
-        stream.read_to_end(&mut body).await?;
+        let (status, body) = self.execute_no_body("POST", &q).await?;
         if status == 403 {
             return Err(CoreError::new(
                 ErrorCode::MissingPermission,
@@ -703,8 +856,7 @@ impl AndroidSafTargetBridge for LoopbackSafBridge {
             percent_encode(root_uri),
             percent_encode(rel_path)
         );
-        let (status, mut body, mut stream) = self.send_get(&q).await?;
-        stream.read_to_end(&mut body).await?;
+        let (status, body) = self.execute_no_body("GET", &q).await?;
         if status == 404 {
             return Ok(None);
         }
@@ -748,7 +900,7 @@ impl AndroidSafTargetBridge for LoopbackSafBridge {
             percent_encode(root_uri),
             percent_encode(rel_path)
         );
-        let (status, prefix, mut stream) = self.send_get(&q).await?;
+        let (status, prefix, mut stream) = self.send_get_streaming(&q).await?;
         if status == 403 {
             return Err(CoreError::new(
                 ErrorCode::MissingPermission,
@@ -831,8 +983,7 @@ impl AndroidSafTargetBridge for LoopbackSafBridge {
             percent_encode(src_rel),
             percent_encode(dst_rel)
         );
-        let (status, mut body, mut stream) = self.send_request_no_body("POST", &q).await?;
-        stream.read_to_end(&mut body).await?;
+        let (status, body) = self.execute_no_body("POST", &q).await?;
         match status {
             200 => Ok(SafTargetMoveOutcome::Moved),
             409 => Ok(SafTargetMoveOutcome::TargetExists),
@@ -865,8 +1016,7 @@ impl AndroidSafTargetBridge for LoopbackSafBridge {
             percent_encode(root_uri),
             percent_encode(rel_path)
         );
-        let (status, mut body, mut stream) = self.send_request_no_body("DELETE", &q).await?;
-        stream.read_to_end(&mut body).await?;
+        let (status, body) = self.execute_no_body("DELETE", &q).await?;
         if status == 403 {
             return Err(CoreError::new(
                 ErrorCode::MissingPermission,
@@ -901,8 +1051,7 @@ impl AndroidSafTargetBridge for LoopbackSafBridge {
             percent_encode(root_uri),
             percent_encode(rel_path)
         );
-        let (status, mut body, mut stream) = self.send_request_no_body("DELETE", &q).await?;
-        stream.read_to_end(&mut body).await?;
+        let (status, body) = self.execute_no_body("DELETE", &q).await?;
         if status == 409 {
             return Ok(false);
         }
@@ -940,6 +1089,35 @@ fn parse_http_status(header_str: &str) -> Result<u16, CoreError> {
     })
 }
 
+fn parse_response_framing(header_str: &str) -> Result<(Option<usize>, bool), CoreError> {
+    let mut content_length: Option<usize> = None;
+    let mut keep_alive = true;
+    for line in header_str.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let name = name.trim();
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("content-length") {
+            let parsed = value.parse::<usize>().map_err(|_| {
+                CoreError::new(
+                    ErrorCode::InternalFailure,
+                    format!("Malformed Content-Length from Android SAF bridge: {value}"),
+                )
+            })?;
+            content_length = Some(parsed);
+        } else if name.eq_ignore_ascii_case("connection") {
+            if value
+                .split(',')
+                .any(|tok| tok.trim().eq_ignore_ascii_case("close"))
+            {
+                keep_alive = false;
+            }
+        }
+    }
+    Ok((content_length, keep_alive))
+}
+
 fn percent_encode(input: &str) -> String {
     let mut out = String::with_capacity(input.len() * 2);
     for b in input.bytes() {
@@ -950,4 +1128,221 @@ fn percent_encode(input: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::net::TcpListener;
+
+    async fn read_request_head(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
+        let mut buf = Vec::with_capacity(512);
+        let mut tmp = [0u8; 1024];
+        let header_end = loop {
+            let n = stream.read(&mut tmp).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = find_header_end(&buf) {
+                break pos;
+            }
+        };
+        let head = String::from_utf8(buf[..header_end].to_vec()).ok()?;
+        let rest = buf[(header_end + 4)..].to_vec();
+        Some((head, rest))
+    }
+
+    fn parse_content_len_from_req(head: &str) -> usize {
+        for line in head.lines().skip(1) {
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("content-length") {
+                    if let Ok(len) = v.trim().parse::<usize>() {
+                        return len;
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    #[tokio::test]
+    async fn keep_alive_pool_reuses_connections_across_requests_and_writes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr").to_string();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let accepted_srv = accepted.clone();
+        let token = "test-saf-token".to_string();
+        let token_srv = token.clone();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                accepted_srv.fetch_add(1, Ordering::SeqCst);
+                let expected_tok = token_srv.clone();
+                tokio::spawn(async move {
+                    while let Some((head, mut rest)) = read_request_head(&mut stream).await {
+                        let req_line = head.lines().next().unwrap_or("");
+                        let mut parts = req_line.split_whitespace();
+                        let method = parts.next().unwrap_or("");
+                        let target = parts.next().unwrap_or("");
+                        assert!(head.contains(&format!("X-Orcsync-Saf-Token: {expected_tok}")));
+
+                        let content_len = parse_content_len_from_req(&head);
+                        while rest.len() < content_len {
+                            let mut chunk = vec![0u8; content_len - rest.len()];
+                            if stream.read_exact(&mut chunk).await.is_err() {
+                                return;
+                            }
+                            rest.extend_from_slice(&chunk);
+                        }
+
+                        if target.starts_with("/read?") {
+                            let resp = b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\nhello-stream";
+                            let _ = stream.write_all(resp).await;
+                            return;
+                        }
+
+                        let body = if target.starts_with("/check?") {
+                            r#"{"state":"available"}"#.to_string()
+                        } else if target.starts_with("/target/stat?") {
+                            r#"{"is_dir":false,"byte_len":12,"document_uri":"content://doc/1","flags":0}"#.to_string()
+                        } else if method == "POST" && target.starts_with("/target/write?") {
+                            format!(
+                                r#"{{"document_uri":"content://doc/written","byte_len":{}}}"#,
+                                content_len
+                            )
+                        } else if method == "DELETE" && target.starts_with("/target/file?") {
+                            r#"{"deleted":true}"#.to_string()
+                        } else {
+                            r#"{"ok":true}"#.to_string()
+                        };
+
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        if stream.write_all(resp.as_bytes()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+
+        let bridge = LoopbackSafBridge::new(addr, token);
+
+        assert_eq!(
+            bridge.check_uri_permission("content://tree/1").await,
+            AvailabilityState::Available
+        );
+        let st = bridge
+            .target_stat("content://tree/1", "a.jpg")
+            .await
+            .expect("stat")
+            .expect("some");
+        assert_eq!(st.byte_len, 12);
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let src = dir.path().join("payload.bin");
+        tokio::fs::write(&src, b"0123456789abcdef")
+            .await
+            .expect("write tmp");
+        let doc_uri = bridge
+            .target_write_from_file(
+                "content://tree/1",
+                "a.jpg",
+                &src,
+                16,
+                "application/octet-stream",
+                true,
+                false,
+            )
+            .await
+            .expect("target write");
+        assert_eq!(doc_uri, "content://doc/written");
+
+        let deleted = bridge
+            .target_delete_file("content://tree/1", "a.jpg")
+            .await
+            .expect("delete");
+        assert!(deleted);
+
+        // All 4 keep-alive requests must have reused a single TCP connection.
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+
+        // Streaming /read uses a dedicated Connection: close socket without breaking the pool.
+        let bytes = bridge
+            .open_document_bytes("content://doc/1", 0)
+            .await
+            .expect("read");
+        assert_eq!(bytes, b"hello-stream");
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
+
+        // Next keep-alive request still reuses the pooled connection from before!
+        assert_eq!(
+            bridge.check_uri_permission("content://tree/1").await,
+            AvailabilityState::Available
+        );
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn keep_alive_pool_recovers_transparently_when_server_closes_idle_socket() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr").to_string();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let accepted_srv = accepted.clone();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let conn_no = accepted_srv.fetch_add(1, Ordering::SeqCst) + 1;
+                tokio::spawn(async move {
+                    if let Some((_head, _rest)) = read_request_head(&mut stream).await {
+                        // Server advertises keep-alive on conn #1, then immediately closes the socket
+                        // to simulate an idle timeout race right before request #2 arrives.
+                        let body = r#"{"state":"available"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = stream.write_all(resp.as_bytes()).await;
+                        let _ = stream.flush().await;
+                        if conn_no == 1 {
+                            let _ = stream.shutdown().await;
+                        } else {
+                            // Stay open for conn #2
+                            let _ = read_request_head(&mut stream).await;
+                        }
+                    }
+                });
+            }
+        });
+
+        let bridge = LoopbackSafBridge::new(addr, "tok");
+        assert_eq!(
+            bridge.check_uri_permission("content://tree/1").await,
+            AvailabilityState::Available
+        );
+        // Yield briefly so the server's FIN reaches the client socket while it sits in the pool.
+        tokio::time::sleep(Duration::from_millis(25)).await;
+
+        assert_eq!(
+            bridge.check_uri_permission("content://tree/1").await,
+            AvailabilityState::Available
+        );
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
+
+        server.abort();
+    }
 }

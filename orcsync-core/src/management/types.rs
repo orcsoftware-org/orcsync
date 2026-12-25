@@ -94,6 +94,8 @@ pub struct AgentDiagnosticsReport {
     pub default_destination_is_app_private: bool,
     #[serde(default)]
     pub require_saf_targets_only: bool,
+    #[serde(default)]
+    pub watcher_active_collections: usize,
 }
 
 fn default_core_version() -> String {

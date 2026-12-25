@@ -944,6 +944,7 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             default_destination_is_configured: true,
             default_destination_is_app_private: false,
             require_saf_targets_only: false,
+            watcher_active_collections: 1,
         }),
         ManagementResponse::PairingOffer(PairingOffer {
             device_id: dev_id.clone(),

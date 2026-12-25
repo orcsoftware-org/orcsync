@@ -226,6 +226,7 @@ impl OrcsyncAgent {
                     default_destination_is_configured: is_configured,
                     default_destination_is_app_private: is_app_private,
                     require_saf_targets_only: self.require_saf_targets_only,
+                    watcher_active_collections: self.watcher_manager.active_watch_count(),
                 }))
             }
             ManagementRequest::GetPairingOffer { endpoint_addr } => {

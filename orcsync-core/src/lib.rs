@@ -32,6 +32,7 @@ pub mod routing;
 pub mod saf_bridge;
 pub mod scheduler;
 pub mod transfer;
+pub mod watcher;
 
 /// Semantic version of `orcsync-core` from `Cargo.toml`.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");

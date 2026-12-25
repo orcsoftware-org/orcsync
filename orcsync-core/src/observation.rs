@@ -87,6 +87,14 @@ pub struct ScanSummary {
     pub skipped_special_files: u64,
 }
 
+/// Result of a watcher-driven targeted dirty-path scan (ADR-0008 Phase 4).
+#[derive(Debug, Clone)]
+pub struct TargetedScanResult {
+    pub summary: ScanSummary,
+    pub escalated_to_full_scan: bool,
+    pub deferred_retry_paths: Vec<String>,
+}
+
 /// Manages local spool files and incremental source observation/capture (Sections 7 & 8).
 pub struct ObservationEngine {
     store: PersistenceStore,
@@ -105,6 +113,548 @@ impl ObservationEngine {
 
     pub fn spool_root(&self) -> &Path {
         &self.spool_root
+    }
+
+    /// Invalidates any cached directory enumeration for `collection_id` (e.g. on OS watcher or
+    /// Android `ContentObserver` source change hint).
+    pub async fn invalidate_enumeration_cache(&self, collection_id: &CollectionId) {
+        self.enumeration_cache.write().await.remove(collection_id);
+    }
+
+    /// Returns `true` if any active `FromActivation` contract bound to `collection_id` still
+    /// has an uncaptured (`"pending"`) activation baseline, requiring one complete scan first.
+    async fn has_pending_from_activation_baseline(
+        &self,
+        collection_id: &CollectionId,
+    ) -> Result<bool, CoreError> {
+        let active_contracts = self.store.list_all_active_contracts().await?;
+        for rev in active_contracts {
+            let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+                continue;
+            };
+            for mapping in &doc.source_mappings {
+                if mapping.selection_start_mode != SelectionStartMode::FromActivation {
+                    continue;
+                }
+                let bound = self
+                    .store
+                    .get_contract_mapping_binding(&rev.contract_id, &mapping.mapping_id)
+                    .await?;
+                if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
+                    continue;
+                }
+                let status = self
+                    .store
+                    .get_activation_baseline_status(
+                        &rev.contract_id,
+                        rev.revision,
+                        &mapping.mapping_id,
+                    )
+                    .await?;
+                if status.as_deref() == Some("pending") {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Loads already-captured `FromActivation` suppression baselines when every active contract
+    /// bound to `collection_id` uses `FromActivation` and has a captured baseline.
+    async fn load_captured_from_activation_baselines(
+        &self,
+        collection_id: &CollectionId,
+    ) -> Result<Option<Vec<HashMap<String, (u64, Option<String>)>>>, CoreError> {
+        let active_contracts = self.store.list_all_active_contracts().await?;
+        let mut found_any_bound = false;
+        let mut has_include_existing = false;
+        let mut has_unbaselined = false;
+        let mut baselines = Vec::new();
+
+        for rev in active_contracts {
+            let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+                continue;
+            };
+            for mapping in &doc.source_mappings {
+                let bound = self
+                    .store
+                    .get_contract_mapping_binding(&rev.contract_id, &mapping.mapping_id)
+                    .await?;
+                if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
+                    continue;
+                }
+                found_any_bound = true;
+                if mapping.selection_start_mode != SelectionStartMode::FromActivation {
+                    has_include_existing = true;
+                    continue;
+                }
+                let status = self
+                    .store
+                    .get_activation_baseline_status(
+                        &rev.contract_id,
+                        rev.revision,
+                        &mapping.mapping_id,
+                    )
+                    .await?;
+                if status.as_deref() == Some("captured") {
+                    let entries = self
+                        .store
+                        .list_activation_baseline_entries(
+                            &rev.contract_id,
+                            rev.revision,
+                            &mapping.mapping_id,
+                        )
+                        .await?;
+                    baselines.push(entries);
+                } else {
+                    has_unbaselined = true;
+                }
+            }
+        }
+
+        if found_any_bound && !has_include_existing && !has_unbaselined && !baselines.is_empty() {
+            Ok(Some(baselines))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Runs a targeted observation & capture pass over only `dirty_relative_paths` reported by an
+    /// OS filesystem watcher, avoiding O(N) full directory walks on large folders (ADR-0008 Phase 4).
+    ///
+    /// Automatically escalates to a complete `run_scan_and_capture` if `dirty_relative_paths` is
+    /// empty or if any bound `FromActivation` contract still has a pending baseline.
+    pub async fn run_targeted_scan_and_capture(
+        &self,
+        collection_id: &CollectionId,
+        adapter: &dyn SourceAdapter,
+        dirty_relative_paths: &[String],
+        options: &ScanAndCaptureOptions,
+        cancel: &CancellationFlag,
+    ) -> Result<TargetedScanResult, CoreError> {
+        self.invalidate_enumeration_cache(collection_id).await;
+
+        let normalized_paths: BTreeSet<String> = dirty_relative_paths
+            .iter()
+            .map(|p| p.replace('\\', "/").trim_matches('/').to_string())
+            .filter(|p| !p.is_empty() && !crate::watcher::should_ignore_rel_path(p))
+            .collect();
+
+        if normalized_paths.is_empty()
+            || self.has_pending_from_activation_baseline(collection_id).await?
+        {
+            let summary = self
+                .run_scan_and_capture(collection_id, adapter, options, cancel)
+                .await?;
+            return Ok(TargetedScanResult {
+                summary,
+                escalated_to_full_scan: true,
+                deferred_retry_paths: Vec::new(),
+            });
+        }
+
+        let started_at = Utc::now();
+        let generation = self.store.next_scan_generation(collection_id).await?;
+        let scan_run_id = ScanRunId::generate();
+
+        let suppression_baselines = self
+            .load_captured_from_activation_baselines(collection_id)
+            .await?;
+        let is_baseline_suppressed = |desc: &SourceEntryDescriptor| -> bool {
+            let Some(ref baselines) = suppression_baselines else {
+                return false;
+            };
+            baselines.iter().all(|b| {
+                b.get(&desc.relative_path)
+                    .is_some_and(|(len, ci)| *len == desc.byte_len && *ci == desc.change_indicator)
+            })
+        };
+
+        let existing_files = self.store.list_indexed_files(collection_id).await?;
+        let mut by_rel_path: BTreeMap<String, IndexedFileRecord> = existing_files
+            .iter()
+            .cloned()
+            .map(|f| (f.relative_path.clone(), f))
+            .collect();
+        let mut by_provider_identity: BTreeMap<String, IndexedFileRecord> = existing_files
+            .iter()
+            .filter_map(|f| {
+                f.provider_identity
+                    .as_ref()
+                    .map(|id| (id.clone(), f.clone()))
+            })
+            .collect();
+
+        let mut entries_examined = 0u64;
+        let mut newly_discovered = 0u64;
+        let mut modified_detected = 0u64;
+        let mut renamed_detected = 0u64;
+        let mut disappeared_detected = 0u64;
+        let mut versions_captured = 0u64;
+        let mut captures_missed = 0u64;
+        let mut deferred_retry_paths: Vec<String> = Vec::new();
+        let mut missing_by_contract: BTreeMap<ContractId, Vec<String>> = BTreeMap::new();
+
+        for rel in &normalized_paths {
+            if cancel.is_cancelled() {
+                break;
+            }
+            entries_examined += 1;
+
+            match adapter.stat_entry(&ProviderEntryRef(rel.clone())).await {
+                Ok(desc) => {
+                    if let Some(existing) = by_rel_path.get(rel).cloned() {
+                        let suppressed = is_baseline_suppressed(&desc);
+                        let needs_initial_capture =
+                            options.capture_enabled && existing.content_digest.is_none() && !suppressed;
+                        let heuristic_changed = existing.byte_len != desc.byte_len
+                            || existing.change_indicator != desc.change_indicator
+                            || existing.availability_state != AvailabilityState::Available
+                            || needs_initial_capture;
+
+                        if heuristic_changed || options.force_content_verification {
+                            let updated_file = IndexedFileRecord {
+                                file_id: existing.file_id.clone(),
+                                collection_id: collection_id.clone(),
+                                provider_ref: desc.entry_ref.0.clone(),
+                                provider_identity: desc.provider_identity.clone(),
+                                relative_path: desc.relative_path.clone(),
+                                file_name: desc.file_name.clone(),
+                                byte_len: desc.byte_len,
+                                change_indicator: desc.change_indicator.clone(),
+                                metadata: existing.metadata.clone(),
+                                content_digest: existing.content_digest.clone(),
+                                last_observed_generation: generation,
+                                availability_state: AvailabilityState::Available,
+                                updated_at: Utc::now(),
+                            };
+
+                            if options.capture_enabled {
+                                match self
+                                    .capture_entry(
+                                        collection_id,
+                                        &updated_file,
+                                        &desc,
+                                        adapter,
+                                        generation,
+                                        options.max_spool_bytes,
+                                        options.direct_stream_no_spool,
+                                        cancel,
+                                    )
+                                    .await
+                                {
+                                    Ok(ver) => {
+                                        let _ = self
+                                            .store
+                                            .retire_unspooled_pending_deliveries_for_file(
+                                                &updated_file.file_id,
+                                                Some(&ver.version_id),
+                                                "Superseded by newer file version",
+                                            )
+                                            .await;
+                                        modified_detected += 1;
+                                        versions_captured += 1;
+                                    }
+                                    Err(e) if is_transient_lock_error(&e) => {
+                                        deferred_retry_paths.push(rel.clone());
+                                    }
+                                    Err(e) if e.code == ErrorCode::InsufficientSpace => {
+                                        if options.pause_capture_when_spool_full {
+                                            captures_missed += 1;
+                                        } else {
+                                            return Err(e);
+                                        }
+                                    }
+                                    Err(_) => {
+                                        captures_missed += 1;
+                                        let mut missed = updated_file;
+                                        missed.availability_state = AvailabilityState::Missed;
+                                        self.store
+                                            .upsert_indexed_file_with_journal(
+                                                &missed,
+                                                ObservationEventType::CaptureMissed,
+                                                None,
+                                                generation,
+                                                None,
+                                            )
+                                            .await?;
+                                    }
+                                }
+                            } else {
+                                modified_detected += 1;
+                                self.store
+                                    .upsert_indexed_file_with_journal(
+                                        &updated_file,
+                                        ObservationEventType::Modified,
+                                        None,
+                                        generation,
+                                        None,
+                                    )
+                                    .await?;
+                            }
+                        }
+                        continue;
+                    }
+
+                    // Check rename via provider_identity when old path no longer exists.
+                    let renamed_from = if let Some(ref pid) = desc.provider_identity {
+                        if let Some(old) = by_provider_identity.get(pid).cloned() {
+                            if old.relative_path != desc.relative_path
+                                && adapter
+                                    .stat_entry(&ProviderEntryRef(old.relative_path.clone()))
+                                    .await
+                                    .is_err()
+                            {
+                                Some(old)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+
+                    if let Some(old_record) = renamed_from {
+                        by_rel_path.remove(&old_record.relative_path);
+                        if let Some(ref pid) = old_record.provider_identity {
+                            by_provider_identity.remove(pid);
+                        }
+                        renamed_detected += 1;
+
+                        let mut moved_record = old_record.clone();
+                        moved_record.provider_ref = desc.entry_ref.0.clone();
+                        moved_record.relative_path = desc.relative_path.clone();
+                        moved_record.file_name = desc.file_name.clone();
+                        moved_record.byte_len = desc.byte_len;
+                        moved_record.change_indicator = desc.change_indicator.clone();
+                        moved_record.last_observed_generation = generation;
+                        moved_record.availability_state = AvailabilityState::Available;
+                        moved_record.updated_at = Utc::now();
+
+                        self.store
+                            .upsert_indexed_file_with_journal(
+                                &moved_record,
+                                ObservationEventType::PathChanged,
+                                Some(&old_record.relative_path),
+                                generation,
+                                None,
+                            )
+                            .await?;
+
+                        let content_possibly_changed = old_record.byte_len != desc.byte_len;
+                        if options.capture_enabled
+                            && (options.rename_policy != RenameHandlingPolicy::ProvenanceEventOnly
+                                || content_possibly_changed)
+                        {
+                            match self
+                                .capture_entry(
+                                    collection_id,
+                                    &moved_record,
+                                    &desc,
+                                    adapter,
+                                    generation,
+                                    options.max_spool_bytes,
+                                    options.direct_stream_no_spool,
+                                    cancel,
+                                )
+                                .await
+                            {
+                                Ok(ver) => {
+                                    let _ = self
+                                        .store
+                                        .retire_unspooled_pending_deliveries_for_file(
+                                            &moved_record.file_id,
+                                            Some(&ver.version_id),
+                                            "Superseded by newer file version",
+                                        )
+                                        .await;
+                                    versions_captured += 1;
+                                }
+                                Err(e) if is_transient_lock_error(&e) => {
+                                    deferred_retry_paths.push(rel.clone());
+                                }
+                                Err(_) => {
+                                    captures_missed += 1;
+                                }
+                            }
+                        }
+                        by_rel_path.insert(moved_record.relative_path.clone(), moved_record);
+                        continue;
+                    }
+
+                    // Brand new file discovery
+                    if is_baseline_suppressed(&desc) {
+                        continue;
+                    }
+                    let new_file = IndexedFileRecord {
+                        file_id: FileId::generate(),
+                        collection_id: collection_id.clone(),
+                        provider_ref: desc.entry_ref.0.clone(),
+                        provider_identity: desc.provider_identity.clone(),
+                        relative_path: desc.relative_path.clone(),
+                        file_name: desc.file_name.clone(),
+                        byte_len: desc.byte_len,
+                        change_indicator: desc.change_indicator.clone(),
+                        metadata: Default::default(),
+                        content_digest: None,
+                        last_observed_generation: generation,
+                        availability_state: AvailabilityState::Available,
+                        updated_at: Utc::now(),
+                    };
+                    newly_discovered += 1;
+                    self.store
+                        .upsert_indexed_file_with_journal(
+                            &new_file,
+                            ObservationEventType::Discovered,
+                            None,
+                            generation,
+                            None,
+                        )
+                        .await?;
+
+                    if options.capture_enabled {
+                        match self
+                            .capture_entry(
+                                collection_id,
+                                &new_file,
+                                &desc,
+                                adapter,
+                                generation,
+                                options.max_spool_bytes,
+                                options.direct_stream_no_spool,
+                                cancel,
+                            )
+                            .await
+                        {
+                            Ok(_) => {
+                                versions_captured += 1;
+                            }
+                            Err(e) if is_transient_lock_error(&e) => {
+                                deferred_retry_paths.push(rel.clone());
+                            }
+                            Err(e) if e.code == ErrorCode::InsufficientSpace => {
+                                if options.pause_capture_when_spool_full {
+                                    captures_missed += 1;
+                                } else {
+                                    return Err(e);
+                                }
+                            }
+                            Err(_) => {
+                                captures_missed += 1;
+                                let mut missed = new_file.clone();
+                                missed.availability_state = AvailabilityState::Missed;
+                                self.store
+                                    .upsert_indexed_file_with_journal(
+                                        &missed,
+                                        ObservationEventType::CaptureMissed,
+                                        None,
+                                        generation,
+                                        None,
+                                    )
+                                    .await?;
+                            }
+                        }
+                    }
+                    by_rel_path.insert(new_file.relative_path.clone(), new_file);
+                }
+                Err(e) if e.code == ErrorCode::UnavailableSource || e.code == ErrorCode::NotFound => {
+                    // File (or directory prefix) disappeared on disk: mark matching indexed entries
+                    // Disappeared and retire unspooled pending deliveries (NEVER deleting saved copies!).
+                    let dir_prefix = format!("{rel}/");
+                    let matching_keys: Vec<String> = by_rel_path
+                        .keys()
+                        .filter(|k| *k == rel || k.starts_with(&dir_prefix))
+                        .cloned()
+                        .collect();
+                    for key in matching_keys {
+                        if let Some(mut unvisited) = by_rel_path.remove(&key) {
+                            if unvisited.availability_state != AvailabilityState::Disappeared {
+                                disappeared_detected += 1;
+                                unvisited.availability_state = AvailabilityState::Disappeared;
+                                unvisited.last_observed_generation = generation;
+                                unvisited.updated_at = Utc::now();
+                                self.store
+                                    .upsert_indexed_file_with_journal(
+                                        &unvisited,
+                                        ObservationEventType::Disappeared,
+                                        None,
+                                        generation,
+                                        None,
+                                    )
+                                    .await?;
+                                let retired = self
+                                    .store
+                                    .retire_unspooled_pending_deliveries_for_file(
+                                        &unvisited.file_id,
+                                        None,
+                                        "Source file disappeared before transfer",
+                                    )
+                                    .await?;
+                                for (cid, rpath) in retired {
+                                    missing_by_contract.entry(cid).or_default().push(rpath);
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(e) if is_transient_lock_error(&e) => {
+                    deferred_retry_paths.push(rel.clone());
+                }
+                Err(_) => {
+                    // Symlink / directory / special file rejected by stat_entry -> safely ignore.
+                }
+            }
+        }
+
+        for (cid, paths) in missing_by_contract {
+            let _ = self
+                .store
+                .record_source_files_missing_warning(&cid, &paths)
+                .await;
+        }
+
+        let final_outcome = if cancel.is_cancelled() {
+            ScanOutcome::Cancelled
+        } else {
+            ScanOutcome::Complete
+        };
+        let completed_at = Utc::now();
+        self.store
+            .record_scan_run(
+                &scan_run_id,
+                collection_id,
+                generation,
+                final_outcome,
+                entries_examined,
+                0,
+                0,
+                Some("targeted_watcher_scan"),
+                started_at,
+                completed_at,
+            )
+            .await?;
+
+        Ok(TargetedScanResult {
+            summary: ScanSummary {
+                scan_run_id,
+                collection_id: collection_id.clone(),
+                generation,
+                outcome: final_outcome,
+                entries_enumerated: entries_examined,
+                newly_discovered,
+                modified_detected,
+                renamed_detected,
+                disappeared_detected,
+                versions_captured,
+                captures_missed,
+                skipped_symlinks: 0,
+                skipped_special_files: 0,
+            },
+            escalated_to_full_scan: false,
+            deferred_retry_paths,
+        })
     }
 
     pub async fn read_spool_bytes(
@@ -899,4 +1449,24 @@ impl ObservationEngine {
         version_rec.journal_seq_no = seq_no;
         Ok(version_rec)
     }
+}
+
+fn is_transient_lock_error(err: &CoreError) -> bool {
+    if matches!(
+        err.code,
+        ErrorCode::SourceChanged
+            | ErrorCode::MissingPermission
+            | ErrorCode::UnavailableSource
+            | ErrorCode::InternalFailure
+    ) {
+        let lower = err.message.to_lowercase();
+        return err.code == ErrorCode::SourceChanged
+            || lower.contains("sharing violation")
+            || lower.contains("used by another process")
+            || lower.contains("os error 32")
+            || lower.contains("os error 33")
+            || lower.contains("permission denied")
+            || lower.contains("text file busy");
+    }
+    false
 }

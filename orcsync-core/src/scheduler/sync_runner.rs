@@ -352,10 +352,48 @@ impl SyncRunner {
                         format!("Source collection {col_id} has no registered adapter"),
                     ));
                 };
-                let summary = agent
-                    .observation_engine()
-                    .run_scan_and_capture(col_id, adapter.as_ref(), &scan_opts, cancel)
-                    .await?;
+                let summary = if batch_num == 1 {
+                    if let Some(ref dirty_paths) = req.dirty_paths {
+                        if !dirty_paths.is_empty() {
+                            let targeted = agent
+                                .observation_engine()
+                                .run_targeted_scan_and_capture(
+                                    col_id,
+                                    adapter.as_ref(),
+                                    dirty_paths,
+                                    &scan_opts,
+                                    cancel,
+                                )
+                                .await?;
+                            if !targeted.deferred_retry_paths.is_empty() {
+                                agent.watcher_manager().schedule_deferred_retry(
+                                    col_id.clone(),
+                                    targeted.deferred_retry_paths,
+                                );
+                            } else {
+                                agent
+                                    .watcher_manager()
+                                    .clear_deferred_retries(col_id, dirty_paths);
+                            }
+                            targeted.summary
+                        } else {
+                            agent
+                                .observation_engine()
+                                .run_scan_and_capture(col_id, adapter.as_ref(), &scan_opts, cancel)
+                                .await?
+                        }
+                    } else {
+                        agent
+                            .observation_engine()
+                            .run_scan_and_capture(col_id, adapter.as_ref(), &scan_opts, cancel)
+                            .await?
+                    }
+                } else {
+                    agent
+                        .observation_engine()
+                        .run_scan_and_capture(col_id, adapter.as_ref(), &scan_opts, cancel)
+                        .await?
+                };
                 total_scanned = summary.entries_enumerated;
                 batch_captured += summary.versions_captured;
                 total_captured += summary.versions_captured;

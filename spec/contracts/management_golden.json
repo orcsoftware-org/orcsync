@@ -1117,7 +1117,8 @@
       },
       "status": "diagnostics",
       "total_spool_bytes": 1024,
-      "trusted_peers_count": 1
+      "trusted_peers_count": 1,
+      "watcher_active_collections": 1
     },
     {
       "cert_fingerprint_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

@@ -1390,6 +1390,7 @@ final class AgentDiagnosticsReportDto {
   final SchedulePolicyDto schedulePolicy;
   final int totalSpoolBytes;
   final int trustedPeersCount;
+  final int watcherActiveCollections;
 
   const AgentDiagnosticsReportDto({
     required this.activeContractsCount,
@@ -1410,6 +1411,7 @@ final class AgentDiagnosticsReportDto {
     required this.schedulePolicy,
     required this.totalSpoolBytes,
     required this.trustedPeersCount,
+    this.watcherActiveCollections = 0,
   });
 
   factory AgentDiagnosticsReportDto.fromJson(Map<String, dynamic> json) {
@@ -1445,6 +1447,9 @@ final class AgentDiagnosticsReportDto {
       ),
       totalSpoolBytes: (json['total_spool_bytes'] as num).toInt(),
       trustedPeersCount: (json['trusted_peers_count'] as num).toInt(),
+      watcherActiveCollections: json['watcher_active_collections'] == null
+          ? 0
+          : (json['watcher_active_collections'] as num).toInt(),
     );
   }
 
@@ -1469,6 +1474,7 @@ final class AgentDiagnosticsReportDto {
     'schedule_policy': schedulePolicy.toJson(),
     'total_spool_bytes': totalSpoolBytes,
     'trusted_peers_count': trustedPeersCount,
+    'watcher_active_collections': watcherActiveCollections,
   };
 }
 

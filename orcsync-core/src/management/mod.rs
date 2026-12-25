@@ -43,6 +43,7 @@ use crate::platform::{
 };
 use crate::scheduler::{SchedulerState, SchedulerWakeEvent, SyncScheduler};
 use crate::transfer::{ActiveTransferTracker, TransferEngine};
+use crate::watcher::WatcherManager;
 use chrono::Utc;
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -126,6 +127,7 @@ pub struct OrcsyncAgent {
     log_buffer: Arc<RuntimeLogBuffer>,
     event_hub: Arc<EventHub>,
     scheduler_state: Arc<SchedulerState>,
+    watcher_manager: Arc<WatcherManager>,
 }
 
 impl OrcsyncAgent {
@@ -301,6 +303,7 @@ impl OrcsyncAgent {
             log_buffer,
             event_hub,
             scheduler_state,
+            watcher_manager: Arc::new(WatcherManager::new(self_weak.clone())),
         }))
     }
 
@@ -560,6 +563,21 @@ impl OrcsyncAgent {
 
     pub fn scheduler_state(&self) -> &Arc<SchedulerState> {
         &self.scheduler_state
+    }
+
+    pub fn watcher_manager(&self) -> &Arc<WatcherManager> {
+        &self.watcher_manager
+    }
+
+    pub(crate) async fn local_source_path_for_collection(
+        &self,
+        collection_id: &CollectionId,
+    ) -> Option<String> {
+        self.local_source_paths
+            .read()
+            .await
+            .get(collection_id)
+            .cloned()
     }
 
     pub(crate) fn self_arc(&self) -> Option<Arc<OrcsyncAgent>> {

@@ -247,6 +247,8 @@ impl SyncScheduler {
         let (tx, mut rx) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             agent.scheduler_state().install_wake_sender(tx);
+            let _watcher_handle = agent.watcher_manager().start(cancel.clone());
+            agent.watcher_manager().sync_watched_collections().await;
             Self::refresh_active_outgoing_flag(&agent).await;
             agent.scheduler_state().emit_idle_power_requirement();
             agent.scheduler_state().emit_scheduler_status();
@@ -281,6 +283,7 @@ impl SyncScheduler {
                 }
             }
 
+            agent.watcher_manager().shutdown();
             agent.scheduler_state().clear_wake_sender();
             agent.scheduler_state().set_next_reconcile_at(None);
         })
@@ -440,6 +443,7 @@ impl SyncScheduler {
                 }
             }
             SchedulerWakeEvent::ConfigUpdated => {
+                agent.watcher_manager().sync_watched_collections().await;
                 Self::refresh_active_outgoing_flag(agent).await;
                 agent.scheduler_state().emit_idle_power_requirement();
                 agent.scheduler_state().emit_scheduler_status();
@@ -450,6 +454,7 @@ impl SyncScheduler {
                 }
             }
             SchedulerWakeEvent::ContractsUpdated => {
+                agent.watcher_manager().sync_watched_collections().await;
                 Self::refresh_active_outgoing_flag(agent).await;
                 agent.scheduler_state().runner().mark_all_dirty();
                 agent.scheduler_state().emit_idle_power_requirement();

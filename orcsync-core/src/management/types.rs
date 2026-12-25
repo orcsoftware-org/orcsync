@@ -4,8 +4,8 @@ use crate::contracts::{
 use crate::discovery::DiscoveryRunSummary;
 use crate::domain::{
     ArchiveEntryId, CollectionId, ContentDigest, ContractId, ContractState, CoreError, DeviceId,
-    ExtractedMetadata, MappingId, SchedulePolicy, SpoolObjectId, TargetNamingPolicy,
-    TargetPlatform, TokenId,
+    ExtractedMetadata, MappingId, NetworkTransportKind, SchedulePolicy, SchedulerConfig,
+    SchedulerStatusSummary, SpoolObjectId, TargetNamingPolicy, TargetPlatform, TokenId,
 };
 use crate::identity::{
     PairingOffer, PairingOfferV2, PendingPairingRequest, PendingPairingStatus,
@@ -23,6 +23,7 @@ use crate::persistence::{
 };
 use crate::platform::PeerDiscoveryBeacon;
 use crate::routing::{RoutingDecision, RoutingRule};
+use crate::scheduler::PeerReachabilitySnapshot;
 use crate::transfer::{ActiveTransferSnapshot, TransferRunSummary};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -489,6 +490,24 @@ pub enum ManagementRequest {
         #[serde(default)]
         after_seq: Option<i64>,
     },
+    GetSchedulerStatus,
+    UpdateSchedulerConfig {
+        config: SchedulerConfig,
+    },
+    TriggerSyncNow {
+        contract_id: ContractId,
+        revision: u64,
+        #[serde(default)]
+        await_completion: bool,
+    },
+    TriggerSyncAll,
+    NotifyNetworkState {
+        online: bool,
+        transport: NetworkTransportKind,
+    },
+    SetAppForeground {
+        foreground: bool,
+    },
     ShutdownDaemon,
 }
 
@@ -739,6 +758,20 @@ pub enum ManagementResponse {
     EventSubscriptionStarted {
         current_seq: i64,
     },
+    SchedulerStatus {
+        config: SchedulerConfig,
+        summary: SchedulerStatusSummary,
+        peer_reachability: Vec<PeerReachabilitySnapshot>,
+    },
+    SyncTriggered {
+        contract_id: ContractId,
+        revision: u64,
+        already_running: bool,
+    },
+    SyncAllTriggered {
+        contract_ids: Vec<ContractId>,
+    },
+    SchedulerAcknowledged,
     DaemonShuttingDown,
     Error(CoreError),
 }
@@ -775,7 +808,8 @@ pub(super) fn required_scope_for_request(req: &ManagementRequest) -> &'static st
         | ManagementRequest::AnnounceDirectPresence { .. }
         | ManagementRequest::QuerySyncFeed { .. }
         | ManagementRequest::ReconcilePeerContracts { .. }
-        | ManagementRequest::SubscribeEvents { .. } => "read",
+        | ManagementRequest::SubscribeEvents { .. }
+        | ManagementRequest::GetSchedulerStatus => "read",
         ManagementRequest::ApprovePeerPairing { .. }
         | ManagementRequest::RevokePeerTrust { .. }
         | ManagementRequest::DeleteTrustedPeer { .. }

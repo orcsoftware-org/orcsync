@@ -5,6 +5,7 @@ mod handlers_contracts;
 mod handlers_feed;
 mod handlers_migration;
 pub(crate) mod handlers_peers;
+mod handlers_scheduler;
 mod handlers_transfers;
 pub(crate) mod location;
 mod server;
@@ -27,7 +28,8 @@ use crate::archive::ArchiveManager;
 use crate::contracts::ReceivingCapabilityManifest;
 use crate::discovery::{EphemeralPeerEndpoints, LocalDiscoveryInfo};
 use crate::domain::{
-    CollectionId, ContentDigest, CoreError, DeviceId, ErrorCode, SchedulePolicy, TokenId,
+    CollectionId, ContentDigest, CoreError, DeviceId, ErrorCode, SchedulePolicy, SchedulerConfig,
+    TokenId,
 };
 use crate::identity::{DeviceIdentity, IdentityManager, PairingSessionManager};
 use crate::logging::RuntimeLogBuffer;
@@ -39,13 +41,14 @@ use crate::platform::{
     CancellationFlag, CredentialStore, DiscoveryAdapter, LanAndManualDiscoveryAdapter,
     LocalFilesystemSourceAdapter, PeerDiscoveryBeacon, SourceAdapter, TargetAdapter,
 };
+use crate::scheduler::{SchedulerState, SchedulerWakeEvent, SyncScheduler};
 use crate::transfer::{ActiveTransferTracker, TransferEngine};
 use chrono::Utc;
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock as StdRwLock};
+use std::sync::{Arc, RwLock as StdRwLock, Weak};
 use tokio::sync::{broadcast, RwLock};
 use types::required_scope_for_request;
 
@@ -92,6 +95,7 @@ impl Default for AgentInitOptions {
 
 /// Top-level autonomous core agent orchestrator shared across Ubuntu, Windows, macOS, and Android.
 pub struct OrcsyncAgent {
+    self_weak: Weak<OrcsyncAgent>,
     store: PersistenceStore,
     credentials: Arc<dyn CredentialStore>,
     identity_mgr: Arc<IdentityManager>,
@@ -121,6 +125,7 @@ pub struct OrcsyncAgent {
     schedule_policy: RwLock<SchedulePolicy>,
     log_buffer: Arc<RuntimeLogBuffer>,
     event_hub: Arc<EventHub>,
+    scheduler_state: Arc<SchedulerState>,
 }
 
 impl OrcsyncAgent {
@@ -198,6 +203,14 @@ impl OrcsyncAgent {
             .await?;
 
         let event_hub = Arc::new(EventHub::new());
+        let saved_scheduler_config: SchedulerConfig = store
+            .get_node_setting(handlers_scheduler::SETTING_KEY_SCHEDULER_CONFIG)
+            .await?
+            .unwrap_or_default();
+        let scheduler_state = Arc::new(SchedulerState::new(
+            Arc::clone(&event_hub),
+            saved_scheduler_config,
+        ));
         let schedule_policy_default = SchedulePolicy::default();
         let migration = MigrationEngine::new(
             store.clone(),
@@ -256,7 +269,8 @@ impl OrcsyncAgent {
             ),
         );
 
-        Ok(Arc::new(Self {
+        Ok(Arc::new_cyclic(|self_weak| Self {
+            self_weak: self_weak.clone(),
             store,
             credentials,
             identity_mgr,
@@ -286,6 +300,7 @@ impl OrcsyncAgent {
             schedule_policy: RwLock::new(SchedulePolicy::default()),
             log_buffer,
             event_hub,
+            scheduler_state,
         }))
     }
 
@@ -543,6 +558,34 @@ impl OrcsyncAgent {
         &self.event_hub
     }
 
+    pub fn scheduler_state(&self) -> &Arc<SchedulerState> {
+        &self.scheduler_state
+    }
+
+    pub(crate) fn self_arc(&self) -> Option<Arc<OrcsyncAgent>> {
+        self.self_weak.upgrade()
+    }
+
+    /// Spawns the core-owned background [`SyncScheduler`] loop tied to `cancel`.
+    /// Never blocks initialization; runs startup reconciliation and auto-sync asynchronously.
+    pub fn start_scheduler(
+        self: &Arc<Self>,
+        cancel: CancellationFlag,
+    ) -> tokio::task::JoinHandle<()> {
+        SyncScheduler::spawn(Arc::clone(self), cancel)
+    }
+
+    pub(crate) async fn source_adapter_for_collection(
+        &self,
+        collection_id: &CollectionId,
+    ) -> Option<Arc<dyn SourceAdapter>> {
+        self.source_adapters
+            .read()
+            .await
+            .get(collection_id)
+            .cloned()
+    }
+
     pub fn subscribe_events(&self) -> broadcast::Receiver<SequencedManagementEvent> {
         self.event_hub.subscribe()
     }
@@ -782,6 +825,14 @@ impl OrcsyncAgent {
                     current_seq: self.event_hub.current_seq(),
                 })
             }
+            r @ (ManagementRequest::GetSchedulerStatus
+            | ManagementRequest::UpdateSchedulerConfig { .. }
+            | ManagementRequest::TriggerSyncNow { .. }
+            | ManagementRequest::TriggerSyncAll
+            | ManagementRequest::NotifyNetworkState { .. }
+            | ManagementRequest::SetAppForeground { .. }) => {
+                self.dispatch_scheduler(r, cancel).await
+            }
         }
     }
 
@@ -792,10 +843,15 @@ impl OrcsyncAgent {
 
     pub(super) fn emit_event(&self, kind: &str, summary: &str) {
         let payload = match kind {
-            "contract" => CoreEventPayload::ContractsChanged {
-                contract_id: None,
-                reason: summary.to_string(),
-            },
+            "contract" => {
+                let _ = self
+                    .scheduler_state
+                    .notify_wake(SchedulerWakeEvent::ContractsUpdated);
+                CoreEventPayload::ContractsChanged {
+                    contract_id: None,
+                    reason: summary.to_string(),
+                }
+            }
             "peer" | "trust" | "direct_link" => CoreEventPayload::PeersChanged {
                 peer_device_id: None,
                 reason: summary.to_string(),

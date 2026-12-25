@@ -45,6 +45,7 @@ use orcsync_core::persistence::{
 };
 use orcsync_core::platform::PeerDiscoveryBeacon;
 use orcsync_core::routing::{RoutingDecision, RoutingRule, CURRENT_ROUTING_TEMPLATE_VERSION};
+use orcsync_core::scheduler::PeerReachabilitySnapshot;
 use orcsync_core::transfer::{ActiveTransferSnapshot, TransferRunSummary};
 use schemars::{schema_for, JsonSchema};
 use serde::Serialize;
@@ -413,6 +414,12 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::ExportDatabaseBackup { .. } => "database_backup_exported",
         ManagementRequest::ImportDatabaseBackup { .. } => "database_backup_imported",
         ManagementRequest::SubscribeEvents { .. } => "event_subscription_started",
+        ManagementRequest::GetSchedulerStatus => "scheduler_status",
+        ManagementRequest::UpdateSchedulerConfig { .. } => "scheduler_status",
+        ManagementRequest::TriggerSyncNow { .. } => "sync_triggered",
+        ManagementRequest::TriggerSyncAll => "sync_all_triggered",
+        ManagementRequest::NotifyNetworkState { .. } => "scheduler_acknowledged",
+        ManagementRequest::SetAppForeground { .. } => "scheduler_acknowledged",
         ManagementRequest::ShutdownDaemon => "daemon_shutting_down",
     }
 }
@@ -496,6 +503,10 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::DatabaseBackupExported { .. } => "database_backup_exported",
         ManagementResponse::DatabaseBackupImported { .. } => "database_backup_imported",
         ManagementResponse::EventSubscriptionStarted { .. } => "event_subscription_started",
+        ManagementResponse::SchedulerStatus { .. } => "scheduler_status",
+        ManagementResponse::SyncTriggered { .. } => "sync_triggered",
+        ManagementResponse::SyncAllTriggered { .. } => "sync_all_triggered",
+        ManagementResponse::SchedulerAcknowledged => "scheduler_acknowledged",
         ManagementResponse::DaemonShuttingDown => "daemon_shutting_down",
         ManagementResponse::Error(_) => "error",
     }
@@ -850,6 +861,21 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
         ManagementRequest::SubscribeEvents {
             after_seq: Some(0),
         },
+        ManagementRequest::GetSchedulerStatus,
+        ManagementRequest::UpdateSchedulerConfig {
+            config: SchedulerConfig::default(),
+        },
+        ManagementRequest::TriggerSyncNow {
+            contract_id: ContractId::new("ctr_sample_1").unwrap(),
+            revision: 1,
+            await_completion: false,
+        },
+        ManagementRequest::TriggerSyncAll,
+        ManagementRequest::NotifyNetworkState {
+            online: true,
+            transport: NetworkTransportKind::Wifi,
+        },
+        ManagementRequest::SetAppForeground { foreground: true },
         ManagementRequest::ShutdownDaemon,
     ]
 }
@@ -1342,6 +1368,32 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             history_entries_count: 0,
         },
         ManagementResponse::EventSubscriptionStarted { current_seq: 42 },
+        ManagementResponse::SchedulerStatus {
+            config: SchedulerConfig::default(),
+            summary: SchedulerStatusSummary {
+                auto_sync_enabled: true,
+                active_sync_count: 0,
+                watcher_active_collections: 1,
+                next_reconcile_at: Some(fixed_dt()),
+            },
+            peer_reachability: vec![PeerReachabilitySnapshot {
+                peer_device_id: DeviceId::new("dev_peer_1").unwrap(),
+                reachability: PeerReachabilityState::OnlineWifi,
+                endpoint_addr: Some("192.168.1.10:49210".to_string()),
+                last_verified_at: Some(fixed_dt()),
+                consecutive_failures: 0,
+                next_retry_at: None,
+            }],
+        },
+        ManagementResponse::SyncTriggered {
+            contract_id: ContractId::new("ctr_sample_1").unwrap(),
+            revision: 1,
+            already_running: false,
+        },
+        ManagementResponse::SyncAllTriggered {
+            contract_ids: vec![ContractId::new("ctr_sample_1").unwrap()],
+        },
+        ManagementResponse::SchedulerAcknowledged,
         ManagementResponse::DaemonShuttingDown,
         ManagementResponse::Error(CoreError::new(
             ErrorCode::ValidationError,

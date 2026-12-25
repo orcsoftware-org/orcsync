@@ -1114,6 +1114,65 @@ class OrcsyncApiClient {
     return res;
   }
 
+  Future<SchedulerStatusResponseDto> getSchedulerStatus() async {
+    final res = await _execute<SchedulerStatusResponseDto>(
+      const GetSchedulerStatusRequestDto(),
+      'scheduler_status',
+    );
+    return res;
+  }
+
+  Future<SchedulerStatusResponseDto> updateSchedulerConfig({
+    required SchedulerConfigDto config,
+  }) async {
+    final res = await _execute<SchedulerStatusResponseDto>(
+      UpdateSchedulerConfigRequestDto(config: config),
+      'scheduler_status',
+    );
+    return res;
+  }
+
+  Future<SyncTriggeredResponseDto> triggerSyncNow({
+    bool awaitCompletion = false,
+    required String contractId,
+    required int revision,
+  }) async {
+    final res = await _execute<SyncTriggeredResponseDto>(
+      TriggerSyncNowRequestDto(
+        awaitCompletion: awaitCompletion,
+        contractId: contractId,
+        revision: revision,
+      ),
+      'sync_triggered',
+    );
+    return res;
+  }
+
+  Future<SyncAllTriggeredResponseDto> triggerSyncAll() async {
+    final res = await _execute<SyncAllTriggeredResponseDto>(
+      const TriggerSyncAllRequestDto(),
+      'sync_all_triggered',
+    );
+    return res;
+  }
+
+  Future<void> notifyNetworkState({
+    required bool online,
+    required NetworkTransportKindDto transport,
+  }) async {
+    await _execute<SchedulerAcknowledgedResponseDto>(
+      NotifyNetworkStateRequestDto(online: online, transport: transport),
+      'scheduler_acknowledged',
+    );
+  }
+
+  Future<void> setAppForeground({required bool foreground}) async {
+    await _execute<SchedulerAcknowledgedResponseDto>(
+      SetAppForegroundRequestDto(foreground: foreground),
+      'scheduler_acknowledged',
+    );
+  }
+
   Future<void> shutdownDaemon() async {
     await _execute<DaemonShuttingDownResponseDto>(
       const ShutdownDaemonRequestDto(),

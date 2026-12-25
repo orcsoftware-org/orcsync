@@ -2791,6 +2791,48 @@ final class PeerDiscoveryBeaconDto {
   };
 }
 
+final class PeerReachabilitySnapshotDto {
+  final int consecutiveFailures;
+  final String? endpointAddr;
+  final String? lastVerifiedAt;
+  final String? nextRetryAt;
+  final String peerDeviceId;
+  final PeerReachabilityStateDto reachability;
+
+  const PeerReachabilitySnapshotDto({
+    this.consecutiveFailures = 0,
+    this.endpointAddr,
+    this.lastVerifiedAt,
+    this.nextRetryAt,
+    required this.peerDeviceId,
+    required this.reachability,
+  });
+
+  factory PeerReachabilitySnapshotDto.fromJson(Map<String, dynamic> json) {
+    return PeerReachabilitySnapshotDto(
+      consecutiveFailures: json['consecutive_failures'] == null
+          ? 0
+          : (json['consecutive_failures'] as num).toInt(),
+      endpointAddr: json['endpoint_addr']?.toString(),
+      lastVerifiedAt: json['last_verified_at']?.toString(),
+      nextRetryAt: json['next_retry_at']?.toString(),
+      peerDeviceId: json['peer_device_id'].toString(),
+      reachability: PeerReachabilityStateDto.fromWire(
+        json['reachability'].toString(),
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'consecutive_failures': consecutiveFailures,
+    if (endpointAddr != null) 'endpoint_addr': endpointAddr,
+    if (lastVerifiedAt != null) 'last_verified_at': lastVerifiedAt,
+    if (nextRetryAt != null) 'next_retry_at': nextRetryAt,
+    'peer_device_id': peerDeviceId,
+    'reachability': reachability.wireValue,
+  };
+}
+
 final class PendingPairingRequestDto {
   final String createdAt;
   final String expiresAt;
@@ -3969,6 +4011,18 @@ sealed class ManagementRequestDto {
         return ImportDatabaseBackupRequestDto.fromJson(json);
       case 'subscribe_events':
         return SubscribeEventsRequestDto.fromJson(json);
+      case 'get_scheduler_status':
+        return GetSchedulerStatusRequestDto.fromJson(json);
+      case 'update_scheduler_config':
+        return UpdateSchedulerConfigRequestDto.fromJson(json);
+      case 'trigger_sync_now':
+        return TriggerSyncNowRequestDto.fromJson(json);
+      case 'trigger_sync_all':
+        return TriggerSyncAllRequestDto.fromJson(json);
+      case 'notify_network_state':
+        return NotifyNetworkStateRequestDto.fromJson(json);
+      case 'set_app_foreground':
+        return SetAppForegroundRequestDto.fromJson(json);
       case 'shutdown_daemon':
         return ShutdownDaemonRequestDto.fromJson(json);
       default:
@@ -6310,6 +6364,136 @@ final class SubscribeEventsRequestDto extends ManagementRequestDto {
   };
 }
 
+final class GetSchedulerStatusRequestDto extends ManagementRequestDto {
+  const GetSchedulerStatusRequestDto();
+
+  @override
+  String get cmd => 'get_scheduler_status';
+
+  factory GetSchedulerStatusRequestDto.fromJson(Map<String, dynamic> json) {
+    return const GetSchedulerStatusRequestDto();
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'cmd': 'get_scheduler_status'};
+}
+
+final class UpdateSchedulerConfigRequestDto extends ManagementRequestDto {
+  final SchedulerConfigDto config;
+
+  const UpdateSchedulerConfigRequestDto({required this.config});
+
+  @override
+  String get cmd => 'update_scheduler_config';
+
+  factory UpdateSchedulerConfigRequestDto.fromJson(Map<String, dynamic> json) {
+    return UpdateSchedulerConfigRequestDto(
+      config: SchedulerConfigDto.fromJson(
+        Map<String, dynamic>.from(json['config'] as Map),
+      ),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'update_scheduler_config',
+    'config': config.toJson(),
+  };
+}
+
+final class TriggerSyncNowRequestDto extends ManagementRequestDto {
+  final bool awaitCompletion;
+  final String contractId;
+  final int revision;
+
+  const TriggerSyncNowRequestDto({
+    this.awaitCompletion = false,
+    required this.contractId,
+    required this.revision,
+  });
+
+  @override
+  String get cmd => 'trigger_sync_now';
+
+  factory TriggerSyncNowRequestDto.fromJson(Map<String, dynamic> json) {
+    return TriggerSyncNowRequestDto(
+      awaitCompletion: json['await_completion'] == null
+          ? false
+          : json['await_completion'] as bool,
+      contractId: json['contract_id'].toString(),
+      revision: (json['revision'] as num).toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'trigger_sync_now',
+    'await_completion': awaitCompletion,
+    'contract_id': contractId,
+    'revision': revision,
+  };
+}
+
+final class TriggerSyncAllRequestDto extends ManagementRequestDto {
+  const TriggerSyncAllRequestDto();
+
+  @override
+  String get cmd => 'trigger_sync_all';
+
+  factory TriggerSyncAllRequestDto.fromJson(Map<String, dynamic> json) {
+    return const TriggerSyncAllRequestDto();
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'cmd': 'trigger_sync_all'};
+}
+
+final class NotifyNetworkStateRequestDto extends ManagementRequestDto {
+  final bool online;
+  final NetworkTransportKindDto transport;
+
+  const NotifyNetworkStateRequestDto({
+    required this.online,
+    required this.transport,
+  });
+
+  @override
+  String get cmd => 'notify_network_state';
+
+  factory NotifyNetworkStateRequestDto.fromJson(Map<String, dynamic> json) {
+    return NotifyNetworkStateRequestDto(
+      online: json['online'] as bool,
+      transport: NetworkTransportKindDto.fromWire(json['transport'].toString()),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'notify_network_state',
+    'online': online,
+    'transport': transport.wireValue,
+  };
+}
+
+final class SetAppForegroundRequestDto extends ManagementRequestDto {
+  final bool foreground;
+
+  const SetAppForegroundRequestDto({required this.foreground});
+
+  @override
+  String get cmd => 'set_app_foreground';
+
+  factory SetAppForegroundRequestDto.fromJson(Map<String, dynamic> json) {
+    return SetAppForegroundRequestDto(foreground: json['foreground'] as bool);
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'set_app_foreground',
+    'foreground': foreground,
+  };
+}
+
 final class ShutdownDaemonRequestDto extends ManagementRequestDto {
   const ShutdownDaemonRequestDto();
 
@@ -6472,6 +6656,14 @@ sealed class ManagementResponseDto {
         return DatabaseBackupImportedResponseDto.fromJson(json);
       case 'event_subscription_started':
         return EventSubscriptionStartedResponseDto.fromJson(json);
+      case 'scheduler_status':
+        return SchedulerStatusResponseDto.fromJson(json);
+      case 'sync_triggered':
+        return SyncTriggeredResponseDto.fromJson(json);
+      case 'sync_all_triggered':
+        return SyncAllTriggeredResponseDto.fromJson(json);
+      case 'scheduler_acknowledged':
+        return SchedulerAcknowledgedResponseDto.fromJson(json);
       case 'daemon_shutting_down':
         return DaemonShuttingDownResponseDto.fromJson(json);
       case 'error':
@@ -8335,6 +8527,115 @@ final class EventSubscriptionStartedResponseDto extends ManagementResponseDto {
     'status': 'event_subscription_started',
     'current_seq': currentSeq,
   };
+}
+
+final class SchedulerStatusResponseDto extends ManagementResponseDto {
+  final SchedulerConfigDto config;
+  final List<PeerReachabilitySnapshotDto> peerReachability;
+  final SchedulerStatusSummaryDto summary;
+
+  const SchedulerStatusResponseDto({
+    required this.config,
+    required this.peerReachability,
+    required this.summary,
+  });
+
+  @override
+  String get status => 'scheduler_status';
+
+  factory SchedulerStatusResponseDto.fromJson(Map<String, dynamic> json) {
+    return SchedulerStatusResponseDto(
+      config: SchedulerConfigDto.fromJson(
+        Map<String, dynamic>.from(json['config'] as Map),
+      ),
+      peerReachability: (json['peer_reachability'] as List<dynamic>)
+          .map(
+            (e) => PeerReachabilitySnapshotDto.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList(),
+      summary: SchedulerStatusSummaryDto.fromJson(
+        Map<String, dynamic>.from(json['summary'] as Map),
+      ),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'status': 'scheduler_status',
+    'config': config.toJson(),
+    'peer_reachability': peerReachability.map((e) => e.toJson()).toList(),
+    'summary': summary.toJson(),
+  };
+}
+
+final class SyncTriggeredResponseDto extends ManagementResponseDto {
+  final bool alreadyRunning;
+  final String contractId;
+  final int revision;
+
+  const SyncTriggeredResponseDto({
+    required this.alreadyRunning,
+    required this.contractId,
+    required this.revision,
+  });
+
+  @override
+  String get status => 'sync_triggered';
+
+  factory SyncTriggeredResponseDto.fromJson(Map<String, dynamic> json) {
+    return SyncTriggeredResponseDto(
+      alreadyRunning: json['already_running'] as bool,
+      contractId: json['contract_id'].toString(),
+      revision: (json['revision'] as num).toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'status': 'sync_triggered',
+    'already_running': alreadyRunning,
+    'contract_id': contractId,
+    'revision': revision,
+  };
+}
+
+final class SyncAllTriggeredResponseDto extends ManagementResponseDto {
+  final List<String> contractIds;
+
+  const SyncAllTriggeredResponseDto({required this.contractIds});
+
+  @override
+  String get status => 'sync_all_triggered';
+
+  factory SyncAllTriggeredResponseDto.fromJson(Map<String, dynamic> json) {
+    return SyncAllTriggeredResponseDto(
+      contractIds: (json['contract_ids'] as List<dynamic>)
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'status': 'sync_all_triggered',
+    'contract_ids': contractIds.map((e) => e).toList(),
+  };
+}
+
+final class SchedulerAcknowledgedResponseDto extends ManagementResponseDto {
+  const SchedulerAcknowledgedResponseDto();
+
+  @override
+  String get status => 'scheduler_acknowledged';
+
+  factory SchedulerAcknowledgedResponseDto.fromJson(Map<String, dynamic> json) {
+    return const SchedulerAcknowledgedResponseDto();
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'status': 'scheduler_acknowledged'};
 }
 
 final class DaemonShuttingDownResponseDto extends ManagementResponseDto {

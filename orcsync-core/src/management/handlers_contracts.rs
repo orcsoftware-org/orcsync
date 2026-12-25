@@ -3,8 +3,10 @@ use super::{
     ManagementRequest, ManagementResponse, OrcsyncAgent, SETTING_KEY_LOCAL_SOURCE_PATHS,
 };
 use crate::contracts::{AutoActivationOutcome, ContractManager};
+use crate::discovery::is_wifi_direct_ipv4;
 use crate::domain::{
     CollectionId, ContractState, CoreError, DeviceId, ErrorCode, MigrationJobStatus,
+    PeerReachabilityState,
 };
 use crate::persistence::StoredContractRevision;
 use crate::platform::CancellationFlag;
@@ -40,6 +42,16 @@ impl OrcsyncAgent {
                         manifest,
                         operational_status,
                     } => {
+                        let reachability = if is_wifi_direct_ipv4(peer_addr.ip()) {
+                            PeerReachabilityState::OnlineDirect
+                        } else {
+                            PeerReachabilityState::OnlineWifi
+                        };
+                        self.scheduler_state.reachability().record_verified_online(
+                            &peer_device_id,
+                            reachability,
+                            Some(peer_addr.to_string()),
+                        );
                         if let Some(mut peer_rec) =
                             self.store.get_trusted_peer(&peer_device_id).await?
                         {
@@ -1012,7 +1024,7 @@ impl OrcsyncAgent {
         .await
         .ok()
         .flatten();
-        let resp = self
+        let resp = match self
             .transfer
             .send_peer_request_with_timeout(
                 &self.identity_mgr,
@@ -1026,7 +1038,34 @@ impl OrcsyncAgent {
                 },
                 Duration::from_millis(2500),
             )
-            .await?;
+            .await
+        {
+            Ok(resp) => {
+                let reachability = if is_wifi_direct_ipv4(peer_addr.ip()) {
+                    PeerReachabilityState::OnlineDirect
+                } else {
+                    PeerReachabilityState::OnlineWifi
+                };
+                self.scheduler_state.reachability().record_verified_online(
+                    peer_id,
+                    reachability,
+                    Some(peer_addr.to_string()),
+                );
+                resp
+            }
+            Err(err) => {
+                let is_auth = matches!(
+                    err.code,
+                    ErrorCode::Unauthorized | ErrorCode::Revoked
+                );
+                if err.is_retryable() || err.code == ErrorCode::PeerUnavailable || is_auth {
+                    self.scheduler_state
+                        .reachability()
+                        .record_failure(peer_id, is_auth);
+                }
+                return Err(err);
+            }
+        };
 
         let (remote_contracts, pending_refresh_requests, remote_direct_creds) = match resp {
             PeerResponse::ReconcileContractsResult {

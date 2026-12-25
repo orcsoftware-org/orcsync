@@ -3399,6 +3399,108 @@
         {
           "properties": {
             "cmd": {
+              "const": "get_scheduler_status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "update_scheduler_config",
+              "type": "string"
+            },
+            "config": {
+              "$ref": "#/$defs/SchedulerConfig"
+            }
+          },
+          "required": [
+            "cmd",
+            "config"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "await_completion": {
+              "default": false,
+              "type": "boolean"
+            },
+            "cmd": {
+              "const": "trigger_sync_now",
+              "type": "string"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cmd",
+            "contract_id",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "trigger_sync_all",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "notify_network_state",
+              "type": "string"
+            },
+            "online": {
+              "type": "boolean"
+            },
+            "transport": {
+              "$ref": "#/$defs/NetworkTransportKind"
+            }
+          },
+          "required": [
+            "cmd",
+            "online",
+            "transport"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "const": "set_app_foreground",
+              "type": "string"
+            },
+            "foreground": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "cmd",
+            "foreground"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
               "const": "shutdown_daemon",
               "type": "string"
             }
@@ -4832,6 +4934,90 @@
         },
         {
           "properties": {
+            "config": {
+              "$ref": "#/$defs/SchedulerConfig"
+            },
+            "peer_reachability": {
+              "items": {
+                "$ref": "#/$defs/PeerReachabilitySnapshot"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "scheduler_status",
+              "type": "string"
+            },
+            "summary": {
+              "$ref": "#/$defs/SchedulerStatusSummary"
+            }
+          },
+          "required": [
+            "status",
+            "config",
+            "summary",
+            "peer_reachability"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "already_running": {
+              "type": "boolean"
+            },
+            "contract_id": {
+              "type": "string"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "sync_triggered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_id",
+            "revision",
+            "already_running"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "status": {
+              "const": "sync_all_triggered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "contract_ids"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "scheduler_acknowledged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "status": {
               "const": "daemon_shutting_down",
               "type": "string"
@@ -5434,6 +5620,48 @@
         "endpoint_addr",
         "cert_fingerprint_blake3",
         "observed_at"
+      ],
+      "type": "object"
+    },
+    "PeerReachabilitySnapshot": {
+      "description": "Snapshot of a single trusted peer's live reachability and retry backoff state.",
+      "properties": {
+        "consecutive_failures": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "endpoint_addr": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_verified_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next_retry_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peer_device_id": {
+          "type": "string"
+        },
+        "reachability": {
+          "$ref": "#/$defs/PeerReachabilityState"
+        }
+      },
+      "required": [
+        "peer_device_id",
+        "reachability"
       ],
       "type": "object"
     },

@@ -30,6 +30,7 @@ pub mod platform;
 pub mod protocol;
 pub mod routing;
 pub mod saf_bridge;
+pub mod scheduler;
 pub mod transfer;
 
 /// Semantic version of `orcsync-core` from `Cargo.toml`.

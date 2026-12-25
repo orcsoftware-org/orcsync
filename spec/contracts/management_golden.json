@@ -30,6 +30,7 @@
     "get_pairing_offer": "pairing_offer",
     "get_peer_direct_credentials": "peer_direct_credentials",
     "get_recent_logs": "recent_logs",
+    "get_scheduler_status": "scheduler_status",
     "import_database_backup": "database_backup_imported",
     "initiate_qr_pairing_v2": "outbound_pairing_initiated",
     "initiate_sas_pairing_v2": "outbound_pairing_initiated",
@@ -46,6 +47,7 @@
     "list_pending_pairing_requests": "pending_pairing_requests",
     "list_source_collections": "source_collections",
     "list_trusted_peers": "trusted_peers",
+    "notify_network_state": "scheduler_acknowledged",
     "pause_contract": "contract_revision",
     "poll_outbound_pairing_v2": "outbound_pairing_status",
     "preview_routing": "routing_preview",
@@ -71,6 +73,7 @@
     "run_remote_ingestion": "transfer_completed",
     "run_scan_and_capture": "scan_completed",
     "save_peer_direct_credentials": "peer_direct_credentials_saved",
+    "set_app_foreground": "scheduler_acknowledged",
     "set_contract_alias": "contract_alias_updated",
     "set_default_destination_root": "default_destination_root",
     "set_ephemeral_peer_endpoint": "ephemeral_peer_endpoint_updated",
@@ -85,10 +88,13 @@
     "target_activate_confirmed_contract": "contract_revision",
     "target_approve_contract": "contract_revision",
     "target_reject_contract": "contract_revision",
+    "trigger_sync_all": "sync_all_triggered",
+    "trigger_sync_now": "sync_triggered",
     "update_contract_local_policy": "contract_local_policy",
     "update_contract_target_root": "contract_target_root_updated",
     "update_display_name": "display_name_updated",
     "update_peer_endpoint": "peer_endpoint_updated",
+    "update_scheduler_config": "scheduler_status",
     "upsert_file_type_mapping": "file_type_mapping",
     "upsert_organization_preset": "organization_preset",
     "validate_contract_destination": "migration_status"
@@ -1050,6 +1056,36 @@
     {
       "after_seq": 0,
       "cmd": "subscribe_events"
+    },
+    {
+      "cmd": "get_scheduler_status"
+    },
+    {
+      "cmd": "update_scheduler_config",
+      "config": {
+        "allow_background_lan_discovery": false,
+        "auto_sync_enabled": true,
+        "full_reconcile_interval_secs": 900,
+        "watcher_debounce_ms": 1500
+      }
+    },
+    {
+      "await_completion": false,
+      "cmd": "trigger_sync_now",
+      "contract_id": "ctr_sample_1",
+      "revision": 1
+    },
+    {
+      "cmd": "trigger_sync_all"
+    },
+    {
+      "cmd": "notify_network_state",
+      "online": true,
+      "transport": "wifi"
+    },
+    {
+      "cmd": "set_app_foreground",
+      "foreground": true
     },
     {
       "cmd": "shutdown_daemon"
@@ -2241,6 +2277,45 @@
     {
       "current_seq": 42,
       "status": "event_subscription_started"
+    },
+    {
+      "config": {
+        "allow_background_lan_discovery": false,
+        "auto_sync_enabled": true,
+        "full_reconcile_interval_secs": 900,
+        "watcher_debounce_ms": 1500
+      },
+      "peer_reachability": [
+        {
+          "consecutive_failures": 0,
+          "endpoint_addr": "192.168.1.10:49210",
+          "last_verified_at": "2026-12-01T12:00:00Z",
+          "peer_device_id": "dev_peer_1",
+          "reachability": "online_wifi"
+        }
+      ],
+      "status": "scheduler_status",
+      "summary": {
+        "active_sync_count": 0,
+        "auto_sync_enabled": true,
+        "next_reconcile_at": "2026-12-01T12:00:00Z",
+        "watcher_active_collections": 1
+      }
+    },
+    {
+      "already_running": false,
+      "contract_id": "ctr_sample_1",
+      "revision": 1,
+      "status": "sync_triggered"
+    },
+    {
+      "contract_ids": [
+        "ctr_sample_1"
+      ],
+      "status": "sync_all_triggered"
+    },
+    {
+      "status": "scheduler_acknowledged"
     },
     {
       "status": "daemon_shutting_down"

@@ -10,6 +10,7 @@ use crate::domain::{
     SessionId,
 };
 use crate::management::{CoreEventPayload, EventHub};
+use crate::scheduler::PeerReachabilityTracker;
 use crate::identity::{
     compute_sas_code, extract_peer_cert_fingerprint, extract_peer_cert_pem, DeviceIdentity,
     IdentityManager, PairingSessionManager, PendingPairingMode, PendingPairingRequest,
@@ -50,6 +51,7 @@ pub struct PeerTargetServer {
     transfer_engine: Option<Arc<TransferEngine>>,
     ephemeral_peer_endpoints: Option<EphemeralPeerEndpoints>,
     event_hub: Option<Arc<EventHub>>,
+    reachability_tracker: Option<Arc<PeerReachabilityTracker>>,
 }
 
 impl PeerTargetServer {
@@ -77,11 +79,20 @@ impl PeerTargetServer {
             transfer_engine: None,
             ephemeral_peer_endpoints: None,
             event_hub: None,
+            reachability_tracker: None,
         }
     }
 
     pub fn with_event_hub(mut self, event_hub: Arc<EventHub>) -> Self {
         self.event_hub = Some(event_hub);
+        self
+    }
+
+    pub fn with_reachability_tracker(
+        mut self,
+        tracker: Arc<PeerReachabilityTracker>,
+    ) -> Self {
+        self.reachability_tracker = Some(tracker);
         self
     }
 
@@ -417,16 +428,24 @@ impl PeerTargetServer {
         } else {
             PeerReachabilityState::OnlineWifi
         };
-        self.emit_event(
-            "peer",
-            "peer_verified_inbound_mtls",
-            CoreEventPayload::PeerReachabilityChanged {
-                peer_device_id: authenticated_peer.device_id.clone(),
+        if let Some(ref tracker) = self.reachability_tracker {
+            tracker.record_verified_online(
+                &authenticated_peer.device_id,
                 reachability,
-                endpoint_addr: authenticated_peer.endpoint_addr.clone(),
-                last_verified_at: Some(Utc::now()),
-            },
-        );
+                authenticated_peer.endpoint_addr.clone(),
+            );
+        } else {
+            self.emit_event(
+                "peer",
+                "peer_verified_inbound_mtls",
+                CoreEventPayload::PeerReachabilityChanged {
+                    peer_device_id: authenticated_peer.device_id.clone(),
+                    reachability,
+                    endpoint_addr: authenticated_peer.endpoint_addr.clone(),
+                    last_verified_at: Some(Utc::now()),
+                },
+            );
+        }
 
         let mut active_session: Option<(SessionId, ContractId, u64)> = None;
         let mut _incoming_session_guard: Option<IncomingSessionGuard> = None;

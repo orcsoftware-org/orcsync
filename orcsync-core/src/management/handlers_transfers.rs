@@ -1,19 +1,186 @@
 use super::{
-    ContractRefreshStatusSummary, ManagementRequest, ManagementResponse, OrcsyncAgent,
+    ContractRefreshStatusSummary, CoreEventPayload, ManagementRequest, ManagementResponse,
+    OrcsyncAgent,
 };
 use crate::contracts::ContractManager;
 use crate::domain::{
-    ArchiveEntryId, ContractState, CoreError, ErrorCode, MigrationItemState, RefreshItemState,
-    RefreshRequestId, RefreshRequestStatus, SelectionStartMode,
+    ArchiveEntryId, ContractId, ContractState, CoreError, ErrorCode, MigrationItemState,
+    RefreshItemState, RefreshRequestId, RefreshRequestStatus, SelectionStartMode,
 };
 use crate::persistence::{ContractRefreshItemRecord, ContractRefreshRequestRecord};
 use crate::platform::CancellationFlag;
 use crate::protocol::{PeerRequest, PeerResponse, RefreshItemDescriptor};
+use crate::transfer::TransferRunSummary;
 use chrono::Utc;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 impl OrcsyncAgent {
+    pub(crate) async fn run_remote_ingestion_internal(
+        &self,
+        target_addr: &str,
+        contract_id: &ContractId,
+        revision: u64,
+        cancel: &CancellationFlag,
+    ) -> Result<(TransferRunSummary, SocketAddr), CoreError> {
+        let sock_addr: SocketAddr = if target_addr.trim().is_empty() {
+            let stored = self
+                .store
+                .get_contract_revision(contract_id, revision)
+                .await?
+                .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract revision not found"))?;
+            self.resolve_peer_socket_addr(&stored.target_device_id)
+                .await?
+        } else {
+            target_addr.parse().map_err(|e| {
+                CoreError::new(
+                    ErrorCode::ValidationError,
+                    format!("Invalid target socket address: {e}"),
+                )
+            })?
+        };
+        let id = self.identity.read().await.clone();
+        let (transfer_cancel, _cancel_guard) = self.register_active_transfer_cancel(cancel);
+        let committed_before = self
+            .store
+            .compute_contract_progress(contract_id, revision)
+            .await
+            .map(|p| p.committed_count)
+            .unwrap_or(0);
+        let started_at = std::time::Instant::now();
+        let res = self
+            .transfer
+            .run_remote_mtls_ingestion(
+                &self.identity_mgr,
+                &id,
+                sock_addr,
+                contract_id,
+                revision,
+                &transfer_cancel,
+            )
+            .await;
+        let stored_rev = self
+            .store
+            .get_contract_revision(contract_id, revision)
+            .await
+            .ok()
+            .flatten();
+        let target_peer = stored_rev.as_ref().map(|r| r.target_device_id.clone());
+        let mapping_label = stored_rev
+            .as_ref()
+            .and_then(|r| crate::contracts::ContractManager::parse_stored_document(r).ok())
+            .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
+        let err_dedup = format!("transfer_err:{}:outgoing", contract_id.as_str());
+        match res {
+            Ok(summary) => {
+                let _ = self.store.resolve_sync_feed_by_dedup_key(&err_dedup).await;
+                let newly_committed = summary
+                    .deliveries_committed
+                    .saturating_sub(committed_before);
+                if newly_committed > 0 || summary.bytes_sent_in_session > 0 {
+                    let elapsed_ms = started_at.elapsed().as_millis() as u64;
+                    let files_sent = newly_committed.max(1);
+                    let src_col_id = self
+                        .store
+                        .list_contract_local_bindings(contract_id)
+                        .await
+                        .ok()
+                        .and_then(|rows| rows.into_iter().find_map(|(_, src, _)| src));
+                    let src_path = if let Some(ref cid) = src_col_id {
+                        self.local_source_paths.read().await.get(cid).cloned()
+                    } else {
+                        None
+                    };
+                    let folder_name = src_path
+                        .as_deref()
+                        .and_then(super::location::folder_name_from_location)
+                        .or_else(|| mapping_label.clone());
+                    let mut payload = serde_json::json!({
+                        "files_count": files_sent,
+                        "total_bytes": summary.bytes_sent_in_session,
+                        "duration_ms": elapsed_ms,
+                    });
+                    if let Some(ref fname) = folder_name {
+                        payload["folder_name"] = serde_json::Value::String(fname.clone());
+                    }
+                    let _ = self
+                        .store
+                        .record_sync_feed_event(&crate::persistence::NewSyncFeedEvent {
+                            event_kind: "transfer_batch_sent".to_string(),
+                            direction: crate::domain::SyncFeedDirection::Outgoing,
+                            severity: crate::domain::SyncFeedSeverity::Success,
+                            action_state: crate::domain::SyncFeedActionState::None,
+                            dedup_key: None,
+                            peer_device_id: target_peer,
+                            contract_id: Some(contract_id.clone()),
+                            mapping_label: mapping_label.clone(),
+                            title: format!(
+                                "Sent {} {}",
+                                files_sent,
+                                if files_sent == 1 { "file" } else { "files" }
+                            ),
+                            detail: None,
+                            payload_json: payload.to_string(),
+                        })
+                        .await;
+                    let open_count = self
+                        .store
+                        .count_open_sync_feed_attention()
+                        .await
+                        .unwrap_or(0);
+                    self.emit_typed_event(
+                        "feed",
+                        "sync_feed_updated",
+                        CoreEventPayload::SyncFeedUpdated {
+                            latest_seq: None,
+                            open_attention_count: open_count,
+                        },
+                    );
+                }
+                self.emit_event("transfer", "remote_ingestion_completed");
+                Ok((summary, sock_addr))
+            }
+            Err(err) => {
+                if err.code != ErrorCode::Cancelled {
+                    let _ = self
+                        .store
+                        .record_sync_feed_event(&crate::persistence::NewSyncFeedEvent {
+                            event_kind: "transfer_error".to_string(),
+                            direction: crate::domain::SyncFeedDirection::Outgoing,
+                            severity: crate::domain::SyncFeedSeverity::Error,
+                            action_state: crate::domain::SyncFeedActionState::Open,
+                            dedup_key: Some(err_dedup),
+                            peer_device_id: target_peer,
+                            contract_id: Some(contract_id.clone()),
+                            mapping_label,
+                            title: "Failed to send files".to_string(),
+                            detail: Some(err.message.clone()),
+                            payload_json: serde_json::json!({
+                                "error_code": format!("{:?}", err.code),
+                                "retryable": err.is_retryable(),
+                            })
+                            .to_string(),
+                        })
+                        .await;
+                    let open_count = self
+                        .store
+                        .count_open_sync_feed_attention()
+                        .await
+                        .unwrap_or(0);
+                    self.emit_typed_event(
+                        "feed",
+                        "sync_feed_updated",
+                        CoreEventPayload::SyncFeedUpdated {
+                            latest_seq: None,
+                            open_attention_count: open_count,
+                        },
+                    );
+                }
+                Err(err)
+            }
+        }
+    }
+
     pub(super) async fn dispatch_transfers(
         &self,
         req: ManagementRequest,
@@ -84,139 +251,10 @@ impl OrcsyncAgent {
                 contract_id,
                 revision,
             } => {
-                let sock_addr: SocketAddr = if target_addr.trim().is_empty() {
-                    let stored = self
-                        .store
-                        .get_contract_revision(&contract_id, revision)
-                        .await?
-                        .ok_or_else(|| {
-                            CoreError::new(ErrorCode::NotFound, "Contract revision not found")
-                        })?;
-                    self.resolve_peer_socket_addr(&stored.target_device_id)
-                        .await?
-                } else {
-                    target_addr.parse().map_err(|e| {
-                        CoreError::new(
-                            ErrorCode::ValidationError,
-                            format!("Invalid target socket address: {e}"),
-                        )
-                    })?
-                };
-                let id = self.identity.read().await.clone();
-                let (transfer_cancel, _cancel_guard) =
-                    self.register_active_transfer_cancel(cancel);
-                let committed_before = self
-                    .store
-                    .compute_contract_progress(&contract_id, revision)
-                    .await
-                    .map(|p| p.committed_count)
-                    .unwrap_or(0);
-                let started_at = std::time::Instant::now();
-                let res = self
-                    .transfer
-                    .run_remote_mtls_ingestion(
-                        &self.identity_mgr,
-                        &id,
-                        sock_addr,
-                        &contract_id,
-                        revision,
-                        &transfer_cancel,
-                    )
-                    .await;
-                let stored_rev = self
-                    .store
-                    .get_contract_revision(&contract_id, revision)
-                    .await
-                    .ok()
-                    .flatten();
-                let target_peer = stored_rev.as_ref().map(|r| r.target_device_id.clone());
-                let mapping_label = stored_rev
-                    .as_ref()
-                    .and_then(|r| crate::contracts::ContractManager::parse_stored_document(r).ok())
-                    .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
-                let err_dedup = format!("transfer_err:{}:outgoing", contract_id.as_str());
-                match res {
-                    Ok(summary) => {
-                        let _ = self.store.resolve_sync_feed_by_dedup_key(&err_dedup).await;
-                        let newly_committed = summary
-                            .deliveries_committed
-                            .saturating_sub(committed_before);
-                        if newly_committed > 0 || summary.bytes_sent_in_session > 0 {
-                            let elapsed_ms = started_at.elapsed().as_millis() as u64;
-                            let files_sent = newly_committed.max(1);
-                            let src_col_id = self
-                                .store
-                                .list_contract_local_bindings(&contract_id)
-                                .await
-                                .ok()
-                                .and_then(|rows| rows.into_iter().find_map(|(_, src, _)| src));
-                            let src_path = if let Some(ref cid) = src_col_id {
-                                self.local_source_paths.read().await.get(cid).cloned()
-                            } else {
-                                None
-                            };
-                            let folder_name = src_path
-                                .as_deref()
-                                .and_then(super::location::folder_name_from_location)
-                                .or_else(|| mapping_label.clone());
-                            let mut payload = serde_json::json!({
-                                "files_count": files_sent,
-                                "total_bytes": summary.bytes_sent_in_session,
-                                "duration_ms": elapsed_ms,
-                            });
-                            if let Some(ref fname) = folder_name {
-                                payload["folder_name"] = serde_json::Value::String(fname.clone());
-                            }
-                            let _ = self
-                                .store
-                                .record_sync_feed_event(&crate::persistence::NewSyncFeedEvent {
-                                    event_kind: "transfer_batch_sent".to_string(),
-                                    direction: crate::domain::SyncFeedDirection::Outgoing,
-                                    severity: crate::domain::SyncFeedSeverity::Success,
-                                    action_state: crate::domain::SyncFeedActionState::None,
-                                    dedup_key: None,
-                                    peer_device_id: target_peer,
-                                    contract_id: Some(contract_id.clone()),
-                                    mapping_label: mapping_label.clone(),
-                                    title: format!(
-                                        "Sent {} {}",
-                                        files_sent,
-                                        if files_sent == 1 { "file" } else { "files" }
-                                    ),
-                                    detail: None,
-                                    payload_json: payload.to_string(),
-                                })
-                                .await;
-                        }
-                        self.emit_event("transfer", "remote_ingestion_completed");
-                        Ok(ManagementResponse::TransferCompleted(summary))
-                    }
-                    Err(err) => {
-                        if err.code != ErrorCode::Cancelled {
-                            let _ = self
-                                .store
-                                .record_sync_feed_event(&crate::persistence::NewSyncFeedEvent {
-                                    event_kind: "transfer_error".to_string(),
-                                    direction: crate::domain::SyncFeedDirection::Outgoing,
-                                    severity: crate::domain::SyncFeedSeverity::Error,
-                                    action_state: crate::domain::SyncFeedActionState::Open,
-                                    dedup_key: Some(err_dedup),
-                                    peer_device_id: target_peer,
-                                    contract_id: Some(contract_id.clone()),
-                                    mapping_label,
-                                    title: "Failed to send files".to_string(),
-                                    detail: Some(err.message.clone()),
-                                    payload_json: serde_json::json!({
-                                        "error_code": format!("{:?}", err.code),
-                                        "retryable": err.is_retryable(),
-                                    })
-                                    .to_string(),
-                                })
-                                .await;
-                        }
-                        Err(err)
-                    }
-                }
+                let (summary, _sock_addr) = self
+                    .run_remote_ingestion_internal(&target_addr, &contract_id, revision, cancel)
+                    .await?;
+                Ok(ManagementResponse::TransferCompleted(summary))
             }
             ManagementRequest::GetContractProgress {
                 contract_id,

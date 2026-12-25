@@ -531,8 +531,28 @@ fn ffi_poll_events_delivers_live_events_and_wakes_immediately_on_shutdown() {
     assert_eq!(poll_val["closed"], false);
     let events = poll_val["events"].as_array().unwrap();
     assert!(!events.is_empty(), "expected at least 1 event: {poll_raw}");
-    let last_seq = poll_val["last_seq"].as_i64().unwrap();
+    let mut last_seq = poll_val["last_seq"].as_i64().unwrap();
     assert!(last_seq >= 1);
+
+    // Drain any remaining queued startup/rename events so the shutdown poller truly blocks idle.
+    let mut saw_rename = events
+        .iter()
+        .any(|e| e["summary"] == "display_name_updated");
+    if !saw_rename {
+        let tok_c = CString::new(auth_token.as_str()).unwrap();
+        let drain_raw = unsafe {
+            let ptr = orcsync_core_poll_events(tok_c.as_ptr(), last_seq, 1_000, 32);
+            let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            orcsync_core_free_string(ptr);
+            s
+        };
+        let drain_val: serde_json::Value = serde_json::from_str(&drain_raw).unwrap();
+        last_seq = drain_val["last_seq"].as_i64().unwrap_or(last_seq);
+        if let Some(arr) = drain_val["events"].as_array() {
+            saw_rename = arr.iter().any(|e| e["summary"] == "display_name_updated");
+        }
+    }
+    assert!(saw_rename, "expected display_name_updated event via FFI poll");
 
     // 2. Start an idle long-poll (15s timeout), then call orcsync_core_shutdown() and assert immediate wakeup.
     let token_for_shutdown = auth_token;

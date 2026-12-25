@@ -5,7 +5,7 @@ use super::{
 use crate::discovery::{
     is_wifi_direct_ipv4, run_bounded_lan_discovery_burst_with_ephemeral,
     send_unicast_discovery_beacon, spawn_lan_discovery_responder_with_ephemeral,
-    ORCSYNC_DISCOVERY_PORT,
+    DiscoveryRunSummary, ORCSYNC_DISCOVERY_PORT,
 };
 use crate::domain::{CoreError, DeviceId, ErrorCode, TargetPlatform};
 use crate::identity::{
@@ -142,6 +142,49 @@ fn generate_direct_link_credentials() -> LocalDirectLinkCredentialsRecord {
 }
 
 impl OrcsyncAgent {
+    pub(crate) async fn run_lan_discovery_burst_internal(
+        &self,
+        timeout_ms: u64,
+        discovery_port: u16,
+    ) -> Result<DiscoveryRunSummary, CoreError> {
+        let dur = Duration::from_millis(timeout_ms.clamp(300, 10000));
+        let local_info = self.local_discovery_info().await.ok_or_else(|| {
+            CoreError::new(ErrorCode::InternalFailure, "Local device identity unavailable")
+        })?;
+        let mut summary = run_bounded_lan_discovery_burst_with_ephemeral(
+            discovery_port,
+            dur,
+            local_info,
+            &self.store,
+            &self.discovery,
+            &self.log_buffer,
+            Some(&self.ephemeral_peer_endpoints),
+            &[],
+        )
+        .await?;
+        let cutoff = Utc::now() - chrono::Duration::minutes(5);
+        if let Ok(cached) = self.discovery.list_discovered_peers().await {
+            let mut by_id: BTreeMap<DeviceId, PeerDiscoveryBeacon> = summary
+                .peers_discovered
+                .into_iter()
+                .map(|b| (b.device_id.clone(), b))
+                .collect();
+            for b in cached {
+                if b.observed_at >= cutoff {
+                    by_id.entry(b.device_id.clone()).or_insert(b);
+                }
+            }
+            summary.peers_discovered = by_id.into_values().collect();
+        }
+        if summary.trusted_endpoints_updated > 0 {
+            for beacon in &summary.peers_discovered {
+                let _ = self.reconcile_contracts_with_peer(&beacon.device_id).await;
+            }
+            self.emit_event("discovery", "lan_peers_updated");
+        }
+        Ok(summary)
+    }
+
     pub(super) async fn dispatch_peers(
         &self,
         req: ManagementRequest,
@@ -584,6 +627,7 @@ impl OrcsyncAgent {
                     .delete_revoked_peer(&peer_device_id, &actor)
                     .await?;
                 let _ = self.discovery.remove_peer(&peer_device_id).await;
+                self.scheduler_state.reachability().remove_peer(&peer_device_id);
                 self.ephemeral_peer_endpoints
                     .write()
                     .await
@@ -636,44 +680,9 @@ impl OrcsyncAgent {
                 discovery_port,
             } => {
                 let port = discovery_port.unwrap_or(ORCSYNC_DISCOVERY_PORT);
-                let dur = Duration::from_millis(timeout_ms.unwrap_or(1800).clamp(300, 10000));
-                let local_info = self.local_discovery_info().await.ok_or_else(|| {
-                    CoreError::new(ErrorCode::InternalFailure, "Local device identity unavailable")
-                })?;
-                let mut summary = run_bounded_lan_discovery_burst_with_ephemeral(
-                    port,
-                    dur,
-                    local_info,
-                    &self.store,
-                    &self.discovery,
-                    &self.log_buffer,
-                    Some(&self.ephemeral_peer_endpoints),
-                    &[],
-                )
-                .await?;
-                // Also merge peers recently observed by the passive UDP responder (last 5 minutes)
-                // so desktop sees mobile devices that probed it earlier even when the phone is sleeping.
-                let cutoff = Utc::now() - chrono::Duration::minutes(5);
-                if let Ok(cached) = self.discovery.list_discovered_peers().await {
-                    let mut by_id: BTreeMap<DeviceId, PeerDiscoveryBeacon> = summary
-                        .peers_discovered
-                        .into_iter()
-                        .map(|b| (b.device_id.clone(), b))
-                        .collect();
-                    for b in cached {
-                        if b.observed_at >= cutoff {
-                            by_id.entry(b.device_id.clone()).or_insert(b);
-                        }
-                    }
-                    summary.peers_discovered = by_id.into_values().collect();
-                }
-                if summary.trusted_endpoints_updated > 0 {
-                    // Reconcile contracts with any trusted peer whose live IP/port was just discovered
-                    for beacon in &summary.peers_discovered {
-                        let _ = self.reconcile_contracts_with_peer(&beacon.device_id).await;
-                    }
-                    self.emit_event("discovery", "lan_peers_updated");
-                }
+                let summary = self
+                    .run_lan_discovery_burst_internal(timeout_ms.unwrap_or(1800), port)
+                    .await?;
                 Ok(ManagementResponse::LanPeersDiscovered(summary))
             }
             ManagementRequest::SetLanDiscoveryResponder {
@@ -1236,7 +1245,7 @@ impl OrcsyncAgent {
         (raw_endpoint, None)
     }
 
-    pub(super) async fn resolve_peer_socket_addr(&self, peer_device_id: &DeviceId) -> Result<SocketAddr, CoreError> {
+    pub(crate) async fn resolve_peer_socket_addr(&self, peer_device_id: &DeviceId) -> Result<SocketAddr, CoreError> {
         let peer = self
             .store
             .get_trusted_peer(peer_device_id)

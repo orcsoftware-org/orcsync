@@ -727,6 +727,26 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
             updatedAt: '2026-11-30T00:00:00Z',
           ),
         ).toJson();
+      case 'propose_one_time_send':
+        final filesRaw = req['files'];
+        final fileCount = filesRaw is List ? filesRaw.length : 1;
+        return ContractResponseDto(
+          ContractRecordDto(
+            contractId: req['contract_id']?.toString() ?? 'ctr_ot_1',
+            protocolVersion: 2,
+            sourceDeviceId: deviceId,
+            targetDeviceId: req['target_device_id']?.toString() ?? 'dev_peer',
+            label: req['label']?.toString() ?? 'Files',
+            selectionStartMode: SelectionStartModeDto.includeExisting,
+            renamePolicy: RenameHandlingPolicyDto.createNewEntry,
+            state: ContractStateDto.proposed,
+            activatedAtSeqNo: 0,
+            updatedAt: '2026-11-30T00:00:00Z',
+            oneTime: true,
+            oneTimeFileCount: fileCount,
+            oneTimeTotalBytes: 1024,
+          ),
+        ).toJson();
       case 'propose_contract':
       case 'submit_proposal_to_peer':
       case 'pause_contract':

@@ -17,11 +17,13 @@ import 'devices_screen.dart';
 class NewSyncWizardScreen extends StatefulWidget {
   final AppController controller;
   final String? initialPeerId;
+  final bool initialOneTime;
 
   const NewSyncWizardScreen({
     super.key,
     required this.controller,
     this.initialPeerId,
+    this.initialOneTime = false,
   });
 
   @override
@@ -29,9 +31,11 @@ class NewSyncWizardScreen extends StatefulWidget {
 }
 
 class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
+  late bool _isOneTime;
   String? _selectedPeerId;
   String? _selectedCollectionId;
   SourceCollectionOverviewDto? _pickedCollectionInSession;
+  final List<PickedFileResult> _selectedFiles = [];
   final TextEditingController _titleCtrl = TextEditingController();
   final TextEditingController _customExtCtrl = TextEditingController();
 
@@ -48,6 +52,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
   @override
   void initState() {
     super.initState();
+    _isOneTime = widget.initialOneTime;
     final peers = widget.controller.activePeers;
     if (widget.initialPeerId != null &&
         peers.any((p) => p.deviceId == widget.initialPeerId)) {
@@ -58,7 +63,9 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
     final cols = widget.controller.activeSourceCollections;
     if (cols.length == 1) {
       _selectedCollectionId = cols.first.collectionId;
-      _titleCtrl.text = _resolvedFolderTitle(cols.first);
+      if (!_isOneTime) {
+        _titleCtrl.text = _resolvedFolderTitle(cols.first);
+      }
     }
     _startMode = widget.controller.suggestionCache.lastStartMode;
     _renamePolicy = widget.controller.suggestionCache.lastRenamePolicy;
@@ -180,14 +187,161 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
     }
   }
 
+  void _updateAutoTitleForFiles() {
+    if (_userEditedTitle) return;
+    if (_selectedFiles.isEmpty) {
+      _titleCtrl.text = '';
+    } else if (_selectedFiles.length == 1) {
+      _titleCtrl.text = _selectedFiles.first.displayName;
+    } else {
+      _titleCtrl.text = '${_selectedFiles.length} files';
+    }
+  }
+
+  Future<void> _pickFiles() async {
+    List<PickedFileResult>? picked;
+    var pickerUnavailable = false;
+    try {
+      picked = await widget.controller.platformIo.pickFiles();
+    } on FolderPickerUnavailableException {
+      pickerUnavailable = true;
+    }
+    if (!mounted) return;
+    if (picked != null && picked.isNotEmpty) {
+      setState(() {
+        final existingPaths = _selectedFiles.map((f) => f.pathOrUri).toSet();
+        for (final f in picked!) {
+          if (existingPaths.add(f.pathOrUri)) {
+            _selectedFiles.add(f);
+          }
+        }
+        _updateAutoTitleForFiles();
+      });
+      return;
+    }
+    if (pickerUnavailable && !Platform.isAndroid && mounted) {
+      final pathCtrl = TextEditingController();
+      final entered = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Add File Path'),
+          content: TextField(
+            controller: pathCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'File path',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(pathCtrl.text.trim()),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      );
+      if (entered != null && entered.isNotEmpty && mounted) {
+        final parts =
+            entered.split(Platform.pathSeparator).where((p) => p.isNotEmpty).toList();
+        final name = parts.isNotEmpty ? parts.last : entered;
+        int? sizeBytes;
+        try {
+          sizeBytes = await File(entered).length();
+        } catch (_) {}
+        if (mounted) {
+          setState(() {
+            if (!_selectedFiles.any((f) => f.pathOrUri == entered)) {
+              _selectedFiles.add(
+                PickedFileResult(
+                  pathOrUri: entered,
+                  displayName: name,
+                  sizeBytes: sizeBytes,
+                ),
+              );
+              _updateAutoTitleForFiles();
+            }
+          });
+        }
+      }
+    }
+  }
+
+  void _removeSelectedFile(int index) {
+    setState(() {
+      _selectedFiles.removeAt(index);
+      _updateAutoTitleForFiles();
+    });
+  }
+
   Future<void> _submit() async {
-    if (_selectedPeerId == null || _selectedCollectionId == null) return;
+    if (_selectedPeerId == null) return;
+    if (_isOneTime) {
+      if (_selectedFiles.isEmpty) return;
+    } else if (_selectedCollectionId == null) {
+      return;
+    }
     setState(() => _submitting = true);
     final peerId = _selectedPeerId!;
     final peerName = widget.controller.peerNameFor(peerId);
     final messenger = ScaffoldMessenger.of(context);
     final errorBg = Theme.of(context).colorScheme.error;
     try {
+      if (_isOneTime) {
+        final defaultLabel = _selectedFiles.length == 1
+            ? _selectedFiles.first.displayName
+            : '${_selectedFiles.length} files';
+        final title =
+            _titleCtrl.text.trim().isEmpty ? defaultLabel : _titleCtrl.text.trim();
+        final result = await widget.controller.proposeOneTimeSend(
+          targetDeviceId: peerId,
+          label: title,
+          files: _selectedFiles
+              .map(
+                (f) => PinnedSourceFileInputDto(
+                  sourceUriOrPath: f.pathOrUri,
+                  displayName: f.displayName,
+                ),
+              )
+              .toList(growable: false),
+          inviteExpiry: Duration(days: _inviteExpiryDays),
+        );
+        if (mounted) {
+          Navigator.of(context).pop(true);
+          if (result.deliveredToPeer) {
+            messenger
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text('Sent one-time transfer "$title" to $peerName'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+          } else {
+            final friendly = ErrorTranslator.translate(
+              result.deliveryError ?? 'Peer unreachable',
+              peerName: peerName,
+            );
+            messenger
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Saved transfer "$title", but $peerName couldn\'t be reached (${friendly.detail})',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                  backgroundColor: errorBg,
+                ),
+              );
+          }
+        }
+        return;
+      }
+
       final title = _titleCtrl.text.trim().isEmpty
           ? widget.controller.collectionNameFor(_selectedCollectionId)
           : _titleCtrl.text.trim();
@@ -265,7 +419,8 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
         break;
       }
     }
-    final overlapCheck = (_selectedPeerId != null &&
+    final overlapCheck = (!_isOneTime &&
+            _selectedPeerId != null &&
             selectedCol?.localPath != null &&
             selectedCol!.localPath!.trim().isNotEmpty)
         ? widget.controller.checkFolderOverlap(
@@ -274,14 +429,23 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
             isSending: true,
           )
         : const FolderOverlapCheckResult.none();
-    final canSubmit = _selectedPeerId != null &&
-        _selectedCollectionId != null &&
-        !_submitting &&
-        !overlapCheck.isBlockingConflict;
+    final canSubmit = _isOneTime
+        ? (_selectedPeerId != null && _selectedFiles.isNotEmpty && !_submitting)
+        : (_selectedPeerId != null &&
+            _selectedCollectionId != null &&
+            !_submitting &&
+            !overlapCheck.isBlockingConflict);
+    final totalSelectedBytes = _selectedFiles.fold<int>(
+      0,
+      (sum, f) => sum + (f.sizeBytes ?? 0),
+    );
+    final hasAnyFileSize = _selectedFiles.any((f) => f.sizeBytes != null);
 
     final t = context.orc;
     return Scaffold(
-      appBar: AppBar(title: const Text('New Sync')),
+      appBar: AppBar(
+        title: Text(_isOneTime ? 'Send Files Once' : 'New Sync'),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
@@ -293,6 +457,60 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               scrollBottomPadding(context),
             ),
             children: [
+              // Mode toggle: Continuous Sync vs Send Once
+              OrcCard(
+                key: const Key('new_sync_mode_section'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    OrcSegmentedControl<bool>(
+                      key: const Key('new_sync_mode_control'),
+                      expand: true,
+                      selected: _isOneTime,
+                      onChanged: (next) {
+                        if (next == _isOneTime) return;
+                        setState(() {
+                          _isOneTime = next;
+                          _submitOverlapError = null;
+                          if (!_userEditedTitle) {
+                            if (_isOneTime) {
+                              _updateAutoTitleForFiles();
+                            } else if (selectedCol != null) {
+                              _titleCtrl.text = _resolvedFolderTitle(selectedCol);
+                            } else {
+                              _titleCtrl.text = '';
+                            }
+                          }
+                        });
+                      },
+                      options: const [
+                        OrcSegmentOption(
+                          key: Key('new_sync_mode_continuous'),
+                          value: false,
+                          label: 'Continuous Sync',
+                        ),
+                        OrcSegmentOption(
+                          key: Key('new_sync_mode_one_time'),
+                          value: true,
+                          label: 'Send Once',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _isOneTime
+                          ? 'Send selected files once — auto-completes after delivery and stays out of your Folders tab.'
+                          : 'Continuously sync a folder to the target device whenever files are added.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: t.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
               // Target device
               OrcCard(
                 key: const Key('new_sync_device_section'),
@@ -341,6 +559,137 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               ),
               const SizedBox(height: 12),
 
+              if (_isOneTime) ...[
+                // Selected files for one-time transfer
+                OrcCard(
+                  key: const Key('new_sync_pinned_files_section'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _stepTitle(context, 'Files to send', bottomPadding: 0),
+                          TextButton.icon(
+                            key: const Key('pick_one_time_files_button'),
+                            onPressed: _pickFiles,
+                            icon: const Icon(Icons.attach_file, size: 18),
+                            label: Text(
+                              _selectedFiles.isEmpty ? 'Choose Files' : 'Add More',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (_selectedFiles.isEmpty)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.insert_drive_file_outlined),
+                          title: const Text('No files selected yet'),
+                          subtitle: const Text(
+                            'Choose one or more files from this device to send once.',
+                          ),
+                          trailing: FilledButton.tonal(
+                            onPressed: _pickFiles,
+                            child: const Text('Choose'),
+                          ),
+                        )
+                      else ...[
+                        for (var i = 0; i < _selectedFiles.length; i++) ...[
+                          if (i > 0) Divider(height: 12, color: t.borderSubtle),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.insert_drive_file_outlined,
+                                size: 18,
+                                color: t.amberText,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _selectedFiles[i].displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13.5,
+                                        color: t.textPrimary,
+                                      ),
+                                    ),
+                                    if (_selectedFiles[i].sizeBytes != null)
+                                      Text(
+                                        formatBytes(_selectedFiles[i].sizeBytes!),
+                                        style: OrcTypography.mono(
+                                          fontSize: 11.5,
+                                          color: t.textSecondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                key: Key('remove_one_time_file_$i'),
+                                tooltip: 'Remove file',
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () => _removeSelectedFile(i),
+                              ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        OrcWell(
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.inventory_2_outlined,
+                                size: 14,
+                                color: t.textMuted,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                hasAnyFileSize
+                                    ? '${_selectedFiles.length} ${_selectedFiles.length == 1 ? "file" : "files"} • ${formatBytes(totalSelectedBytes)}'
+                                    : '${_selectedFiles.length} ${_selectedFiles.length == 1 ? "file" : "files"} selected',
+                                style: OrcTypography.mono(
+                                  fontSize: 11.5,
+                                  color: t.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Optional transfer name
+                OrcCard(
+                  key: const Key('new_sync_name_section'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _stepTitle(context, 'Transfer name (optional)'),
+                      TextField(
+                        key: const Key('new_sync_name_field'),
+                        controller: _titleCtrl,
+                        onChanged: (val) {
+                          _userEditedTitle = val.trim().isNotEmpty;
+                        },
+                        decoration: const InputDecoration(
+                          labelText: 'Transfer name',
+                          hintText: 'e.g. Demo Slides',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
               // Source folder
               OrcCard(
                 key: const Key('new_sync_folder_section'),
@@ -597,6 +946,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                   ],
                 ),
               ),
+              ],
               const SizedBox(height: 20),
               FilledButton.icon(
                 key: const Key('send_sync_request_button'),
@@ -608,7 +958,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.send_outlined),
-                label: const Text('Send Invite'),
+                label: Text(_isOneTime ? 'Send Files Once' : 'Send Invite'),
               ),
             ],
           ),

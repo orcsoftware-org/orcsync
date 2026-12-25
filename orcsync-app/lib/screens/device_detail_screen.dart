@@ -380,6 +380,18 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
+  void _openSendFilesToPeer(TrustedPeerRecordDto peer) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NewSyncWizardScreen(
+          controller: widget.controller,
+          initialPeerId: peer.deviceId,
+          initialOneTime: true,
+        ),
+      ),
+    );
+  }
+
   void _openDirectLink({int initialMode = 0}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -438,8 +450,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         final activeAddr = reachability.activeEndpoint ?? peer.endpointAddr;
         final peerContracts = widget.controller.contracts
             .where((c) =>
-                c.sourceDeviceId == peer.deviceId ||
-                c.targetDeviceId == peer.deviceId)
+                (c.sourceDeviceId == peer.deviceId ||
+                    c.targetDeviceId == peer.deviceId) &&
+                !c.oneTime)
             .toList(growable: false);
         final shortCode =
             PairingInviteCodec.formatVerificationCode(peer.certFingerprintBlake3);
@@ -797,6 +810,17 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                           ],
                         if (!peer.revoked) ...[
                           const SizedBox(height: 12),
+                          OrcButton(
+                            key: const Key('device_detail_send_files_button'),
+                            label:
+                                'Send Files Once to ${peer.effectiveDisplayName}',
+                            icon: Icons.send_outlined,
+                            variant: OrcButtonVariant.primary,
+                            size: OrcButtonSize.md,
+                            expand: true,
+                            onPressed: () => _openSendFilesToPeer(peer),
+                          ),
+                          const SizedBox(height: 8),
                           OrcButton(
                             key: const Key('device_detail_share_folder_button'),
                             label:

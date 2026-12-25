@@ -313,8 +313,10 @@ class SyncFeedEventCard extends StatelessWidget {
         isIncoming ? OrcLedColor.amber : OrcLedColor.muted,
     };
 
+    final isOneTime =
+        event.payload['one_time'] == true || (contract?.oneTime ?? false);
     final String directionLabel = switch (kind) {
-      'proposal_incoming' => 'Share Request',
+      'proposal_incoming' => isOneTime ? 'One-Time Transfer' : 'Share Request',
       'missing_files_detected' || 'source_files_missing' => 'Missing Files',
       'transfer_error' => isIncoming ? 'Receive Error' : 'Send Error',
       'transfer_batch_received' => 'Received',
@@ -362,9 +364,21 @@ class SyncFeedEventCard extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: OrcPill(
-                      label: directionLabel,
-                      tone: pillTone,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OrcPill(
+                          label: directionLabel,
+                          tone: pillTone,
+                        ),
+                        if (isOneTime && kind != 'proposal_incoming')
+                          const OrcPill(
+                            label: 'One-Time',
+                            tone: OrcPillTone.muted,
+                          ),
+                      ],
                     ),
                   ),
                 ),

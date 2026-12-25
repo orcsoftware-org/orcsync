@@ -59,7 +59,8 @@ enum ContractStateDto {
   active('active'),
   paused('paused'),
   rejected('rejected'),
-  revoked('revoked');
+  revoked('revoked'),
+  completed('completed');
 
   final String wireValue;
   const ContractStateDto(this.wireValue);
@@ -1745,6 +1746,9 @@ final class ContractRecordDto {
   final String label;
   final String? localAlias;
   final int? maxFileBytes;
+  final bool oneTime;
+  final int? oneTimeFileCount;
+  final int? oneTimeTotalBytes;
   final int protocolVersion;
   final RenameHandlingPolicyDto renamePolicy;
   final SelectionStartModeDto selectionStartMode;
@@ -1764,6 +1768,9 @@ final class ContractRecordDto {
     required this.label,
     this.localAlias,
     this.maxFileBytes,
+    this.oneTime = false,
+    this.oneTimeFileCount,
+    this.oneTimeTotalBytes,
     required this.protocolVersion,
     required this.renamePolicy,
     required this.selectionStartMode,
@@ -1789,6 +1796,9 @@ final class ContractRecordDto {
       label: json['label'].toString(),
       localAlias: json['local_alias']?.toString(),
       maxFileBytes: (json['max_file_bytes'] as num?)?.toInt(),
+      oneTime: json['one_time'] == null ? false : json['one_time'] as bool,
+      oneTimeFileCount: (json['one_time_file_count'] as num?)?.toInt(),
+      oneTimeTotalBytes: (json['one_time_total_bytes'] as num?)?.toInt(),
       protocolVersion: (json['protocol_version'] as num).toInt(),
       renamePolicy: RenameHandlingPolicyDto.fromWire(
         json['rename_policy'].toString(),
@@ -1814,6 +1824,9 @@ final class ContractRecordDto {
     'label': label,
     if (localAlias != null) 'local_alias': localAlias,
     if (maxFileBytes != null) 'max_file_bytes': maxFileBytes,
+    'one_time': oneTime,
+    if (oneTimeFileCount != null) 'one_time_file_count': oneTimeFileCount,
+    if (oneTimeTotalBytes != null) 'one_time_total_bytes': oneTimeTotalBytes,
     'protocol_version': protocolVersion,
     'rename_policy': renamePolicy.wireValue,
     'selection_start_mode': selectionStartMode.wireValue,
@@ -2827,6 +2840,28 @@ final class PendingPairingRequestDto {
   };
 }
 
+final class PinnedSourceFileInputDto {
+  final String? displayName;
+  final String sourceUriOrPath;
+
+  const PinnedSourceFileInputDto({
+    this.displayName,
+    required this.sourceUriOrPath,
+  });
+
+  factory PinnedSourceFileInputDto.fromJson(Map<String, dynamic> json) {
+    return PinnedSourceFileInputDto(
+      displayName: json['display_name']?.toString(),
+      sourceUriOrPath: json['source_uri_or_path'].toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    if (displayName != null) 'display_name': displayName,
+    'source_uri_or_path': sourceUriOrPath,
+  };
+}
+
 final class ReceivedDestinationSummaryDto {
   final String contractId;
   final ContractStateDto contractState;
@@ -3522,6 +3557,8 @@ sealed class ManagementRequestDto {
         return UpdateContractLocalPolicyRequestDto.fromJson(json);
       case 'propose_contract':
         return ProposeContractRequestDto.fromJson(json);
+      case 'propose_one_time_send':
+        return ProposeOneTimeSendRequestDto.fromJson(json);
       case 'target_approve_contract':
         return TargetApproveContractRequestDto.fromJson(json);
       case 'target_reject_contract':
@@ -4537,6 +4574,51 @@ final class ProposeContractRequestDto extends ManagementRequestDto {
     'rename_policy': renamePolicy.wireValue,
     'selection_start_mode': selectionStartMode.wireValue,
     'source_collection_id': sourceCollectionId,
+    'target_device_id': targetDeviceId,
+  };
+}
+
+final class ProposeOneTimeSendRequestDto extends ManagementRequestDto {
+  final String? contractId;
+  final String? expiresAt;
+  final List<PinnedSourceFileInputDto> files;
+  final String label;
+  final String targetDeviceId;
+
+  const ProposeOneTimeSendRequestDto({
+    this.contractId,
+    this.expiresAt,
+    required this.files,
+    required this.label,
+    required this.targetDeviceId,
+  });
+
+  @override
+  String get cmd => 'propose_one_time_send';
+
+  factory ProposeOneTimeSendRequestDto.fromJson(Map<String, dynamic> json) {
+    return ProposeOneTimeSendRequestDto(
+      contractId: json['contract_id']?.toString(),
+      expiresAt: json['expires_at']?.toString(),
+      files: (json['files'] as List<dynamic>)
+          .map(
+            (e) => PinnedSourceFileInputDto.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList(),
+      label: json['label'].toString(),
+      targetDeviceId: json['target_device_id'].toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'propose_one_time_send',
+    if (contractId != null) 'contract_id': contractId,
+    if (expiresAt != null) 'expires_at': expiresAt,
+    'files': files.map((e) => e.toJson()).toList(),
+    'label': label,
     'target_device_id': targetDeviceId,
   };
 }

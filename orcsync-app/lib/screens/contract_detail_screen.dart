@@ -1373,8 +1373,10 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              subtitle: const Text(
-                'Remove this stopped sync from your list. Saved copies remain untouched.',
+              subtitle: Text(
+                contract.isCompleted
+                    ? 'Remove this completed transfer from your list. Saved copies remain untouched.'
+                    : 'Remove this stopped sync from your list. Saved copies remain untouched.',
               ),
               onTap: () => _confirmDelete(context, contract),
             ),

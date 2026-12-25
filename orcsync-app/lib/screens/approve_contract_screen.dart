@@ -76,7 +76,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
         !base.toLowerCase().startsWith('content://')) {
       return '';
     }
-    if (base.toLowerCase().startsWith('content://')) {
+    if (base.toLowerCase().startsWith('content://') || widget.contract.oneTime) {
       return base;
     }
     final cleanName = _sanitizedSyncFolderName();
@@ -280,9 +280,10 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
       final defaultBase =
           widget.controller.diagnostics?.effectiveDefaultDestinationRoot.trim() ?? '';
 
-      // If saving under the configured Android SAF default root (unmodified), create/use a clean
-      // per-sync subfolder (`<Default SAF Folder>/<SyncName>`) so different syncs stay organized.
-      if (chosenDest.toLowerCase().startsWith('content://') &&
+      // If saving under the configured Android SAF default root (unmodified) for a continuous sync,
+      // create/use a clean per-sync subfolder (`<Default SAF Folder>/<SyncName>`).
+      if (!widget.contract.oneTime &&
+          chosenDest.toLowerCase().startsWith('content://') &&
           !_userEditedDestination &&
           defaultBase.isNotEmpty &&
           normalizeLocationKey(chosenDest) == normalizeLocationKey(defaultBase)) {
@@ -389,12 +390,14 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
         final effectiveCheckDest = trimmedDest.isNotEmpty
             ? trimmedDest
             : (widget.controller.diagnostics?.effectiveDefaultDestinationRoot ?? '');
-        final overlapCheck = widget.controller.checkFolderOverlap(
-          folderPath: effectiveCheckDest,
-          peerDeviceId: c.sourceDeviceId,
-          isSending: false,
-          excludeContractId: c.contractId,
-        );
+        final overlapCheck = c.oneTime
+            ? const FolderOverlapCheckResult.none()
+            : widget.controller.checkFolderOverlap(
+                folderPath: effectiveCheckDest,
+                peerDeviceId: c.sourceDeviceId,
+                isSending: false,
+                excludeContractId: c.contractId,
+              );
         final displayDest = trimmedDest.isEmpty
             ? (mustChooseSharedFolder
                 ? 'No shared folder selected yet'
@@ -406,7 +409,11 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
             : formatReadableFolderPath(trimmedDest);
 
         return Scaffold(
-      appBar: AppBar(title: const Text('Review Incoming Share')),
+      appBar: AppBar(
+        title: Text(
+          c.oneTime ? 'Incoming One-Time Transfer' : 'Review Incoming Share',
+        ),
+      ),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
@@ -444,7 +451,9 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.check_circle_outline),
-                      label: const Text('Accept & Start'),
+                      label: Text(
+                        c.oneTime ? 'Accept & Receive' : 'Accept & Start',
+                      ),
                     ),
                   ),
                 ],
@@ -480,14 +489,30 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                c.mappingLabel,
-                                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      c.mappingLabel,
+                                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
+                                  ),
+                                  if (c.oneTime) ...[
+                                    const SizedBox(width: 8),
+                                    const OrcPill(
+                                      key: Key('approve_one_time_pill'),
+                                      label: 'One-Time',
+                                      tone: OrcPillTone.amber,
+                                    ),
+                                  ],
+                                ],
                               ),
                               Text(
-                                'Shared by $sourceName',
+                                c.oneTime
+                                    ? 'Sent once by $sourceName'
+                                    : 'Shared by $sourceName',
                                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                       color: scheme.onSurfaceVariant,
                                     ),
@@ -502,6 +527,22 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
+                        if (c.oneTime) ...[
+                          if (c.oneTimeFileCount != null)
+                            Chip(
+                              avatar: const Icon(Icons.insert_drive_file_outlined, size: 15),
+                              label: Text(
+                                '${c.oneTimeFileCount} ${c.oneTimeFileCount == 1 ? "file" : "files"}'
+                                '${c.oneTimeTotalBytes != null ? " • ${formatBytes(c.oneTimeTotalBytes!)}" : ""}',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          const Chip(
+                            avatar: Icon(Icons.check_circle_outline, size: 15),
+                            label: Text('Auto-completes once received'),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ] else ...[
                         Chip(
                           avatar: const Icon(Icons.filter_list, size: 15),
                           label: Text(
@@ -520,6 +561,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                           ),
                           visualDensity: VisualDensity.compact,
                         ),
+                        ],
                         if (c.maxFileBytes != null)
                           Chip(
                             avatar: const Icon(Icons.data_usage_outlined, size: 15),

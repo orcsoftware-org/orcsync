@@ -172,7 +172,7 @@ class ContractActionsController {
       if (excludeContractId != null && c.contractId == excludeContractId) {
         continue;
       }
-      if (c.isDeletable) {
+      if (c.isDeletable || c.oneTime) {
         continue;
       }
 
@@ -327,6 +327,60 @@ class ContractActionsController {
         maxFileBytes: maxFileBytes,
       );
     } catch (_) {}
+
+    await refreshLocalState();
+    if (!isDisposed() && deliveredToPeer) {
+      unawaited(syncPeerControlPlane(force: true));
+    }
+
+    return ProposeSyncResult(
+      contractId: contractId,
+      deliveredToPeer: deliveredToPeer,
+      deliveryError: deliveryError,
+    );
+  }
+
+  Future<ProposeSyncResult> proposeOneTimeSend({
+    required String targetDeviceId,
+    required String label,
+    required List<PinnedSourceFileInputDto> files,
+    Duration inviteExpiry = const Duration(days: 7),
+  }) async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final contractId = 'ctr_$ts';
+    final expiresAt = DateTime.now().toUtc().add(inviteExpiry).toIso8601String();
+    final resolvedLabel = label.trim().isEmpty
+        ? (files.length == 1
+            ? (files.first.displayName ?? '1 file')
+            : '${files.length} files')
+        : label.trim();
+
+    logStore.addAppLog(
+      LogLevel.info,
+      'contract',
+      'Proposing one-time send "$resolvedLabel" (${files.length} file${files.length == 1 ? '' : 's'}) to ${peerNameFor(targetDeviceId)}',
+    );
+    await api.proposeOneTimeSend(
+      contractId: contractId,
+      targetDeviceId: targetDeviceId,
+      label: resolvedLabel,
+      files: files,
+      expiresAt: expiresAt,
+    );
+
+    var deliveredToPeer = false;
+    Object? deliveryError;
+    try {
+      await api.submitProposalToPeer(contractId: contractId);
+      deliveredToPeer = true;
+    } catch (e) {
+      deliveryError = e;
+      logStore.addAppLog(
+        LogLevel.warn,
+        'contract',
+        'Saved one-time send "$resolvedLabel" locally, but delivery to ${peerNameFor(targetDeviceId)} failed: $e',
+      );
+    }
 
     await refreshLocalState();
     if (!isDisposed() && deliveredToPeer) {

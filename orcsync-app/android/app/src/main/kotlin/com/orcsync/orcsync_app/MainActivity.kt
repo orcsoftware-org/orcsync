@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.provider.Settings
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -43,6 +44,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_POST_NOTIFICATIONS = 4103
         private const val REQ_EXPORT_BACKUP_DOC = 4104
         private const val REQ_IMPORT_BACKUP_DOC = 4105
+        private const val REQ_PICK_SAF_FILES = 4106
 
         @Volatile
         private var sharedSafBridge: SafBridgeServer? = null
@@ -63,6 +65,7 @@ class MainActivity : FlutterActivity() {
     private var pendingBackupExportResult: MethodChannel.Result? = null
     private var pendingBackupExportContent: String? = null
     private var pendingBackupImportResult: MethodChannel.Result? = null
+    private var pendingSafFilesResult: MethodChannel.Result? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private val lanCallbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
     private val activeLanNetworks = ConcurrentHashMap.newKeySet<Network>()
@@ -296,6 +299,20 @@ class MainActivity : FlutterActivity() {
                             type = "*/*"
                         }
                         startActivityForResult(intent, REQ_IMPORT_BACKUP_DOC)
+                    }
+
+                    "pickSafFiles" -> {
+                        pendingSafFilesResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                            )
+                        }
+                        startActivityForResult(intent, REQ_PICK_SAF_FILES)
                     }
 
                     "shareFile" -> {
@@ -922,6 +939,73 @@ class MainActivity : FlutterActivity() {
             } else {
                 cb?.success(null)
             }
+            return
+        }
+
+        if (requestCode == REQ_PICK_SAF_FILES) {
+            val cb = pendingSafFilesResult
+            pendingSafFilesResult = null
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                cb?.success(null)
+                return
+            }
+            val uris = mutableListOf<Uri>()
+            val clip = data.clipData
+            if (clip != null && clip.itemCount > 0) {
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                }
+            } else {
+                data.data?.let { uris.add(it) }
+            }
+            if (uris.isEmpty()) {
+                cb?.success(null)
+                return
+            }
+            val picked = uris.map { uri ->
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {
+                    // Some providers grant temporary read access only; still readable during session.
+                }
+                var displayName = uri.lastPathSegment?.substringAfterLast('/')?.ifEmpty { "file" } ?: "file"
+                var sizeBytes: Long? = null
+                try {
+                    contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                                val queried = cursor.getString(nameIdx)?.trim()
+                                if (!queried.isNullOrEmpty()) displayName = queried
+                            }
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                val sz = cursor.getLong(sizeIdx)
+                                if (sz >= 0) sizeBytes = sz
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+                val entry = mutableMapOf<String, Any>(
+                    "uri" to uri.toString(),
+                    "name" to displayName,
+                )
+                if (sizeBytes != null) {
+                    entry["size_bytes"] = sizeBytes!!
+                }
+                entry
+            }
+            cb?.success(picked)
         }
     }
 }

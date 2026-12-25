@@ -244,6 +244,9 @@ class ContractModel {
   final ContractLocalPolicyModel? localPolicy;
   final String? sharedLayoutPreview;
   final String? localAlias;
+  final bool oneTime;
+  final int? oneTimeFileCount;
+  final int? oneTimeTotalBytes;
 
   const ContractModel({
     required this.contractId,
@@ -264,6 +267,9 @@ class ContractModel {
     this.localPolicy,
     this.sharedLayoutPreview,
     this.localAlias,
+    this.oneTime = false,
+    this.oneTimeFileCount,
+    this.oneTimeTotalBytes,
   });
 
   factory ContractModel.fromDto(
@@ -298,6 +304,9 @@ class ContractModel {
       sharedLayoutPreview: dto.sharedLayoutPreview,
       localAlias:
           (trimmedAlias != null && trimmedAlias.isNotEmpty) ? trimmedAlias : null,
+      oneTime: dto.oneTime,
+      oneTimeFileCount: dto.oneTimeFileCount,
+      oneTimeTotalBytes: dto.oneTimeTotalBytes,
     );
   }
 
@@ -320,6 +329,9 @@ class ContractModel {
         localPolicy: localPolicy,
         sharedLayoutPreview: sharedLayoutPreview,
         localAlias: localAlias,
+        oneTime: oneTime,
+        oneTimeFileCount: oneTimeFileCount,
+        oneTimeTotalBytes: oneTimeTotalBytes,
       );
 
   ContractModel copyWithAlias(String? nextAlias) {
@@ -343,10 +355,15 @@ class ContractModel {
       localPolicy: localPolicy,
       sharedLayoutPreview: sharedLayoutPreview,
       localAlias: (trimmed != null && trimmed.isNotEmpty) ? trimmed : null,
+      oneTime: oneTime,
+      oneTimeFileCount: oneTimeFileCount,
+      oneTimeTotalBytes: oneTimeTotalBytes,
     );
   }
 
   String get key => contractId;
+
+  bool get isCompleted => state == 'completed';
 
   bool get isExpired {
     if (state != 'proposed' || expiresAt == null || expiresAt!.isEmpty) {
@@ -357,7 +374,10 @@ class ContractModel {
   }
 
   bool get isDeletable =>
-      state == 'revoked' || state == 'rejected' || isExpired;
+      state == 'revoked' ||
+      state == 'rejected' ||
+      state == 'completed' ||
+      isExpired;
 
   bool isSourceFor(String myDeviceId) => sourceDeviceId == myDeviceId;
   bool isTargetFor(String myDeviceId) => targetDeviceId == myDeviceId;
@@ -395,6 +415,8 @@ class ContractModel {
         return 'Declined';
       case 'revoked':
         return 'Stopped';
+      case 'completed':
+        return 'Completed';
       default:
         return state;
     }

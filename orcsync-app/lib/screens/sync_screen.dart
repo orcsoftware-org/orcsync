@@ -180,6 +180,10 @@ class _SyncScreenState extends State<SyncScreen> {
       _openContractDetail(contract);
       return;
     }
+    await _openFolderPath(path);
+  }
+
+  Future<void> _openFolderPath(String path) async {
     final outcome = await widget.controller.openFolderInExplorerDetailed(path);
     if (!mounted || outcome == OpenFolderOutcome.opened) return;
     if (outcome == OpenFolderOutcome.appPrivateInaccessible) {
@@ -644,6 +648,14 @@ class _SyncScreenState extends State<SyncScreen> {
             contract.state == 'active' &&
             contract.selectionStartMode == 'include_existing';
 
+        final payloadDestRoot =
+            ev.payload['destination_root']?.toString().trim();
+        final openFolderPath = (rawFolderPath != null && rawFolderPath.isNotEmpty)
+            ? rawFolderPath
+            : (payloadDestRoot != null && payloadDestRoot.isNotEmpty
+                ? payloadDestRoot
+                : null);
+
         children.add(
           KeyedSubtree(
             key: cardKey,
@@ -658,8 +670,11 @@ class _SyncScreenState extends State<SyncScreen> {
               onJumpToPeer: (peerId != null && widget.onFocusDevice != null)
                   ? () => widget.onFocusDevice!(peerId)
                   : null,
-              onOpenFolder:
-                  contract != null ? () => _openContractFolder(contract) : null,
+              onOpenFolder: openFolderPath != null
+                  ? () => _openFolderPath(openFolderPath)
+                  : (contract != null && !contract.oneTime
+                      ? () => _openContractFolder(contract)
+                      : null),
               onReviewProposal: contract != null
                   ? () {
                       Navigator.of(context).push(

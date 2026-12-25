@@ -112,6 +112,18 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
+  void _openSendFilesToPeer(BuildContext context, TrustedPeerRecordDto peer) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NewSyncWizardScreen(
+          controller: controller,
+          initialPeerId: peer.deviceId,
+          initialOneTime: true,
+        ),
+      ),
+    );
+  }
+
   void _openContract(BuildContext context, ContractModel contract) {
     final isIncomingProposal =
         !contract.isSourceFor(controller.myDeviceId) &&
@@ -645,7 +657,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
         .where((c) =>
             (c.sourceDeviceId == peer.deviceId ||
                 c.targetDeviceId == peer.deviceId) &&
-            !c.isDeletable)
+            !c.isDeletable &&
+            !c.oneTime)
         .toList(growable: false);
     final receivingContracts = peerContracts
         .where((c) => c.isTargetFor(controller.myDeviceId))
@@ -803,7 +816,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
                               ? null
                               : () => _connectDirectFromCard(context, peer),
                         ),
-                      if (!peer.revoked)
+                      if (!peer.revoked) ...[
+                        OrcButton(
+                          key: Key('peer_send_files_btn_${peer.deviceId}'),
+                          label: 'Send Files',
+                          icon: Icons.send_outlined,
+                          variant: OrcButtonVariant.primary,
+                          size: OrcButtonSize.xs,
+                          onPressed: () => _openSendFilesToPeer(context, peer),
+                        ),
                         OrcButton(
                           key: Key('peer_share_folder_btn_${peer.deviceId}'),
                           label: 'Share Folder',
@@ -811,8 +832,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           variant: OrcButtonVariant.olive,
                           size: OrcButtonSize.xs,
                           onPressed: () => _openShareWithPeer(context, peer),
-                        )
-                      else
+                        ),
+                      ] else
                         OrcButton(
                           key: Key('remove_peer_device_btn_${peer.deviceId}'),
                           label: 'Remove Device',

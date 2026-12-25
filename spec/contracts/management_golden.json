@@ -53,6 +53,7 @@
     "poll_outbound_pairing_v2": "outbound_pairing_status",
     "preview_routing": "routing_preview",
     "propose_contract": "contract",
+    "propose_one_time_send": "contract",
     "query_audit_events": "audit_events",
     "query_received_destination_summaries": "received_destination_summaries",
     "query_sync_feed": "sync_feed_page",
@@ -559,6 +560,19 @@
       "rename_policy": "create_new_entry",
       "selection_start_mode": "include_existing",
       "source_collection_id": "col_1",
+      "target_device_id": "dev_peer_1"
+    },
+    {
+      "cmd": "propose_one_time_send",
+      "contract_id": "ctr_sample_1",
+      "expires_at": "2026-12-01T12:00:00Z",
+      "files": [
+        {
+          "display_name": "Slides.pdf",
+          "source_uri_or_path": "/home/user/Documents/Slides.pdf"
+        }
+      ],
+      "label": "Slides.pdf",
       "target_device_id": "dev_peer_1"
     },
     {
@@ -1101,6 +1115,7 @@
           "label": "Camera",
           "local_alias": "Camera Backup",
           "max_file_bytes": 524288000,
+          "one_time": false,
           "protocol_version": 2,
           "rename_policy": "create_new_entry",
           "selection_start_mode": "include_existing",
@@ -1302,6 +1317,7 @@
       "label": "Camera",
       "local_alias": "Camera Backup",
       "max_file_bytes": 524288000,
+      "one_time": false,
       "protocol_version": 2,
       "rename_policy": "create_new_entry",
       "selection_start_mode": "include_existing",

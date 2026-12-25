@@ -555,6 +555,26 @@
             "null"
           ]
         },
+        "one_time": {
+          "default": false,
+          "type": "boolean"
+        },
+        "one_time_file_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "one_time_total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "protocol_version": {
           "format": "uint32",
           "minimum": 0,
@@ -781,7 +801,8 @@
         "active",
         "paused",
         "rejected",
-        "revoked"
+        "revoked",
+        "completed"
       ],
       "type": "string"
     },
@@ -2206,6 +2227,49 @@
             "target_device_id",
             "source_collection_id",
             "label"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Proposes a one-time transfer of specific pinned files (local paths or Android SAF document URIs).",
+          "properties": {
+            "cmd": {
+              "const": "propose_one_time_send",
+              "type": "string"
+            },
+            "contract_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expires_at": {
+              "default": null,
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "files": {
+              "items": {
+                "$ref": "#/$defs/PinnedSourceFileInput"
+              },
+              "type": "array"
+            },
+            "label": {
+              "type": "string"
+            },
+            "target_device_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd",
+            "target_device_id",
+            "label",
+            "files"
           ],
           "type": "object"
         },
@@ -5595,6 +5659,26 @@
         "expired"
       ],
       "type": "string"
+    },
+    "PinnedSourceFileInput": {
+      "description": "Input descriptor supplied by callers when proposing a one-time file send.",
+      "properties": {
+        "display_name": {
+          "description": "Optional display filename (used when picking SAF `content://` URIs whose URI tail is opaque).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_uri_or_path": {
+          "description": "Local filesystem path (Desktop) or Android SAF `content://` document URI (Android).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_uri_or_path"
+      ],
+      "type": "object"
     },
     "PreservedTimestamp": {
       "description": "Timestamp value preserving whether an explicit timezone offset was present (Section 9).",

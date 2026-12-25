@@ -16,6 +16,18 @@ class PickedFolderResult {
   });
 }
 
+class PickedFileResult {
+  final String pathOrUri;
+  final String displayName;
+  final int? sizeBytes;
+
+  const PickedFileResult({
+    required this.pathOrUri,
+    required this.displayName,
+    this.sizeBytes,
+  });
+}
+
 /// Thrown by [PlatformIoService.pickFolder] ONLY when the native OS folder picker
 /// throws an exception (e.g. headless Linux / missing portal), NOT when the user cancels.
 class FolderPickerUnavailableException implements Exception {
@@ -63,6 +75,8 @@ class PlatformIoService {
   @visibleForTesting
   final Future<({String? path, String? content})?> Function()?
       pickBackupSourceOverride;
+  @visibleForTesting
+  final Future<List<PickedFileResult>?> Function()? pickFilesOverride;
 
   PlatformIoService({
     @visibleForTesting bool Function()? isAndroidOverride,
@@ -70,6 +84,7 @@ class PlatformIoService {
     Future<String?> Function({String? confirmButtonText})? getDirectoryPathOverride,
     this.exportBackupOverride,
     this.pickBackupSourceOverride,
+    this.pickFilesOverride,
   })  : _isAndroid = isAndroidOverride ?? (() => Platform.isAndroid),
         _getDirectoryPath = getDirectoryPathOverride ??
             (({String? confirmButtonText}) =>
@@ -116,6 +131,72 @@ class PlatformIoService {
     final parts = dirPath.split(Platform.pathSeparator).where((p) => p.isNotEmpty).toList();
     final label = parts.isNotEmpty ? parts.last : 'Folder';
     return PickedFolderResult(pathOrUri: dirPath, suggestedLabel: label);
+  }
+
+  /// Picks one or more individual files for a one-time transfer.
+  /// Returns `null` when the user cancels; throws [FolderPickerUnavailableException]
+  /// only when the native OS file picker fails to open.
+  Future<List<PickedFileResult>?> pickFiles() async {
+    if (pickFilesOverride != null) {
+      return pickFilesOverride!();
+    }
+    if (_isAndroid()) {
+      try {
+        final raw = await _androidChannel.invokeListMethod<dynamic>('pickSafFiles');
+        if (raw == null || raw.isEmpty) return null;
+        final results = <PickedFileResult>[];
+        for (final item in raw) {
+          if (item is Map) {
+            final uri = item['uri']?.toString().trim() ?? '';
+            if (uri.isEmpty) continue;
+            final name = item['name']?.toString().trim() ?? 'file';
+            final sizeRaw = item['size_bytes'];
+            final sizeBytes = sizeRaw is int
+                ? sizeRaw
+                : (sizeRaw is num ? sizeRaw.toInt() : null);
+            results.add(
+              PickedFileResult(
+                pathOrUri: uri,
+                displayName: name.isEmpty ? 'file' : name,
+                sizeBytes: sizeBytes,
+              ),
+            );
+          }
+        }
+        return results.isEmpty ? null : results;
+      } on MissingPluginException {
+        // Fallback below
+      }
+    }
+
+    final List<XFile> files;
+    try {
+      files = await openFiles(confirmButtonText: 'Select Files');
+    } catch (e) {
+      throw FolderPickerUnavailableException(e);
+    }
+    if (files.isEmpty) return null;
+    final results = <PickedFileResult>[];
+    for (final f in files) {
+      final path = f.path.trim();
+      if (path.isEmpty) continue;
+      final parts = path.split(Platform.pathSeparator).where((p) => p.isNotEmpty).toList();
+      final name = f.name.trim().isNotEmpty
+          ? f.name.trim()
+          : (parts.isNotEmpty ? parts.last : 'file');
+      int? sizeBytes;
+      try {
+        sizeBytes = await File(path).length();
+      } catch (_) {}
+      results.add(
+        PickedFileResult(
+          pathOrUri: path,
+          displayName: name,
+          sizeBytes: sizeBytes,
+        ),
+      );
+    }
+    return results.isEmpty ? null : results;
   }
 
   /// Saves/exports plain-text log file and returns a user-friendly destination summary (or null if cancelled).

@@ -505,10 +505,10 @@ class _FoldersScreenState extends State<FoldersScreen> {
         final myId = controller.myDeviceId;
 
         final receivingContracts = controller.contracts
-            .where((c) => c.isTargetFor(myId) && !c.isDeletable)
+            .where((c) => c.isTargetFor(myId) && !c.isDeletable && !c.oneTime)
             .toList(growable: false);
         final sendingContracts = controller.contracts
-            .where((c) => c.isSourceFor(myId) && !c.isDeletable)
+            .where((c) => c.isSourceFor(myId) && !c.isDeletable && !c.oneTime)
             .toList(growable: false);
 
         final destByContractId = <String, ReceivedDestinationSummaryDto>{

@@ -403,23 +403,26 @@ class AppController extends ChangeNotifier {
       .where((c) => c.isSourceFor(myDeviceId) && c.state == 'active')
       .toList(growable: false);
 
-  /// Source folders currently used by at least one live (non-deletable) outgoing sync rule.
+  /// Source folders currently used by at least one live (non-deletable, continuous) outgoing sync rule.
   List<SourceCollectionOverviewDto> get activeSourceCollections {
     final liveColIds = <String>{
       for (final c in contracts)
         if (c.isSourceFor(myDeviceId) &&
             !c.isDeletable &&
+            !c.oneTime &&
             c.localSourceCollectionId != null &&
             c.localSourceCollectionId!.isNotEmpty)
           c.localSourceCollectionId!,
     };
     final livePaths = <String>{
       for (final col in collections)
-        if (liveColIds.contains(col.collectionId) &&
+        if (col.adapterKind != 'pinned_files' &&
+            liveColIds.contains(col.collectionId) &&
             (col.localPath?.trim().isNotEmpty ?? false))
           normalizeLocationKey(col.localPath!),
     };
     return collections.where((col) {
+      if (col.adapterKind == 'pinned_files') return false;
       if (liveColIds.contains(col.collectionId)) return true;
       final p = col.localPath?.trim() ?? '';
       return p.isNotEmpty && livePaths.contains(normalizeLocationKey(p));
@@ -1255,6 +1258,19 @@ class AppController extends ChangeNotifier {
         selectionStartMode: selectionStartMode,
         renamePolicy: renamePolicy,
         maxFileBytes: maxFileBytes,
+        inviteExpiry: inviteExpiry,
+      );
+
+  Future<ProposeSyncResult> proposeOneTimeSend({
+    required String targetDeviceId,
+    required String label,
+    required List<PinnedSourceFileInputDto> files,
+    Duration inviteExpiry = const Duration(days: 7),
+  }) =>
+      contractActions.proposeOneTimeSend(
+        targetDeviceId: targetDeviceId,
+        label: label,
+        files: files,
         inviteExpiry: inviteExpiry,
       );
 

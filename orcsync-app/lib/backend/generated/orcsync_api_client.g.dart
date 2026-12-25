@@ -446,6 +446,26 @@ class OrcsyncApiClient {
     return res.value;
   }
 
+  Future<ContractRecordDto> proposeOneTimeSend({
+    String? contractId,
+    String? expiresAt,
+    required List<PinnedSourceFileInputDto> files,
+    required String label,
+    required String targetDeviceId,
+  }) async {
+    final res = await _execute<ContractResponseDto>(
+      ProposeOneTimeSendRequestDto(
+        contractId: contractId,
+        expiresAt: expiresAt,
+        files: files,
+        label: label,
+        targetDeviceId: targetDeviceId,
+      ),
+      'contract',
+    );
+    return res.value;
+  }
+
   Future<ContractRecordDto> targetApproveContract({
     CollisionPolicyDto? collisionPolicy,
     required String contractId,

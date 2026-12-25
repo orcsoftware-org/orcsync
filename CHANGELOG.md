@@ -8,6 +8,10 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ### [Unreleased]
 
+### [0.5.0] — 2026-12-25
+
+Major architecture, protocol & feature release for `orcsync-app` (`0.5.0+13`) and `orcsync-core` (`0.5.0`):
+
 - **One-time file sends / one-time contracts (`orcsync-core`, `orcsync-app`, Android, `spec/contracts`)**:
   - Added `PinnedFilesSourceAdapter` (`orcsync-core/src/platform/pinned_source.rs`, `adapter_kind = "pinned_files"`) supporting both Desktop local file paths and Android SAF `content://` URIs with filename sanitization, duplicate-basename disambiguation (`name (2).ext`), and automatic reload across restarts via `node_settings`.
   - Added append-only SQLite Migration v13 (`0013_one_time_contracts`: `one_time`, `one_time_file_count`, `one_time_total_bytes` on `contracts`), `ContractState::Completed` (`"completed"`), `ManagementRequest::ProposeOneTimeSend` (`propose_one_time_send`), instant scheduler wake (`ContractsUpdated` + `TriggerSyncNow`) on `AcceptContract`, and automatic `Completed` transition on both sender and receiver once all files commit (keeping one-time transfers out of `QueryReceivedDestinationSummaries` / `Folders` while preserving completed history + `destination_root` for direct **Open Folder** in the Sync Feed).

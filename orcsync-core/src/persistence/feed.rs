@@ -216,6 +216,16 @@ impl PersistenceStore {
         parse_sync_feed_row(&row)
     }
 
+    /// Returns the total count of currently open attention items in `sync_feed_events`.
+    pub async fn count_open_sync_feed_attention(&self) -> Result<u64, CoreError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_feed_events WHERE action_state = 'open'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count.max(0) as u64)
+    }
+
     /// Cursor-paginated Sync Feed query (ADR-0006 D5.3).
     /// Returns `(items, next_before_seq, has_more, open_attention_count)`.
     pub async fn query_sync_feed(

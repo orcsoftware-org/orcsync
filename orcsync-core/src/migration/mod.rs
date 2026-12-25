@@ -15,12 +15,13 @@ use crate::archive::{ArchiveManager, RECOVERY_RECORD_SCHEMA_VERSION};
 use crate::domain::{
     ContentDigest, ContractId, CoreError, ErrorCode, MappingId, MigrationJobId, MigrationJobStatus,
 };
+use crate::management::{CoreEventPayload, EventHub};
 use crate::persistence::{ArchiveEntryRecord, PersistenceStore};
 use crate::platform::{CancellationFlag, DurableRecoveryRecord};
 use chrono::{DateTime, Utc};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
 const MAX_FALLBACK_SCAN_ENTRIES_PER_ROOT: usize = 50_000;
@@ -29,6 +30,7 @@ const MIGRATION_CANCEL_CHECK_INTERVAL_BYTES: u64 = 4 * 1024 * 1024;
 const DEFAULT_INCOMING_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 const SAF_MIGRATION_CONCURRENCY: usize = 6;
 const SAF_MIGRATION_BATCH_SIZE: usize = 32;
+const MIGRATION_PROGRESS_EVENT_THROTTLE: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub struct MigrationEngine {
@@ -38,6 +40,8 @@ pub struct MigrationEngine {
     min_free_bytes: u64,
     fault_point: Arc<RwLock<Option<MigrationFaultPoint>>>,
     force_exdev: Arc<AtomicBool>,
+    event_hub: Option<Arc<EventHub>>,
+    last_progress_emit: Arc<StdMutex<Option<Instant>>>,
 }
 
 impl MigrationEngine {
@@ -54,7 +58,46 @@ impl MigrationEngine {
             min_free_bytes,
             fault_point: Arc::new(RwLock::new(None)),
             force_exdev: Arc::new(AtomicBool::new(false)),
+            event_hub: None,
+            last_progress_emit: Arc::new(StdMutex::new(None)),
         }
+    }
+
+    pub fn with_event_hub(mut self, event_hub: Arc<EventHub>) -> Self {
+        self.event_hub = Some(event_hub);
+        self
+    }
+
+    pub(super) fn emit_migration_summary(&self, summary: &ContractMigrationStatusSummary, force: bool) {
+        let Some(ref hub) = self.event_hub else {
+            return;
+        };
+        if !force {
+            let mut last = self
+                .last_progress_emit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(prev) = *last {
+                if prev.elapsed() < MIGRATION_PROGRESS_EVENT_THROTTLE {
+                    return;
+                }
+            }
+            *last = Some(Instant::now());
+        } else {
+            let mut last = self
+                .last_progress_emit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *last = Some(Instant::now());
+        }
+        let _ = hub.emit(
+            "migration",
+            "migration_progress",
+            CoreEventPayload::MigrationProgress {
+                contract_id: summary.contract_id.clone(),
+                summary: summary.clone(),
+            },
+        );
     }
 
     pub fn coordinator(&self) -> &MigrationCoordinator {
@@ -126,6 +169,7 @@ impl MigrationEngine {
             job.status = MigrationJobStatus::Migrating;
             job.updated_at = Utc::now();
             self.store.update_migration_job(&job).await?;
+            self.emit_migration_summary(&ContractMigrationStatusSummary::from_job(&job), true);
         }
         let engine = self.clone();
         Ok(tokio::spawn(async move {

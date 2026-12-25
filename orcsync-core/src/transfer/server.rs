@@ -6,8 +6,10 @@ use crate::contracts::{
 };
 use crate::discovery::{is_wifi_direct_ipv4, EphemeralPeerEndpoints};
 use crate::domain::{
-    ContractId, ContractState, CoreError, DeliveryId, DeviceId, ErrorCode, SessionId,
+    ContractId, ContractState, CoreError, DeliveryId, DeviceId, ErrorCode, PeerReachabilityState,
+    SessionId,
 };
+use crate::management::{CoreEventPayload, EventHub};
 use crate::identity::{
     compute_sas_code, extract_peer_cert_fingerprint, extract_peer_cert_pem, DeviceIdentity,
     IdentityManager, PairingSessionManager, PendingPairingMode, PendingPairingRequest,
@@ -47,6 +49,7 @@ pub struct PeerTargetServer {
     migration_coordinator: MigrationCoordinator,
     transfer_engine: Option<Arc<TransferEngine>>,
     ephemeral_peer_endpoints: Option<EphemeralPeerEndpoints>,
+    event_hub: Option<Arc<EventHub>>,
 }
 
 impl PeerTargetServer {
@@ -73,7 +76,38 @@ impl PeerTargetServer {
             migration_coordinator,
             transfer_engine: None,
             ephemeral_peer_endpoints: None,
+            event_hub: None,
         }
+    }
+
+    pub fn with_event_hub(mut self, event_hub: Arc<EventHub>) -> Self {
+        self.event_hub = Some(event_hub);
+        self
+    }
+
+    fn emit_event(&self, kind: &str, summary: &str, payload: CoreEventPayload) {
+        if let Some(ref hub) = self.event_hub {
+            let _ = hub.emit(kind, summary, payload);
+        }
+    }
+
+    async fn emit_feed_updated(&self) {
+        if self.event_hub.is_none() {
+            return;
+        }
+        let open_count = self
+            .store
+            .count_open_sync_feed_attention()
+            .await
+            .unwrap_or(0);
+        self.emit_event(
+            "feed",
+            "sync_feed_updated",
+            CoreEventPayload::SyncFeedUpdated {
+                latest_seq: None,
+                open_attention_count: open_count,
+            },
+        );
     }
 
     pub fn with_shared_identity(mut self, identity: Arc<RwLock<DeviceIdentity>>) -> Self {
@@ -256,6 +290,13 @@ impl PeerTargetServer {
                         expires_at: now + chrono::Duration::minutes(5),
                     };
                     pairing_mgr.register_pending_request(pending);
+                    self.emit_event(
+                        "trust",
+                        "pairing_request_received",
+                        CoreEventPayload::PairingRequestsChanged {
+                            pending_count: pairing_mgr.list_pending_requests().len(),
+                        },
+                    );
                     write_frame(
                         &mut stream,
                         &PeerResponse::PairV2Pending {
@@ -292,6 +333,13 @@ impl PeerTargetServer {
                         expires_at: now + chrono::Duration::minutes(5),
                     };
                     pairing_mgr.register_pending_request(pending);
+                    self.emit_event(
+                        "trust",
+                        "pairing_request_received",
+                        CoreEventPayload::PairingRequestsChanged {
+                            pending_count: pairing_mgr.list_pending_requests().len(),
+                        },
+                    );
                     write_frame(
                         &mut stream,
                         &PeerResponse::PairV2Pending {
@@ -363,6 +411,22 @@ impl PeerTargetServer {
                 )
                 .await;
         };
+
+        let reachability = if is_wifi_direct_ipv4(remote_tcp_addr.ip()) {
+            PeerReachabilityState::OnlineDirect
+        } else {
+            PeerReachabilityState::OnlineWifi
+        };
+        self.emit_event(
+            "peer",
+            "peer_verified_inbound_mtls",
+            CoreEventPayload::PeerReachabilityChanged {
+                peer_device_id: authenticated_peer.device_id.clone(),
+                reachability,
+                endpoint_addr: authenticated_peer.endpoint_addr.clone(),
+                last_verified_at: Some(Utc::now()),
+            },
+        );
 
         let mut active_session: Option<(SessionId, ContractId, u64)> = None;
         let mut _incoming_session_guard: Option<IncomingSessionGuard> = None;
@@ -482,6 +546,15 @@ impl PeerTargetServer {
                                     .to_string(),
                                 })
                                 .await;
+                            self.emit_event(
+                                "contract",
+                                "proposal_received",
+                                CoreEventPayload::ContractsChanged {
+                                    contract_id: Some(proposal.contract_id.clone()),
+                                    reason: "proposal_received".to_string(),
+                                },
+                            );
+                            self.emit_feed_updated().await;
                             write_frame(
                                 &mut stream,
                                 &PeerResponse::ContractProposalRecorded {
@@ -623,6 +696,15 @@ impl PeerTargetServer {
                         .await
                     {
                         Ok(_) => {
+                            self.emit_event(
+                                "contract",
+                                "contract_state_notified",
+                                CoreEventPayload::ContractsChanged {
+                                    contract_id: Some(contract_id.clone()),
+                                    reason: "contract_state_notified".to_string(),
+                                },
+                            );
+                            self.emit_feed_updated().await;
                             write_frame(
                                 &mut stream,
                                 &PeerResponse::ContractStateAcknowledged {
@@ -948,6 +1030,15 @@ impl PeerTargetServer {
                                     )
                                     .await;
                             }
+                            self.emit_event(
+                                "contract",
+                                "contract_activated_by_target",
+                                CoreEventPayload::ContractsChanged {
+                                    contract_id: Some(stored.contract_id.clone()),
+                                    reason: "contract_activated_by_target".to_string(),
+                                },
+                            );
+                            self.emit_feed_updated().await;
                             write_frame(
                                 &mut stream,
                                 &PeerResponse::TargetApprovalOutcome {
@@ -961,6 +1052,15 @@ impl PeerTargetServer {
                             .await?;
                         }
                         Ok(AutoActivationOutcome::NeedsConfirmation(stored)) => {
+                            self.emit_event(
+                                "contract",
+                                "contract_needs_confirmation",
+                                CoreEventPayload::ContractsChanged {
+                                    contract_id: Some(stored.contract_id.clone()),
+                                    reason: "contract_needs_confirmation".to_string(),
+                                },
+                            );
+                            self.emit_feed_updated().await;
                             write_frame(
                                 &mut stream,
                                 &PeerResponse::TargetApprovalOutcome {
@@ -1592,6 +1692,15 @@ impl PeerTargetServer {
                         payload_json: payload.to_string(),
                     })
                     .await;
+                self.emit_event(
+                    "collection",
+                    "received_files_updated",
+                    CoreEventPayload::CollectionsChanged {
+                        collection_id: None,
+                        reason: "received_files_updated".to_string(),
+                    },
+                );
+                self.emit_feed_updated().await;
             }
         }
         Ok(())

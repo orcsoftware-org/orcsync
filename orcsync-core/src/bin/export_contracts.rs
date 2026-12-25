@@ -16,11 +16,12 @@ use orcsync_core::domain::{
     ContentDigest, ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId,
     DurabilityGuarantee, ErrorCode, ExtractedMetadata, FileId, MappingId, MetadataFieldValue,
     MetadataProvenance, MigrationItemClassification, MigrationItemState, MigrationJobId,
-    MigrationJobStatus, MissingMetadataPolicy, NaiveTimestampPolicy, PreservedTimestamp,
-    RefreshItemState, RefreshRequestId, RefreshRequestStatus, RenameHandlingPolicy, ScanOutcome,
-    ScanRunId, SchedulePolicy, SelectionStartMode, SpoolObjectId, SyncFeedActionState,
-    SyncFeedDirection, SyncFeedFilter, SyncFeedSeverity, TargetNamingPolicy, TargetPlatform,
-    TokenId, VersionId,
+    MigrationJobStatus, MissingMetadataPolicy, NaiveTimestampPolicy, NetworkTransportKind,
+    PeerReachabilityState, PreservedTimestamp, RefreshItemState, RefreshRequestId,
+    RefreshRequestStatus, RenameHandlingPolicy, ScanOutcome, ScanRunId, SchedulePolicy,
+    SchedulerConfig, SchedulerStatusSummary, SelectionStartMode, SpoolObjectId,
+    SyncFeedActionState, SyncFeedDirection, SyncFeedFilter, SyncFeedSeverity, SyncRunPhase,
+    TargetNamingPolicy, TargetPlatform, TokenId, VersionId,
 };
 use orcsync_core::identity::{
     PairingOffer, PairingOfferV2, PendingPairingMode, PendingPairingRequest, PendingPairingStatus,
@@ -28,8 +29,9 @@ use orcsync_core::identity::{
 use orcsync_core::logging::RuntimeLogEntry;
 use orcsync_core::management::{
     AgentDiagnosticsReport, AuthenticatedManagementEnvelope, ContractRefreshStatusSummary,
-    EphemeralPeerEndpointEntry, ManagementRequest, ManagementResponse,
-    PeerDirectCredentialsSummary, ReceivedDestinationSummary, SourceCollectionOverview,
+    CoreEventPayload, EphemeralPeerEndpointEntry, ManagementRequest, ManagementResponse,
+    PeerDirectCredentialsSummary, ReceivedDestinationSummary, SequencedManagementEvent,
+    SourceCollectionOverview,
 };
 use orcsync_core::migration::{
     ContractMigrationStatusSummary, MigrationItemSummary, MigrationJobSummary,
@@ -56,6 +58,9 @@ struct ManagementContractBundle {
     envelope: AuthenticatedManagementEnvelope,
     request: ManagementRequest,
     response: ManagementResponse,
+    event: SequencedManagementEvent,
+    network_transport: NetworkTransportKind,
+    scheduler_config: SchedulerConfig,
 }
 
 #[derive(Serialize)]
@@ -64,6 +69,7 @@ struct GoldenBundle {
     command_response_map: BTreeMap<String, String>,
     requests: Vec<Value>,
     responses: Vec<Value>,
+    events: Vec<Value>,
 }
 
 fn fixed_dt() -> DateTime<Utc> {
@@ -1414,14 +1420,186 @@ fn render_golden_json() -> String {
         );
     }
 
+    let mut event_tags = std::collections::BTreeSet::new();
+    let mut event_values = Vec::new();
+    for (idx, (tag, kind, summary, payload)) in build_golden_events().into_iter().enumerate() {
+        let ev = SequencedManagementEvent {
+            seq_no: (idx + 1) as i64,
+            event_kind: kind.to_string(),
+            summary: summary.to_string(),
+            occurred_at: fixed_dt(),
+            payload: Some(payload),
+        };
+        let val = serde_json::to_value(&ev).expect("serialize golden event");
+        let serialized_tag = val
+            .get("payload")
+            .and_then(|p| p.get("type"))
+            .and_then(|v| v.as_str())
+            .expect("event payload must have type tag");
+        assert_eq!(tag, serialized_tag, "event payload tag mismatch for {tag}");
+        assert!(
+            event_tags.insert(tag.to_string()),
+            "duplicate golden event payload type: {tag}"
+        );
+        event_values.push(val);
+    }
+
     let bundle = GoldenBundle {
         schema_version: 1,
         command_response_map,
         requests: req_values,
         responses: resp_values,
+        events: event_values,
     };
     let canonical = canonicalize_json(serde_json::to_value(&bundle).unwrap());
     format!("{}\n", serde_json::to_string_pretty(&canonical).unwrap())
+}
+
+fn build_golden_events() -> Vec<(&'static str, &'static str, &'static str, CoreEventPayload)> {
+    let dt = fixed_dt();
+    let cid = ContractId::new("ctr_sample_1").unwrap();
+    let dev = DeviceId::new("dev_phone_1").unwrap();
+    let col = CollectionId::new("col_1").unwrap();
+    let mig_summary = sample_migration_status();
+    vec![
+        (
+            "transfer_progress",
+            "transfer",
+            "transfer_progress",
+            CoreEventPayload::TransferProgress {
+                transfers: vec![ActiveTransferSnapshot {
+                    contract_id: cid.clone(),
+                    contract_revision: 1,
+                    peer_device_id: dev.clone(),
+                    direction: "uploading".to_string(),
+                    phase: "transferring".to_string(),
+                    batch_files_total: 5,
+                    batch_files_done: 2,
+                    batch_bytes_total: 10_000_000,
+                    batch_bytes_transferred: 4_000_000,
+                    current_file_name: Some("IMG_0001.jpg".to_string()),
+                    current_file_bytes_transferred: 500_000,
+                    current_file_byte_len: 2_000_000,
+                    bytes_per_sec: 2_500_000,
+                    started_at: dt,
+                    updated_at: dt,
+                }],
+            },
+        ),
+        (
+            "contract_sync_state_changed",
+            "sync",
+            "contract_sync_state_changed",
+            CoreEventPayload::ContractSyncStateChanged {
+                contract_id: cid.clone(),
+                revision: 1,
+                phase: SyncRunPhase::Uploading,
+                status_text: "Uploading batch 1…".to_string(),
+                error: None,
+            },
+        ),
+        (
+            "contracts_changed",
+            "contract",
+            "proposal_received",
+            CoreEventPayload::ContractsChanged {
+                contract_id: Some(cid.clone()),
+                reason: "proposal_received".to_string(),
+            },
+        ),
+        (
+            "peers_changed",
+            "peer",
+            "peer_paired_v2",
+            CoreEventPayload::PeersChanged {
+                peer_device_id: Some(dev.clone()),
+                reason: "peer_paired_v2".to_string(),
+            },
+        ),
+        (
+            "peer_reachability_changed",
+            "peer",
+            "peer_verified_inbound_mtls",
+            CoreEventPayload::PeerReachabilityChanged {
+                peer_device_id: dev,
+                reachability: PeerReachabilityState::OnlineWifi,
+                endpoint_addr: Some("192.168.1.42:49210".to_string()),
+                last_verified_at: Some(dt),
+            },
+        ),
+        (
+            "sync_feed_updated",
+            "feed",
+            "sync_feed_updated",
+            CoreEventPayload::SyncFeedUpdated {
+                latest_seq: Some(42),
+                open_attention_count: 1,
+            },
+        ),
+        (
+            "migration_progress",
+            "migration",
+            "migration_progress",
+            CoreEventPayload::MigrationProgress {
+                contract_id: cid,
+                summary: mig_summary,
+            },
+        ),
+        (
+            "pairing_requests_changed",
+            "trust",
+            "pairing_request_received",
+            CoreEventPayload::PairingRequestsChanged { pending_count: 1 },
+        ),
+        (
+            "collections_changed",
+            "collection",
+            "received_files_updated",
+            CoreEventPayload::CollectionsChanged {
+                collection_id: Some(col),
+                reason: "received_files_updated".to_string(),
+            },
+        ),
+        (
+            "scheduler_state_changed",
+            "scheduler",
+            "scheduler_state_changed",
+            CoreEventPayload::SchedulerStateChanged {
+                status: SchedulerStatusSummary {
+                    auto_sync_enabled: true,
+                    active_sync_count: 1,
+                    watcher_active_collections: 2,
+                    next_reconcile_at: Some(dt),
+                },
+            },
+        ),
+        (
+            "power_requirement_changed",
+            "power",
+            "power_requirement_changed",
+            CoreEventPayload::PowerRequirementChanged {
+                keep_alive: true,
+                high_power: true,
+                status_text: "Syncing files over Wi-Fi…".to_string(),
+            },
+        ),
+        (
+            "resync_required",
+            "system",
+            "resync_required",
+            CoreEventPayload::ResyncRequired {
+                reason: "event_buffer_lagged".to_string(),
+            },
+        ),
+        (
+            "generic",
+            "system",
+            "generic_event",
+            CoreEventPayload::Generic {
+                detail: "generic_event".to_string(),
+            },
+        ),
+    ]
 }
 
 fn main() {

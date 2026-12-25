@@ -1,6 +1,7 @@
 use super::{
-    build_v2_recovery_record, MigrationEngine, MIGRATION_CANCEL_CHECK_INTERVAL_BYTES,
-    MIGRATION_COPY_BUFFER_BYTES, SAF_MIGRATION_BATCH_SIZE, SAF_MIGRATION_CONCURRENCY,
+    build_v2_recovery_record, ContractMigrationStatusSummary, MigrationEngine,
+    MIGRATION_CANCEL_CHECK_INTERVAL_BYTES, MIGRATION_COPY_BUFFER_BYTES, SAF_MIGRATION_BATCH_SIZE,
+    SAF_MIGRATION_CONCURRENCY,
 };
 use crate::domain::{
     ArchiveEntryId, CoreError, DurabilityGuarantee, ErrorCode, MigrationItemClassification,
@@ -394,6 +395,12 @@ impl MigrationEngine {
                 self.store
                     .mark_migration_items_completed_batch(&job_id, &completed_pairs)
                     .await?;
+                if let Ok(Some(fresh_job)) = self.store.get_migration_job(&job_id).await {
+                    self.emit_migration_summary(
+                        &ContractMigrationStatusSummary::from_job(&fresh_job),
+                        false,
+                    );
+                }
             }
 
             for (item, reason) in missing {

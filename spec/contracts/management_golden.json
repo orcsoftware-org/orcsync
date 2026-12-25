@@ -92,6 +92,200 @@
     "upsert_organization_preset": "organization_preset",
     "validate_contract_destination": "migration_status"
   },
+  "events": [
+    {
+      "event_kind": "transfer",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "transfers": [
+          {
+            "batch_bytes_total": 10000000,
+            "batch_bytes_transferred": 4000000,
+            "batch_files_done": 2,
+            "batch_files_total": 5,
+            "bytes_per_sec": 2500000,
+            "contract_id": "ctr_sample_1",
+            "contract_revision": 1,
+            "current_file_byte_len": 2000000,
+            "current_file_bytes_transferred": 500000,
+            "current_file_name": "IMG_0001.jpg",
+            "direction": "uploading",
+            "peer_device_id": "dev_phone_1",
+            "phase": "transferring",
+            "started_at": "2026-12-01T12:00:00Z",
+            "updated_at": "2026-12-01T12:00:00Z"
+          }
+        ],
+        "type": "transfer_progress"
+      },
+      "seq_no": 1,
+      "summary": "transfer_progress"
+    },
+    {
+      "event_kind": "sync",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "contract_id": "ctr_sample_1",
+        "phase": "uploading",
+        "revision": 1,
+        "status_text": "Uploading batch 1…",
+        "type": "contract_sync_state_changed"
+      },
+      "seq_no": 2,
+      "summary": "contract_sync_state_changed"
+    },
+    {
+      "event_kind": "contract",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "contract_id": "ctr_sample_1",
+        "reason": "proposal_received",
+        "type": "contracts_changed"
+      },
+      "seq_no": 3,
+      "summary": "proposal_received"
+    },
+    {
+      "event_kind": "peer",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "peer_device_id": "dev_phone_1",
+        "reason": "peer_paired_v2",
+        "type": "peers_changed"
+      },
+      "seq_no": 4,
+      "summary": "peer_paired_v2"
+    },
+    {
+      "event_kind": "peer",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "endpoint_addr": "192.168.1.42:49210",
+        "last_verified_at": "2026-12-01T12:00:00Z",
+        "peer_device_id": "dev_phone_1",
+        "reachability": "online_wifi",
+        "type": "peer_reachability_changed"
+      },
+      "seq_no": 5,
+      "summary": "peer_verified_inbound_mtls"
+    },
+    {
+      "event_kind": "feed",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "latest_seq": 42,
+        "open_attention_count": 1,
+        "type": "sync_feed_updated"
+      },
+      "seq_no": 6,
+      "summary": "sync_feed_updated"
+    },
+    {
+      "event_kind": "migration",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "contract_id": "ctr_sample_1",
+        "summary": {
+          "contract_id": "ctr_sample_1",
+          "job": {
+            "acknowledged_count": 0,
+            "already_in_place_count": 10,
+            "bytes_migrated": 26214400,
+            "bytes_total": 52428800,
+            "completed_at": null,
+            "conflict_count": 1,
+            "contract_id": "ctr_sample_1",
+            "current_file_name": "IMG_0001.jpg",
+            "failed_count": 0,
+            "job_id": "mig_1",
+            "last_error": null,
+            "missing_count": 0,
+            "movable_count": 90,
+            "moved_count": 45,
+            "started_at": "2026-12-01T12:00:00Z",
+            "status": "migrating",
+            "target_destination_root": "/home/user/Pictures",
+            "target_policy_seq": 2,
+            "total_entries": 100,
+            "unroutable_count": 0,
+            "updated_at": "2026-12-01T12:00:00Z"
+          },
+          "sync_state": "migrating"
+        },
+        "type": "migration_progress"
+      },
+      "seq_no": 7,
+      "summary": "migration_progress"
+    },
+    {
+      "event_kind": "trust",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "pending_count": 1,
+        "type": "pairing_requests_changed"
+      },
+      "seq_no": 8,
+      "summary": "pairing_request_received"
+    },
+    {
+      "event_kind": "collection",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "collection_id": "col_1",
+        "reason": "received_files_updated",
+        "type": "collections_changed"
+      },
+      "seq_no": 9,
+      "summary": "received_files_updated"
+    },
+    {
+      "event_kind": "scheduler",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "status": {
+          "active_sync_count": 1,
+          "auto_sync_enabled": true,
+          "next_reconcile_at": "2026-12-01T12:00:00Z",
+          "watcher_active_collections": 2
+        },
+        "type": "scheduler_state_changed"
+      },
+      "seq_no": 10,
+      "summary": "scheduler_state_changed"
+    },
+    {
+      "event_kind": "power",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "high_power": true,
+        "keep_alive": true,
+        "status_text": "Syncing files over Wi-Fi…",
+        "type": "power_requirement_changed"
+      },
+      "seq_no": 11,
+      "summary": "power_requirement_changed"
+    },
+    {
+      "event_kind": "system",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "reason": "event_buffer_lagged",
+        "type": "resync_required"
+      },
+      "seq_no": 12,
+      "summary": "resync_required"
+    },
+    {
+      "event_kind": "system",
+      "occurred_at": "2026-12-01T12:00:00Z",
+      "payload": {
+        "detail": "generic_event",
+        "type": "generic"
+      },
+      "seq_no": 13,
+      "summary": "generic_event"
+    }
+  ],
   "requests": [
     {
       "cmd": "get_diagnostics"

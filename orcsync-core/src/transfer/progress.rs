@@ -1,9 +1,12 @@
 use crate::domain::{ContractId, DeviceId};
+use crate::management::{CoreEventPayload, EventHub};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::{Arc, RwLock as StdRwLock};
-use std::time::Instant;
+use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
+use std::time::{Duration, Instant};
+
+const PROGRESS_EVENT_THROTTLE: Duration = Duration::from_millis(250);
 
 /// Real-time in-memory progress snapshot for an active upload or download batch.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,11 +40,51 @@ struct ActiveTransferEntry {
 #[derive(Default)]
 pub struct ActiveTransferTracker {
     entries: StdRwLock<BTreeMap<String, ActiveTransferEntry>>,
+    event_hub: Option<Arc<EventHub>>,
+    last_progress_emit: StdMutex<Option<Instant>>,
 }
 
 impl ActiveTransferTracker {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_event_hub(event_hub: Arc<EventHub>) -> Self {
+        Self {
+            entries: StdRwLock::new(BTreeMap::new()),
+            event_hub: Some(event_hub),
+            last_progress_emit: StdMutex::new(None),
+        }
+    }
+
+    fn emit_progress_snapshot(&self, force: bool) {
+        let Some(ref hub) = self.event_hub else {
+            return;
+        };
+        if !force {
+            let mut last = self
+                .last_progress_emit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(prev) = *last {
+                if prev.elapsed() < PROGRESS_EVENT_THROTTLE {
+                    return;
+                }
+            }
+            *last = Some(Instant::now());
+        } else {
+            let mut last = self
+                .last_progress_emit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *last = Some(Instant::now());
+        }
+        let transfers = self.list_snapshots();
+        let _ = hub.emit(
+            "transfer",
+            "transfer_progress",
+            CoreEventPayload::TransferProgress { transfers },
+        );
     }
 
     pub fn begin(
@@ -78,6 +121,7 @@ impl ActiveTransferTracker {
         if let Ok(mut guard) = self.entries.write() {
             guard.insert(key.clone(), entry);
         }
+        self.emit_progress_snapshot(true);
         ActiveTransferGuard {
             tracker: Arc::clone(self),
             key,
@@ -120,6 +164,7 @@ impl ActiveTransferGuard {
                 entry.snapshot.updated_at = Utc::now();
             }
         }
+        self.tracker.emit_progress_snapshot(true);
     }
 
     pub fn record_bytes(&self, delta: u64) {
@@ -142,6 +187,7 @@ impl ActiveTransferGuard {
                 entry.snapshot.updated_at = Utc::now();
             }
         }
+        self.tracker.emit_progress_snapshot(false);
     }
 
     pub fn set_phase(&self, phase: &str) {
@@ -151,6 +197,7 @@ impl ActiveTransferGuard {
                 entry.snapshot.updated_at = Utc::now();
             }
         }
+        self.tracker.emit_progress_snapshot(true);
     }
 
     pub fn finish_file(&self) {
@@ -166,6 +213,7 @@ impl ActiveTransferGuard {
                 entry.snapshot.updated_at = Utc::now();
             }
         }
+        self.tracker.emit_progress_snapshot(true);
     }
 
     pub fn skip_file(&self, skipped_bytes: u64) {
@@ -178,6 +226,7 @@ impl ActiveTransferGuard {
                 entry.snapshot.updated_at = Utc::now();
             }
         }
+        self.tracker.emit_progress_snapshot(true);
     }
 }
 
@@ -186,6 +235,7 @@ impl Drop for ActiveTransferGuard {
         if let Ok(mut guard) = self.tracker.entries.write() {
             guard.remove(&self.key);
         }
+        self.tracker.emit_progress_snapshot(true);
     }
 }
 

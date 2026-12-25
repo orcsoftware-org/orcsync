@@ -682,6 +682,80 @@ impl Default for SchedulePolicy {
     }
 }
 
+/// Verified live reachability state of a trusted peer tracked by `orcsync-core` (ADR-0008).
+/// UDP 42024 beacons MUST NOT promote a peer to `OnlineWifi`; only verified mTLS contacts do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PeerReachabilityState {
+    #[default]
+    Unknown,
+    OnlineWifi,
+    OnlineDirect,
+    Offline,
+    AuthFailed,
+}
+
+/// Phase of an outgoing contract sync run managed by the core scheduler (ADR-0008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SyncRunPhase {
+    #[default]
+    Idle,
+    Scanning,
+    Uploading,
+    Retrying,
+    WaitingForWifi,
+    Completed,
+    Failed,
+}
+
+/// Host network transport reported to `orcsync-core` (ADR-0008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkTransportKind {
+    #[default]
+    None,
+    Wifi,
+    Ethernet,
+    DirectLink,
+}
+
+/// Persistent configuration for the core-owned background sync scheduler and watchers (ADR-0008).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+pub struct SchedulerConfig {
+    pub auto_sync_enabled: bool,
+    pub full_reconcile_interval_secs: u64,
+    pub watcher_debounce_ms: u64,
+    #[serde(default)]
+    pub allow_background_lan_discovery: bool,
+}
+
+impl Default for SchedulerConfig {
+    fn default() -> Self {
+        Self {
+            auto_sync_enabled: true,
+            full_reconcile_interval_secs: 900,
+            watcher_debounce_ms: 1500,
+            allow_background_lan_discovery: false,
+        }
+    }
+}
+
+/// Live snapshot of the core-owned background sync scheduler (ADR-0008).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
+pub struct SchedulerStatusSummary {
+    pub auto_sync_enabled: bool,
+    pub active_sync_count: usize,
+    pub watcher_active_collections: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_reconcile_at: Option<DateTime<Utc>>,
+}
+
 /// Timestamp value preserving whether an explicit timezone offset was present (Section 9).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]

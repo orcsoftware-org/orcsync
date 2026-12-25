@@ -8,7 +8,7 @@
 //! 3. Every `ManagementRequest` `cmd` tag and every `ManagementResponse` `status` tag defined in
 //!    `spec/contracts/management.schema.json` has a corresponding golden fixture (zero uncovered variants).
 
-use orcsync_core::management::{ManagementRequest, ManagementResponse};
+use orcsync_core::management::{ManagementRequest, ManagementResponse, SequencedManagementEvent};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -105,6 +105,31 @@ fn golden_requests_and_responses_roundtrip_and_cover_entire_schema() {
         golden_resp_statuses.insert(status);
     }
 
+    let schema_event_types = collect_tagged_const_values(
+        defs.get("CoreEventPayload").expect("CoreEventPayload in schema"),
+        "type",
+    );
+    let events = golden["events"]
+        .as_array()
+        .expect("golden events array");
+    let mut golden_event_types = BTreeSet::new();
+    for item in events {
+        let ev_type = item["payload"]["type"]
+            .as_str()
+            .expect("event payload type")
+            .to_string();
+        let raw = serde_json::to_string(item).unwrap();
+        let parsed: SequencedManagementEvent = serde_json::from_str(&raw).unwrap_or_else(|e| {
+            panic!("Failed to deserialize golden event '{ev_type}': {e}\n{raw}")
+        });
+        let reserialized = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(
+            reserialized["payload"]["type"].as_str(),
+            Some(ev_type.as_str())
+        );
+        golden_event_types.insert(ev_type);
+    }
+
     assert_eq!(
         golden_req_cmds, schema_req_cmds,
         "golden requests must cover 100% of ManagementRequest schema variants"
@@ -112,5 +137,9 @@ fn golden_requests_and_responses_roundtrip_and_cover_entire_schema() {
     assert_eq!(
         golden_resp_statuses, schema_resp_statuses,
         "golden responses must cover 100% of ManagementResponse schema variants"
+    );
+    assert_eq!(
+        golden_event_types, schema_event_types,
+        "golden events must cover 100% of CoreEventPayload schema variants"
     );
 }

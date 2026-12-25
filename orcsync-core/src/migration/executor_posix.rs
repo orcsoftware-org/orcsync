@@ -266,6 +266,12 @@ impl MigrationEngine {
                         .update_migration_job_current_file(job_id, Some(&file_display_name))
                         .await?;
                     last_current_file_update = Some(now_inst);
+                    if let Ok(Some(fresh_job)) = self.store.get_migration_job(job_id).await {
+                        self.emit_migration_summary(
+                            &ContractMigrationStatusSummary::from_job(&fresh_job),
+                            false,
+                        );
+                    }
                 }
 
                 let Some(entry) = self.store.get_archive_entry(&item.archive_entry_id).await? else {
@@ -438,7 +444,9 @@ impl MigrationEngine {
                 .await;
         }
 
-        Ok(ContractMigrationStatusSummary::from_job(&job))
+        let final_summary = ContractMigrationStatusSummary::from_job(&job);
+        self.emit_migration_summary(&final_summary, true);
+        Ok(final_summary)
     }
 
     #[allow(clippy::too_many_arguments)]

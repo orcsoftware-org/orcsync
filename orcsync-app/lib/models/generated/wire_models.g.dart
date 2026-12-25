@@ -271,6 +271,41 @@ enum MigrationJobStatusDto {
   }
 }
 
+enum NetworkTransportKindDto {
+  none('none'),
+  wifi('wifi'),
+  ethernet('ethernet'),
+  directLink('direct_link');
+
+  final String wireValue;
+  const NetworkTransportKindDto(this.wireValue);
+
+  static NetworkTransportKindDto fromWire(String raw) {
+    for (final v in values) {
+      if (v.wireValue == raw) return v;
+    }
+    throw FormatException('Unknown NetworkTransportKindDto wire value: $raw');
+  }
+}
+
+enum PeerReachabilityStateDto {
+  unknown('unknown'),
+  onlineWifi('online_wifi'),
+  onlineDirect('online_direct'),
+  offline('offline'),
+  authFailed('auth_failed');
+
+  final String wireValue;
+  const PeerReachabilityStateDto(this.wireValue);
+
+  static PeerReachabilityStateDto fromWire(String raw) {
+    for (final v in values) {
+      if (v.wireValue == raw) return v;
+    }
+    throw FormatException('Unknown PeerReachabilityStateDto wire value: $raw');
+  }
+}
+
 enum PendingPairingModeDto {
   qrToken('qr_token'),
   lanSas('lan_sas');
@@ -459,6 +494,26 @@ enum SyncFeedSeverityDto {
   }
 }
 
+enum SyncRunPhaseDto {
+  idle('idle'),
+  scanning('scanning'),
+  uploading('uploading'),
+  retrying('retrying'),
+  waitingForWifi('waiting_for_wifi'),
+  completed('completed'),
+  failed('failed');
+
+  final String wireValue;
+  const SyncRunPhaseDto(this.wireValue);
+
+  static SyncRunPhaseDto fromWire(String raw) {
+    for (final v in values) {
+      if (v.wireValue == raw) return v;
+    }
+    throw FormatException('Unknown SyncRunPhaseDto wire value: $raw');
+  }
+}
+
 enum TargetPlatformDto {
   ubuntu('ubuntu'),
   windows('windows'),
@@ -492,6 +547,427 @@ enum UnicodeNormalizationPolicyDto {
       'Unknown UnicodeNormalizationPolicyDto wire value: $raw',
     );
   }
+}
+
+sealed class CoreEventPayloadDto {
+  const CoreEventPayloadDto();
+  String get type;
+  Map<String, dynamic> toJson();
+
+  factory CoreEventPayloadDto.fromJson(Map<String, dynamic> json) {
+    final tag = json['type']?.toString();
+    switch (tag) {
+      case 'transfer_progress':
+        return CoreEventPayloadTransferProgressDto.fromJson(json);
+      case 'contract_sync_state_changed':
+        return CoreEventPayloadContractSyncStateChangedDto.fromJson(json);
+      case 'contracts_changed':
+        return CoreEventPayloadContractsChangedDto.fromJson(json);
+      case 'peers_changed':
+        return CoreEventPayloadPeersChangedDto.fromJson(json);
+      case 'peer_reachability_changed':
+        return CoreEventPayloadPeerReachabilityChangedDto.fromJson(json);
+      case 'sync_feed_updated':
+        return CoreEventPayloadSyncFeedUpdatedDto.fromJson(json);
+      case 'migration_progress':
+        return CoreEventPayloadMigrationProgressDto.fromJson(json);
+      case 'pairing_requests_changed':
+        return CoreEventPayloadPairingRequestsChangedDto.fromJson(json);
+      case 'collections_changed':
+        return CoreEventPayloadCollectionsChangedDto.fromJson(json);
+      case 'scheduler_state_changed':
+        return CoreEventPayloadSchedulerStateChangedDto.fromJson(json);
+      case 'power_requirement_changed':
+        return CoreEventPayloadPowerRequirementChangedDto.fromJson(json);
+      case 'resync_required':
+        return CoreEventPayloadResyncRequiredDto.fromJson(json);
+      case 'generic':
+        return CoreEventPayloadGenericDto.fromJson(json);
+      default:
+        throw FormatException('Unknown CoreEventPayloadDto type: $tag');
+    }
+  }
+}
+
+final class CoreEventPayloadTransferProgressDto extends CoreEventPayloadDto {
+  final List<ActiveTransferSnapshotDto> transfers;
+
+  const CoreEventPayloadTransferProgressDto({required this.transfers});
+
+  @override
+  String get type => 'transfer_progress';
+
+  factory CoreEventPayloadTransferProgressDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadTransferProgressDto(
+      transfers: (json['transfers'] as List<dynamic>)
+          .map(
+            (e) => ActiveTransferSnapshotDto.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'transfer_progress',
+    'transfers': transfers.map((e) => e.toJson()).toList(),
+  };
+}
+
+final class CoreEventPayloadContractSyncStateChangedDto
+    extends CoreEventPayloadDto {
+  final String contractId;
+  final CoreErrorDto? error;
+  final SyncRunPhaseDto phase;
+  final int revision;
+  final String statusText;
+
+  const CoreEventPayloadContractSyncStateChangedDto({
+    required this.contractId,
+    this.error,
+    required this.phase,
+    required this.revision,
+    required this.statusText,
+  });
+
+  @override
+  String get type => 'contract_sync_state_changed';
+
+  factory CoreEventPayloadContractSyncStateChangedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadContractSyncStateChangedDto(
+      contractId: json['contract_id'].toString(),
+      error: json['error'] == null
+          ? null
+          : CoreErrorDto.fromJson(
+              Map<String, dynamic>.from(json['error'] as Map),
+            ),
+      phase: SyncRunPhaseDto.fromWire(json['phase'].toString()),
+      revision: (json['revision'] as num).toInt(),
+      statusText: json['status_text'].toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'contract_sync_state_changed',
+    'contract_id': contractId,
+    if (error != null) 'error': error?.toJson(),
+    'phase': phase.wireValue,
+    'revision': revision,
+    'status_text': statusText,
+  };
+}
+
+final class CoreEventPayloadContractsChangedDto extends CoreEventPayloadDto {
+  final String? contractId;
+  final String reason;
+
+  const CoreEventPayloadContractsChangedDto({
+    this.contractId,
+    required this.reason,
+  });
+
+  @override
+  String get type => 'contracts_changed';
+
+  factory CoreEventPayloadContractsChangedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadContractsChangedDto(
+      contractId: json['contract_id']?.toString(),
+      reason: json['reason'].toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'contracts_changed',
+    if (contractId != null) 'contract_id': contractId,
+    'reason': reason,
+  };
+}
+
+final class CoreEventPayloadPeersChangedDto extends CoreEventPayloadDto {
+  final String? peerDeviceId;
+  final String reason;
+
+  const CoreEventPayloadPeersChangedDto({
+    this.peerDeviceId,
+    required this.reason,
+  });
+
+  @override
+  String get type => 'peers_changed';
+
+  factory CoreEventPayloadPeersChangedDto.fromJson(Map<String, dynamic> json) {
+    return CoreEventPayloadPeersChangedDto(
+      peerDeviceId: json['peer_device_id']?.toString(),
+      reason: json['reason'].toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'peers_changed',
+    if (peerDeviceId != null) 'peer_device_id': peerDeviceId,
+    'reason': reason,
+  };
+}
+
+final class CoreEventPayloadPeerReachabilityChangedDto
+    extends CoreEventPayloadDto {
+  final String? endpointAddr;
+  final String? lastVerifiedAt;
+  final String peerDeviceId;
+  final PeerReachabilityStateDto reachability;
+
+  const CoreEventPayloadPeerReachabilityChangedDto({
+    this.endpointAddr,
+    this.lastVerifiedAt,
+    required this.peerDeviceId,
+    required this.reachability,
+  });
+
+  @override
+  String get type => 'peer_reachability_changed';
+
+  factory CoreEventPayloadPeerReachabilityChangedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadPeerReachabilityChangedDto(
+      endpointAddr: json['endpoint_addr']?.toString(),
+      lastVerifiedAt: json['last_verified_at']?.toString(),
+      peerDeviceId: json['peer_device_id'].toString(),
+      reachability: PeerReachabilityStateDto.fromWire(
+        json['reachability'].toString(),
+      ),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'peer_reachability_changed',
+    if (endpointAddr != null) 'endpoint_addr': endpointAddr,
+    if (lastVerifiedAt != null) 'last_verified_at': lastVerifiedAt,
+    'peer_device_id': peerDeviceId,
+    'reachability': reachability.wireValue,
+  };
+}
+
+final class CoreEventPayloadSyncFeedUpdatedDto extends CoreEventPayloadDto {
+  final int? latestSeq;
+  final int openAttentionCount;
+
+  const CoreEventPayloadSyncFeedUpdatedDto({
+    this.latestSeq,
+    required this.openAttentionCount,
+  });
+
+  @override
+  String get type => 'sync_feed_updated';
+
+  factory CoreEventPayloadSyncFeedUpdatedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadSyncFeedUpdatedDto(
+      latestSeq: (json['latest_seq'] as num?)?.toInt(),
+      openAttentionCount: (json['open_attention_count'] as num).toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'sync_feed_updated',
+    if (latestSeq != null) 'latest_seq': latestSeq,
+    'open_attention_count': openAttentionCount,
+  };
+}
+
+final class CoreEventPayloadMigrationProgressDto extends CoreEventPayloadDto {
+  final String contractId;
+  final ContractMigrationStatusSummaryDto summary;
+
+  const CoreEventPayloadMigrationProgressDto({
+    required this.contractId,
+    required this.summary,
+  });
+
+  @override
+  String get type => 'migration_progress';
+
+  factory CoreEventPayloadMigrationProgressDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadMigrationProgressDto(
+      contractId: json['contract_id'].toString(),
+      summary: ContractMigrationStatusSummaryDto.fromJson(
+        Map<String, dynamic>.from(json['summary'] as Map),
+      ),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'migration_progress',
+    'contract_id': contractId,
+    'summary': summary.toJson(),
+  };
+}
+
+final class CoreEventPayloadPairingRequestsChangedDto
+    extends CoreEventPayloadDto {
+  final int pendingCount;
+
+  const CoreEventPayloadPairingRequestsChangedDto({required this.pendingCount});
+
+  @override
+  String get type => 'pairing_requests_changed';
+
+  factory CoreEventPayloadPairingRequestsChangedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadPairingRequestsChangedDto(
+      pendingCount: (json['pending_count'] as num).toInt(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'pairing_requests_changed',
+    'pending_count': pendingCount,
+  };
+}
+
+final class CoreEventPayloadCollectionsChangedDto extends CoreEventPayloadDto {
+  final String? collectionId;
+  final String reason;
+
+  const CoreEventPayloadCollectionsChangedDto({
+    this.collectionId,
+    required this.reason,
+  });
+
+  @override
+  String get type => 'collections_changed';
+
+  factory CoreEventPayloadCollectionsChangedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadCollectionsChangedDto(
+      collectionId: json['collection_id']?.toString(),
+      reason: json['reason'].toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'collections_changed',
+    if (collectionId != null) 'collection_id': collectionId,
+    'reason': reason,
+  };
+}
+
+final class CoreEventPayloadSchedulerStateChangedDto
+    extends CoreEventPayloadDto {
+  final SchedulerStatusSummaryDto status;
+
+  const CoreEventPayloadSchedulerStateChangedDto({required this.status});
+
+  @override
+  String get type => 'scheduler_state_changed';
+
+  factory CoreEventPayloadSchedulerStateChangedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadSchedulerStateChangedDto(
+      status: SchedulerStatusSummaryDto.fromJson(
+        Map<String, dynamic>.from(json['status'] as Map),
+      ),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'scheduler_state_changed',
+    'status': status.toJson(),
+  };
+}
+
+final class CoreEventPayloadPowerRequirementChangedDto
+    extends CoreEventPayloadDto {
+  final bool highPower;
+  final bool keepAlive;
+  final String statusText;
+
+  const CoreEventPayloadPowerRequirementChangedDto({
+    required this.highPower,
+    required this.keepAlive,
+    required this.statusText,
+  });
+
+  @override
+  String get type => 'power_requirement_changed';
+
+  factory CoreEventPayloadPowerRequirementChangedDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadPowerRequirementChangedDto(
+      highPower: json['high_power'] as bool,
+      keepAlive: json['keep_alive'] as bool,
+      statusText: json['status_text'].toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'power_requirement_changed',
+    'high_power': highPower,
+    'keep_alive': keepAlive,
+    'status_text': statusText,
+  };
+}
+
+final class CoreEventPayloadResyncRequiredDto extends CoreEventPayloadDto {
+  final String reason;
+
+  const CoreEventPayloadResyncRequiredDto({required this.reason});
+
+  @override
+  String get type => 'resync_required';
+
+  factory CoreEventPayloadResyncRequiredDto.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return CoreEventPayloadResyncRequiredDto(reason: json['reason'].toString());
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'resync_required',
+    'reason': reason,
+  };
+}
+
+final class CoreEventPayloadGenericDto extends CoreEventPayloadDto {
+  final String detail;
+
+  const CoreEventPayloadGenericDto({required this.detail});
+
+  @override
+  String get type => 'generic';
+
+  factory CoreEventPayloadGenericDto.fromJson(Map<String, dynamic> json) {
+    return CoreEventPayloadGenericDto(detail: json['detail'].toString());
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'generic', 'detail': detail};
 }
 
 sealed class MissingMetadataPolicyDto {
@@ -2754,6 +3230,109 @@ final class SchedulePolicyDto {
     'max_spool_bytes': maxSpoolBytes,
     'min_archive_free_bytes': minArchiveFreeBytes,
     'scan_interval_secs': scanIntervalSecs,
+  };
+}
+
+final class SchedulerConfigDto {
+  final bool allowBackgroundLanDiscovery;
+  final bool autoSyncEnabled;
+  final int fullReconcileIntervalSecs;
+  final int watcherDebounceMs;
+
+  const SchedulerConfigDto({
+    this.allowBackgroundLanDiscovery = false,
+    required this.autoSyncEnabled,
+    required this.fullReconcileIntervalSecs,
+    required this.watcherDebounceMs,
+  });
+
+  factory SchedulerConfigDto.fromJson(Map<String, dynamic> json) {
+    return SchedulerConfigDto(
+      allowBackgroundLanDiscovery:
+          json['allow_background_lan_discovery'] == null
+          ? false
+          : json['allow_background_lan_discovery'] as bool,
+      autoSyncEnabled: json['auto_sync_enabled'] as bool,
+      fullReconcileIntervalSecs: (json['full_reconcile_interval_secs'] as num)
+          .toInt(),
+      watcherDebounceMs: (json['watcher_debounce_ms'] as num).toInt(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'allow_background_lan_discovery': allowBackgroundLanDiscovery,
+    'auto_sync_enabled': autoSyncEnabled,
+    'full_reconcile_interval_secs': fullReconcileIntervalSecs,
+    'watcher_debounce_ms': watcherDebounceMs,
+  };
+}
+
+final class SchedulerStatusSummaryDto {
+  final int activeSyncCount;
+  final bool autoSyncEnabled;
+  final String? nextReconcileAt;
+  final int watcherActiveCollections;
+
+  const SchedulerStatusSummaryDto({
+    required this.activeSyncCount,
+    required this.autoSyncEnabled,
+    this.nextReconcileAt,
+    required this.watcherActiveCollections,
+  });
+
+  factory SchedulerStatusSummaryDto.fromJson(Map<String, dynamic> json) {
+    return SchedulerStatusSummaryDto(
+      activeSyncCount: (json['active_sync_count'] as num).toInt(),
+      autoSyncEnabled: json['auto_sync_enabled'] as bool,
+      nextReconcileAt: json['next_reconcile_at']?.toString(),
+      watcherActiveCollections: (json['watcher_active_collections'] as num)
+          .toInt(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'active_sync_count': activeSyncCount,
+    'auto_sync_enabled': autoSyncEnabled,
+    if (nextReconcileAt != null) 'next_reconcile_at': nextReconcileAt,
+    'watcher_active_collections': watcherActiveCollections,
+  };
+}
+
+final class SequencedManagementEventDto {
+  final String eventKind;
+  final String occurredAt;
+  final CoreEventPayloadDto? payload;
+  final int seqNo;
+  final String summary;
+
+  const SequencedManagementEventDto({
+    required this.eventKind,
+    required this.occurredAt,
+    this.payload,
+    required this.seqNo,
+    required this.summary,
+  });
+
+  factory SequencedManagementEventDto.fromJson(Map<String, dynamic> json) {
+    return SequencedManagementEventDto(
+      eventKind: json['event_kind'].toString(),
+      occurredAt: json['occurred_at'].toString(),
+      payload: json['payload'] == null
+          ? null
+          : CoreEventPayloadDto.fromJson(
+              Map<String, dynamic>.from(json['payload'] as Map),
+            ),
+      seqNo: (json['seq_no'] as num).toInt(),
+      summary: json['summary'].toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'event_kind': eventKind,
+    'occurred_at': occurredAt,
+    if (payload != null) 'payload': payload?.toJson(),
+    'seq_no': seqNo,
+    'summary': summary,
   };
 }
 

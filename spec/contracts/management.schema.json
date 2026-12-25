@@ -802,6 +802,304 @@
       ],
       "type": "object"
     },
+    "CoreEventPayload": {
+      "description": "Strongly typed payload carried by [`SequencedManagementEvent`] for reactive push subscribers.",
+      "oneOf": [
+        {
+          "properties": {
+            "transfers": {
+              "items": {
+                "$ref": "#/$defs/ActiveTransferSnapshot"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "transfer_progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "transfers"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CoreError"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "phase": {
+              "$ref": "#/$defs/SyncRunPhase"
+            },
+            "revision": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status_text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "contract_sync_state_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "contract_id",
+            "revision",
+            "phase",
+            "status_text"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "contracts_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "peer_device_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "peers_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "endpoint_addr": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "last_verified_at": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "peer_device_id": {
+              "type": "string"
+            },
+            "reachability": {
+              "$ref": "#/$defs/PeerReachabilityState"
+            },
+            "type": {
+              "const": "peer_reachability_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "peer_device_id",
+            "reachability"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "latest_seq": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "open_attention_count": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "sync_feed_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "open_attention_count"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "contract_id": {
+              "type": "string"
+            },
+            "summary": {
+              "$ref": "#/$defs/ContractMigrationStatusSummary"
+            },
+            "type": {
+              "const": "migration_progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "contract_id",
+            "summary"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "pending_count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "pairing_requests_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pending_count"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "collection_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "collections_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/SchedulerStatusSummary"
+            },
+            "type": {
+              "const": "scheduler_state_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "high_power": {
+              "type": "boolean"
+            },
+            "keep_alive": {
+              "type": "boolean"
+            },
+            "status_text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "power_requirement_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "keep_alive",
+            "high_power",
+            "status_text"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "resync_required",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "type": {
+              "const": "generic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "detail"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DeliveryRecord": {
       "properties": {
         "attempt_count": {
@@ -4909,6 +5207,16 @@
         }
       ]
     },
+    "NetworkTransportKind": {
+      "description": "Host network transport reported to `orcsync-core` (ADR-0008).",
+      "enum": [
+        "none",
+        "wifi",
+        "ethernet",
+        "direct_link"
+      ],
+      "type": "string"
+    },
     "OrganizationPresetRecord": {
       "properties": {
         "created_at": {
@@ -5091,6 +5399,17 @@
         "observed_at"
       ],
       "type": "object"
+    },
+    "PeerReachabilityState": {
+      "description": "Verified live reachability state of a trusted peer tracked by `orcsync-core` (ADR-0008).\nUDP 42024 beacons MUST NOT promote a peer to `OnlineWifi`; only verified mTLS contacts do.",
+      "enum": [
+        "unknown",
+        "online_wifi",
+        "online_direct",
+        "offline",
+        "auth_failed"
+      ],
+      "type": "string"
     },
     "PendingPairingMode": {
       "enum": [
@@ -5721,6 +6040,65 @@
       ],
       "type": "object"
     },
+    "SchedulerConfig": {
+      "description": "Persistent configuration for the core-owned background sync scheduler and watchers (ADR-0008).",
+      "properties": {
+        "allow_background_lan_discovery": {
+          "default": false,
+          "type": "boolean"
+        },
+        "auto_sync_enabled": {
+          "type": "boolean"
+        },
+        "full_reconcile_interval_secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "watcher_debounce_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "auto_sync_enabled",
+        "full_reconcile_interval_secs",
+        "watcher_debounce_ms"
+      ],
+      "type": "object"
+    },
+    "SchedulerStatusSummary": {
+      "description": "Live snapshot of the core-owned background sync scheduler (ADR-0008).",
+      "properties": {
+        "active_sync_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "auto_sync_enabled": {
+          "type": "boolean"
+        },
+        "next_reconcile_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "watcher_active_collections": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "auto_sync_enabled",
+        "active_sync_count",
+        "watcher_active_collections"
+      ],
+      "type": "object"
+    },
     "SelectionStartMode": {
       "description": "Explicit contract option for whether existing source files or only post-activation changes are included (Section 18).",
       "enum": [
@@ -5728,6 +6106,41 @@
         "from_activation"
       ],
       "type": "string"
+    },
+    "SequencedManagementEvent": {
+      "properties": {
+        "event_kind": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "payload": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoreEventPayload"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seq_no": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq_no",
+        "event_kind",
+        "summary",
+        "occurred_at"
+      ],
+      "type": "object"
     },
     "SourceCollectionOverview": {
       "properties": {
@@ -6012,6 +6425,19 @@
       ],
       "type": "string"
     },
+    "SyncRunPhase": {
+      "description": "Phase of an outgoing contract sync run managed by the core scheduler (ADR-0008).",
+      "enum": [
+        "idle",
+        "scanning",
+        "uploading",
+        "retrying",
+        "waiting_for_wifi",
+        "completed",
+        "failed"
+      ],
+      "type": "string"
+    },
     "TargetMappingTerms": {
       "description": "Target-owned acceptance limits and durability terms for a mapping (Section 12).\nReceiver-local routing rules are stored privately in `contract_local_routing_policies`\nand MUST NOT be serialized into the bilateral `ContractDocument` / `canonical_digest`.",
       "properties": {
@@ -6238,17 +6664,29 @@
     "envelope": {
       "$ref": "#/$defs/AuthenticatedManagementEnvelope"
     },
+    "event": {
+      "$ref": "#/$defs/SequencedManagementEvent"
+    },
+    "network_transport": {
+      "$ref": "#/$defs/NetworkTransportKind"
+    },
     "request": {
       "$ref": "#/$defs/ManagementRequest"
     },
     "response": {
       "$ref": "#/$defs/ManagementResponse"
+    },
+    "scheduler_config": {
+      "$ref": "#/$defs/SchedulerConfig"
     }
   },
   "required": [
     "envelope",
     "request",
-    "response"
+    "response",
+    "event",
+    "network_transport",
+    "scheduler_config"
   ],
   "title": "ManagementContractBundle",
   "type": "object"

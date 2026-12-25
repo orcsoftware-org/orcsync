@@ -803,6 +803,8 @@ impl MigrationEngine {
             .create_migration_job_with_items(&job, &items)
             .await?;
 
-        Ok(ContractMigrationStatusSummary::from_job(&job))
+        let summary = ContractMigrationStatusSummary::from_job(&job);
+        self.emit_migration_summary(&summary, true);
+        Ok(summary)
     }
 }

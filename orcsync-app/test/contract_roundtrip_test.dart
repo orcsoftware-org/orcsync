@@ -61,6 +61,7 @@ void main() {
   late Map<String, dynamic> golden;
   late List<Map<String, dynamic>> goldenRequests;
   late List<Map<String, dynamic>> goldenResponses;
+  late List<Map<String, dynamic>> goldenEvents;
   late Map<String, String> cmdRespMap;
   late Map<String, Map<String, dynamic>> responseByStatus;
 
@@ -75,6 +76,9 @@ void main() {
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
     goldenResponses = (golden['responses'] as List<dynamic>)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    goldenEvents = (golden['events'] as List<dynamic>)
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
     cmdRespMap = (golden['command_response_map'] as Map<String, dynamic>)
@@ -114,6 +118,23 @@ void main() {
         _stripNullMapEntries(reencoded),
         equals(_stripNullMapEntries(raw)),
         reason: 'Lossless round-trip failed for ManagementRequest "$cmd"',
+      );
+    }
+  });
+
+  test('every Rust-serialized SequencedManagementEvent round-trips cleanly through generated Dart DTOs', () {
+    expect(goldenEvents.length, greaterThanOrEqualTo(10));
+
+    for (final raw in goldenEvents) {
+      final evType = (raw['payload'] as Map)['type'].toString();
+      final parsed = SequencedManagementEventDto.fromJson(raw);
+      expect(parsed.payload?.type, equals(evType), reason: 'payload type mismatch for $evType');
+
+      final reencoded = parsed.toJson();
+      expect(
+        _stripNullMapEntries(reencoded),
+        equals(_stripNullMapEntries(raw)),
+        reason: 'Lossless round-trip failed for SequencedManagementEvent "$evType"',
       );
     }
   });

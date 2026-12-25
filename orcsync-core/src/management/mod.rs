@@ -1,3 +1,4 @@
+mod events;
 mod handlers_backup;
 mod handlers_catalog;
 mod handlers_contracts;
@@ -9,6 +10,10 @@ pub(crate) mod location;
 mod server;
 mod types;
 
+pub use events::{
+    CoreEventPayload, EventHub, EventReplayResult, DEFAULT_EVENT_BROADCAST_CAPACITY,
+    DEFAULT_EVENT_REPLAY_CAPACITY,
+};
 pub use location::{normalize_location_key, normalized_file_location_key, roots_overlap, OverlapKind};
 pub use server::LoopbackManagementServer;
 pub use types::{
@@ -39,7 +44,7 @@ use chrono::Utc;
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock as StdRwLock};
 use tokio::sync::{broadcast, RwLock};
 use types::required_scope_for_request;
@@ -115,8 +120,7 @@ pub struct OrcsyncAgent {
     capabilities: RwLock<ReceivingCapabilityManifest>,
     schedule_policy: RwLock<SchedulePolicy>,
     log_buffer: Arc<RuntimeLogBuffer>,
-    event_seq: AtomicI64,
-    event_tx: broadcast::Sender<SequencedManagementEvent>,
+    event_hub: Arc<EventHub>,
 }
 
 impl OrcsyncAgent {
@@ -193,13 +197,15 @@ impl OrcsyncAgent {
             .backfill_storage_policy_history_and_archive_provenance(&default_archive_root)
             .await?;
 
+        let event_hub = Arc::new(EventHub::new());
         let schedule_policy_default = SchedulePolicy::default();
         let migration = MigrationEngine::new(
             store.clone(),
             archive.clone(),
             migration_coordinator.clone(),
             schedule_policy_default.min_archive_free_bytes,
-        );
+        )
+        .with_event_hub(Arc::clone(&event_hub));
         // Automatically resume any interrupted or pending destination migrations on startup (ADR-0002 D2.1)
         if options.auto_resume_migrations {
             let _ = migration.resume_pending_migrations_on_startup().await?;
@@ -230,7 +236,9 @@ impl OrcsyncAgent {
             }
         }
         let shared_source_adapters = Arc::new(RwLock::new(adapters));
-        let active_transfers = Arc::new(ActiveTransferTracker::new());
+        let active_transfers = Arc::new(ActiveTransferTracker::with_event_hub(Arc::clone(
+            &event_hub,
+        )));
         let transfer = Arc::new(TransferEngine::with_shared_state(
             store.clone(),
             observation.clone(),
@@ -238,7 +246,6 @@ impl OrcsyncAgent {
             active_transfers.clone(),
         ));
 
-        let (event_tx, _) = broadcast::channel(256);
         let log_buffer = Arc::new(RuntimeLogBuffer::default());
         log_buffer.push(
             "INFO",
@@ -278,8 +285,7 @@ impl OrcsyncAgent {
             capabilities: RwLock::new(caps),
             schedule_policy: RwLock::new(SchedulePolicy::default()),
             log_buffer,
-            event_seq: AtomicI64::new(0),
-            event_tx,
+            event_hub,
         }))
     }
 
@@ -533,8 +539,12 @@ impl OrcsyncAgent {
         &self.ephemeral_peer_endpoints
     }
 
+    pub fn event_hub(&self) -> &Arc<EventHub> {
+        &self.event_hub
+    }
+
     pub fn subscribe_events(&self) -> broadcast::Receiver<SequencedManagementEvent> {
-        self.event_tx.subscribe()
+        self.event_hub.subscribe()
     }
 
     /// Registers a source collection and its platform `SourceAdapter`.
@@ -770,15 +780,34 @@ impl OrcsyncAgent {
         }
     }
 
-    pub(super) fn emit_event(&self, kind: &str, summary: &str) {
+    pub(super) fn emit_typed_event(&self, kind: &str, summary: &str, payload: CoreEventPayload) {
         self.log_buffer.push("INFO", kind, summary);
-        let seq = self.event_seq.fetch_add(1, Ordering::SeqCst) + 1;
-        let _ = self.event_tx.send(SequencedManagementEvent {
-            seq_no: seq,
-            event_kind: kind.to_string(),
-            summary: summary.to_string(),
-            occurred_at: Utc::now(),
-        });
+        let _ = self.event_hub.emit(kind, summary, payload);
+    }
+
+    pub(super) fn emit_event(&self, kind: &str, summary: &str) {
+        let payload = match kind {
+            "contract" => CoreEventPayload::ContractsChanged {
+                contract_id: None,
+                reason: summary.to_string(),
+            },
+            "peer" | "trust" | "direct_link" => CoreEventPayload::PeersChanged {
+                peer_device_id: None,
+                reason: summary.to_string(),
+            },
+            "collection" | "observation" => CoreEventPayload::CollectionsChanged {
+                collection_id: None,
+                reason: summary.to_string(),
+            },
+            "feed" => CoreEventPayload::SyncFeedUpdated {
+                latest_seq: None,
+                open_attention_count: 0,
+            },
+            _ => CoreEventPayload::Generic {
+                detail: summary.to_string(),
+            },
+        };
+        self.emit_typed_event(kind, summary, payload);
     }
 
 }

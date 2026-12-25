@@ -122,6 +122,8 @@ pub struct SequencedManagementEvent {
     pub event_kind: String,
     pub summary: String,
     pub occurred_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<super::CoreEventPayload>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -88,10 +88,12 @@ impl OrcsyncAgent {
                         .as_deref()
                         .and_then(super::location::folder_name_from_location)
                         .or_else(|| mapping_label.clone());
+                    let is_one_time = stored_rec.as_ref().is_some_and(|r| r.one_time);
                     let mut payload = serde_json::json!({
                         "files_count": files_sent,
                         "total_bytes": summary.bytes_sent_in_session,
                         "duration_ms": elapsed_ms,
+                        "one_time": is_one_time,
                     });
                     if let Some(ref fname) = folder_name {
                         payload["folder_name"] = serde_json::Value::String(fname.clone());
@@ -129,6 +131,9 @@ impl OrcsyncAgent {
                             open_attention_count: open_count,
                         },
                     );
+                }
+                if stored_rec.as_ref().is_some_and(|r| r.one_time) {
+                    self.maybe_complete_one_time_contract(contract_id).await;
                 }
                 self.emit_event("transfer", "remote_ingestion_completed");
                 Ok((summary, sock_addr))

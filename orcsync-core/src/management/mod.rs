@@ -38,7 +38,8 @@ use crate::persistence::PersistenceStore;
 use crate::platform::{
     resolve_advertised_peer_addr, AndroidSafSourceAdapter, AndroidStorageProviderBridge,
     CancellationFlag, CredentialStore, DiscoveryAdapter, LanAndManualDiscoveryAdapter,
-    LocalFilesystemSourceAdapter, PeerDiscoveryBeacon, SourceAdapter, TargetAdapter,
+    LocalFilesystemSourceAdapter, PeerDiscoveryBeacon, PinnedFilesSourceAdapter, PinnedSourceFile,
+    SourceAdapter, TargetAdapter,
 };
 use crate::scheduler::{SchedulerState, SchedulerWakeEvent, SyncScheduler};
 use crate::transfer::{ActiveTransferTracker, TransferEngine};
@@ -54,6 +55,7 @@ use types::required_scope_for_request;
 
 pub const OBSERVATION_LIMITATION_DISCLOSURE: &str = "An archive captures observed and successfully read versions. Files created and removed, or modified repeatedly, between observations may not be captured.";
 const SETTING_KEY_LOCAL_SOURCE_PATHS: &str = "local_source_collection_paths";
+const SETTING_KEY_PINNED_FILE_COLLECTIONS: &str = "pinned_file_collections";
 const SETTING_KEY_DEFAULT_DESTINATION_ROOT: &str = "default_destination_root";
 
 struct ActiveTransferCancelGuard {
@@ -117,6 +119,7 @@ pub struct OrcsyncAgent {
     saf_bridge: RwLock<Option<Arc<dyn AndroidStorageProviderBridge>>>,
     source_adapters: Arc<RwLock<BTreeMap<CollectionId, Arc<dyn SourceAdapter>>>>,
     local_source_paths: RwLock<BTreeMap<CollectionId, String>>,
+    pinned_file_collections: RwLock<BTreeMap<CollectionId, Vec<PinnedSourceFile>>>,
     peer_listen_addr: RwLock<Option<String>>,
     peer_bound_addr: RwLock<Option<SocketAddr>>,
     discovery_responder_cancel: RwLock<Option<CancellationFlag>>,
@@ -228,9 +231,13 @@ impl OrcsyncAgent {
             .backfill_open_sync_feed_items(&identity.metadata.device_id)
             .await;
 
-        // Reload any persisted local source collection paths
+        // Reload any persisted local source collection paths and pinned-files one-time collections
         let persisted_paths: BTreeMap<CollectionId, String> = store
             .get_node_setting(SETTING_KEY_LOCAL_SOURCE_PATHS)
+            .await?
+            .unwrap_or_default();
+        let persisted_pinned: BTreeMap<CollectionId, Vec<PinnedSourceFile>> = store
+            .get_node_setting(SETTING_KEY_PINNED_FILE_COLLECTIONS)
             .await?
             .unwrap_or_default();
         let mut adapters: BTreeMap<CollectionId, Arc<dyn SourceAdapter>> = BTreeMap::new();
@@ -239,6 +246,17 @@ impl OrcsyncAgent {
                 adapters.insert(
                     col_id.clone(),
                     Arc::new(LocalFilesystemSourceAdapter::new(path_str)),
+                );
+            }
+        }
+        for (col_id, entries) in &persisted_pinned {
+            let needs_saf = entries
+                .iter()
+                .any(|e| e.source_uri_or_path.starts_with("content://"));
+            if !needs_saf {
+                adapters.insert(
+                    col_id.clone(),
+                    Arc::new(PinnedFilesSourceAdapter::new(entries.clone(), None)),
                 );
             }
         }
@@ -286,6 +304,7 @@ impl OrcsyncAgent {
             saf_bridge: RwLock::new(None),
             source_adapters: shared_source_adapters,
             local_source_paths: RwLock::new(persisted_paths),
+            pinned_file_collections: RwLock::new(persisted_pinned),
             peer_listen_addr: RwLock::new(None),
             peer_bound_addr: RwLock::new(None),
             discovery_responder_cancel: RwLock::new(None),
@@ -405,12 +424,24 @@ impl OrcsyncAgent {
     pub async fn set_android_saf_bridge(&self, bridge: Arc<dyn AndroidStorageProviderBridge>) {
         *self.saf_bridge.write().await = Some(bridge.clone());
         let paths = self.local_source_paths.read().await.clone();
+        let pinned = self.pinned_file_collections.read().await.clone();
         let mut adapters = self.source_adapters.write().await;
         for (col_id, path_str) in paths {
             if path_str.starts_with("content://") {
                 adapters.insert(
                     col_id,
                     Arc::new(AndroidSafSourceAdapter::new(path_str, bridge.clone())),
+                );
+            }
+        }
+        for (col_id, entries) in pinned {
+            if entries
+                .iter()
+                .any(|e| e.source_uri_or_path.starts_with("content://"))
+            {
+                adapters.insert(
+                    col_id,
+                    Arc::new(PinnedFilesSourceAdapter::new(entries, Some(bridge.clone()))),
                 );
             }
         }
@@ -779,6 +810,7 @@ impl OrcsyncAgent {
             | ManagementRequest::GetContractLocalPolicy { .. }
             | ManagementRequest::UpdateContractLocalPolicy { .. }
             | ManagementRequest::ProposeContract { .. }
+            | ManagementRequest::ProposeOneTimeSend { .. }
             | ManagementRequest::TargetApproveContract { .. }
             | ManagementRequest::TargetRejectContract { .. }
             | ManagementRequest::PauseContract { .. }

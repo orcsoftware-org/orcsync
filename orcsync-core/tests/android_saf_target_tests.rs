@@ -1057,6 +1057,9 @@ async fn android_saf_only_policy_rejects_app_private_and_allows_saf_and_legacy_m
             shared_layout_preview: None,
             updated_at: now,
             local_alias: None,
+            one_time: false,
+            one_time_file_count: None,
+            one_time_total_bytes: None,
         })
         .await
         .unwrap();
@@ -1203,6 +1206,9 @@ async fn parallel_batched_posix_to_saf_migration_handles_150_files_and_conflicts
             shared_layout_preview: None,
             updated_at: now,
             local_alias: None,
+            one_time: false,
+            one_time_file_count: None,
+            one_time_total_bytes: None,
         })
         .await
         .unwrap();

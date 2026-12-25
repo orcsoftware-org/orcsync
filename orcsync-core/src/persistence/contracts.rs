@@ -10,6 +10,12 @@ use crate::routing::{validate_routing_rule, RoutingRule};
 use chrono::Utc;
 use sqlx::Row;
 
+const CONTRACT_SELECT_COLUMNS: &str = "c.contract_id, c.protocol_version, c.source_device_id, c.target_device_id, c.label, \
+     c.selection_start_mode, c.rename_policy, c.include_extensions_json, c.max_file_bytes, \
+     c.expires_at, c.state, c.source_approved_at, c.target_approved_at, c.activated_at_seq_no, \
+     c.shared_layout_preview, c.updated_at, c.one_time, c.one_time_file_count, c.one_time_total_bytes, \
+     ca.local_alias AS local_alias";
+
 impl PersistenceStore {
     pub async fn upsert_contract(&self, rec: &ContractRecord) -> Result<(), CoreError> {
         let _guard = self.writer_lock.lock().await;
@@ -28,8 +34,9 @@ impl PersistenceStore {
                 contract_id, protocol_version, source_device_id, target_device_id,
                 label, selection_start_mode, rename_policy, include_extensions_json,
                 max_file_bytes, expires_at, state, source_approved_at, target_approved_at,
-                activated_at_seq_no, shared_layout_preview, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                activated_at_seq_no, shared_layout_preview, updated_at,
+                one_time, one_time_file_count, one_time_total_bytes
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(contract_id) DO UPDATE SET
                 protocol_version = excluded.protocol_version,
                 label = excluded.label,
@@ -43,7 +50,10 @@ impl PersistenceStore {
                 target_approved_at = excluded.target_approved_at,
                 activated_at_seq_no = excluded.activated_at_seq_no,
                 shared_layout_preview = excluded.shared_layout_preview,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at,
+                one_time = excluded.one_time,
+                one_time_file_count = excluded.one_time_file_count,
+                one_time_total_bytes = excluded.one_time_total_bytes",
         )
         .bind(rec.contract_id.as_str())
         .bind(rec.protocol_version as i64)
@@ -61,6 +71,9 @@ impl PersistenceStore {
         .bind(rec.activated_at_seq_no)
         .bind(&rec.shared_layout_preview)
         .bind(rec.updated_at.to_rfc3339())
+        .bind(if rec.one_time { 1_i64 } else { 0_i64 })
+        .bind(rec.one_time_file_count.map(|n| n as i64))
+        .bind(rec.one_time_total_bytes.map(|n| n as i64))
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -70,15 +83,16 @@ impl PersistenceStore {
         &self,
         contract_id: &ContractId,
     ) -> Result<Option<ContractRecord>, CoreError> {
-        let row = sqlx::query(
-            "SELECT c.*, ca.local_alias AS local_alias
+        let query = format!(
+            "SELECT {CONTRACT_SELECT_COLUMNS}
              FROM contracts c
              LEFT JOIN contract_aliases ca ON ca.contract_id = c.contract_id
-             WHERE c.contract_id = ?",
-        )
-        .bind(contract_id.as_str())
-        .fetch_optional(&self.pool)
-        .await?;
+             WHERE c.contract_id = ?"
+        );
+        let row = sqlx::query(&query)
+            .bind(contract_id.as_str())
+            .fetch_optional(&self.pool)
+            .await?;
         match row {
             Some(r) => Ok(Some(parse_contract_row(&r)?)),
             None => Ok(None),
@@ -86,28 +100,26 @@ impl PersistenceStore {
     }
 
     pub async fn list_all_active_contracts(&self) -> Result<Vec<ContractRecord>, CoreError> {
-        let rows = sqlx::query(
-            "SELECT c.*, ca.local_alias AS local_alias
+        let query = format!(
+            "SELECT {CONTRACT_SELECT_COLUMNS}
              FROM contracts c
              LEFT JOIN contract_aliases ca ON ca.contract_id = c.contract_id
              WHERE c.state = 'active'
-             ORDER BY c.contract_id ASC",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+             ORDER BY c.contract_id ASC"
+        );
+        let rows = sqlx::query(&query).fetch_all(&self.pool).await?;
         rows.iter().map(parse_contract_row).collect()
     }
 
     pub async fn list_all_contracts(&self) -> Result<Vec<ContractRecord>, CoreError> {
-        let rows = sqlx::query(
-            "SELECT c.*, ca.local_alias AS local_alias
+        let query = format!(
+            "SELECT {CONTRACT_SELECT_COLUMNS}
              FROM contracts c
              LEFT JOIN contract_aliases ca ON ca.contract_id = c.contract_id
              ORDER BY COALESCE(c.source_approved_at, c.target_approved_at, c.updated_at) DESC,
-                      c.contract_id ASC",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+                      c.contract_id ASC"
+        );
+        let rows = sqlx::query(&query).fetch_all(&self.pool).await?;
         rows.iter().map(parse_contract_row).collect()
     }
 
@@ -115,17 +127,18 @@ impl PersistenceStore {
         &self,
         peer_device_id: &DeviceId,
     ) -> Result<Vec<ContractRecord>, CoreError> {
-        let rows = sqlx::query(
-            "SELECT c.*, ca.local_alias AS local_alias
+        let query = format!(
+            "SELECT {CONTRACT_SELECT_COLUMNS}
              FROM contracts c
              LEFT JOIN contract_aliases ca ON ca.contract_id = c.contract_id
              WHERE c.source_device_id = ? OR c.target_device_id = ?
-             ORDER BY c.contract_id ASC",
-        )
-        .bind(peer_device_id.as_str())
-        .bind(peer_device_id.as_str())
-        .fetch_all(&self.pool)
-        .await?;
+             ORDER BY c.contract_id ASC"
+        );
+        let rows = sqlx::query(&query)
+            .bind(peer_device_id.as_str())
+            .bind(peer_device_id.as_str())
+            .fetch_all(&self.pool)
+            .await?;
         rows.iter().map(parse_contract_row).collect()
     }
 
@@ -204,6 +217,7 @@ impl PersistenceStore {
 
         let tombstone_state = match rec.state {
             ContractState::Revoked => ContractState::Revoked,
+            ContractState::Completed => ContractState::Completed,
             _ => ContractState::Rejected,
         };
 
@@ -565,6 +579,15 @@ fn parse_contract_row(r: &sqlx::sqlite::SqliteRow) -> Result<ContractRecord, Cor
         shared_layout_preview: r.get("shared_layout_preview"),
         updated_at: parse_dt(&r.get::<String, _>("updated_at"))?,
         local_alias: r.try_get::<Option<String>, _>("local_alias").unwrap_or(None),
+        one_time: r.try_get::<i64, _>("one_time").unwrap_or(0) != 0,
+        one_time_file_count: r
+            .try_get::<Option<i64>, _>("one_time_file_count")
+            .unwrap_or(None)
+            .map(|n| n.max(0) as u64),
+        one_time_total_bytes: r
+            .try_get::<Option<i64>, _>("one_time_total_bytes")
+            .unwrap_or(None)
+            .map(|n| n.max(0) as u64),
     })
 }
 

@@ -1,15 +1,19 @@
 use super::location::normalize_location_key;
 use super::{
     ManagementRequest, ManagementResponse, OrcsyncAgent, SETTING_KEY_LOCAL_SOURCE_PATHS,
+    SETTING_KEY_PINNED_FILE_COLLECTIONS,
 };
 use crate::contracts::{ContractManager, ContractProposal, CURRENT_PROTOCOL_VERSION};
 use crate::discovery::is_wifi_direct_ipv4;
 use crate::domain::{
     CollectionId, ContractId, ContractState, CoreError, DeviceId, ErrorCode, MigrationJobStatus,
-    PeerReachabilityState,
+    PeerReachabilityState, RenameHandlingPolicy, SelectionStartMode,
 };
 use crate::persistence::ContractRecord;
-use crate::platform::CancellationFlag;
+use crate::platform::{
+    build_pinned_source_files, CancellationFlag, PinnedFilesSourceAdapter, ProviderEntryRef,
+    SourceAdapter,
+};
 use crate::protocol::{ContractStateSummary, PeerRequest, PeerResponse};
 use chrono::Utc;
 use std::collections::BTreeSet;
@@ -299,11 +303,86 @@ impl OrcsyncAgent {
                     include_extensions,
                     max_file_bytes,
                     expires_at,
+                    one_time: false,
+                    one_time_file_count: None,
+                    one_time_total_bytes: None,
                 };
                 let stored = cm
                     .propose_contract(&proposal, &source_collection_id, actor)
                     .await?;
                 self.emit_event("contract", "contract_proposed");
+                Ok(ManagementResponse::Contract(stored))
+            }
+            ManagementRequest::ProposeOneTimeSend {
+                contract_id,
+                target_device_id,
+                label,
+                files,
+                expires_at,
+            } => {
+                let pinned_files = build_pinned_source_files(&files)?;
+                let saf_bridge = self.saf_bridge.read().await.clone();
+                let adapter = std::sync::Arc::new(PinnedFilesSourceAdapter::new(
+                    pinned_files.clone(),
+                    saf_bridge,
+                ));
+
+                // Validate every selected file is currently readable and compute preview count + bytes.
+                let mut total_bytes: u64 = 0;
+                for entry in &pinned_files {
+                    let stat = adapter
+                        .stat_entry(&ProviderEntryRef(entry.source_uri_or_path.clone()))
+                        .await?;
+                    total_bytes = total_bytes.saturating_add(stat.byte_len);
+                }
+
+                let resolved_label = if label.trim().is_empty() {
+                    if pinned_files.len() == 1 {
+                        pinned_files[0].relative_path.clone()
+                    } else {
+                        format!("{} files", pinned_files.len())
+                    }
+                } else {
+                    label.trim().to_string()
+                };
+
+                let col_id = CollectionId::generate();
+                self.store
+                    .register_source_collection(&col_id, &resolved_label, "pinned_files")
+                    .await?;
+                self.source_adapters
+                    .write()
+                    .await
+                    .insert(col_id.clone(), adapter);
+                {
+                    let mut pinned_map = self.pinned_file_collections.write().await;
+                    pinned_map.insert(col_id.clone(), pinned_files.clone());
+                    self.store
+                        .set_node_setting(SETTING_KEY_PINNED_FILE_COLLECTIONS, &*pinned_map)
+                        .await?;
+                }
+
+                let cid = contract_id.unwrap_or_else(ContractId::generate);
+                let local_device_id = self.identity.read().await.metadata.device_id.clone();
+                let default_expiry =
+                    expires_at.or_else(|| Some(Utc::now() + chrono::Duration::days(7)));
+                let proposal = ContractProposal {
+                    protocol_version: CURRENT_PROTOCOL_VERSION,
+                    contract_id: cid,
+                    source_device_id: local_device_id,
+                    target_device_id,
+                    label: resolved_label,
+                    selection_start_mode: SelectionStartMode::IncludeExisting,
+                    rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                    include_extensions: Vec::new(),
+                    max_file_bytes: None,
+                    expires_at: default_expiry,
+                    one_time: true,
+                    one_time_file_count: Some(pinned_files.len() as u64),
+                    one_time_total_bytes: Some(total_bytes),
+                };
+                let stored = cm.propose_contract(&proposal, &col_id, actor).await?;
+                self.emit_event("contract", "one_time_contract_proposed");
                 Ok(ManagementResponse::Contract(stored))
             }
             ManagementRequest::TargetApproveContract {
@@ -333,13 +412,15 @@ impl OrcsyncAgent {
                     let adapter = self.archive.adapter_for_root(raw).await?;
                     adapter.root_identifier()
                 };
-                self.check_same_peer_cycle_overlap(
-                    &existing.source_device_id,
-                    &concrete,
-                    false,
-                    Some(&contract_id),
-                )
-                .await?;
+                if !existing.one_time {
+                    self.check_same_peer_cycle_overlap(
+                        &existing.source_device_id,
+                        &concrete,
+                        false,
+                        Some(&contract_id),
+                    )
+                    .await?;
+                }
 
                 let rule = routing_rule.unwrap_or_default();
                 let stored = {
@@ -667,6 +748,70 @@ impl OrcsyncAgent {
                 .set_node_setting(SETTING_KEY_LOCAL_SOURCE_PATHS, &*paths)
                 .await;
         }
+        drop(paths);
+
+        // Also remove any now-unreferenced pinned_files collections from deleted one-time contracts.
+        let mut pinned = self.pinned_file_collections.write().await;
+        let mut pinned_changed = false;
+        for col_id in previously_bound_cols {
+            if pinned.contains_key(col_id)
+                && self
+                    .store
+                    .delete_unreferenced_source_collection(col_id)
+                    .await
+                    .unwrap_or(false)
+            {
+                pinned.remove(col_id);
+                self.source_adapters.write().await.remove(col_id);
+                pinned_changed = true;
+            }
+        }
+        if pinned_changed {
+            let _ = self
+                .store
+                .set_node_setting(SETTING_KEY_PINNED_FILE_COLLECTIONS, &*pinned)
+                .await;
+        }
+    }
+
+    /// Checks whether an active outgoing one-time contract has delivered all planned files;
+    /// if so, marks it `Completed`, emits a `ContractsChanged` event, and notifies the receiver.
+    pub(crate) async fn maybe_complete_one_time_contract(&self, contract_id: &ContractId) {
+        let Ok(Some(stored)) = self.store.get_contract(contract_id).await else {
+            return;
+        };
+        if !stored.one_time || stored.state != ContractState::Active {
+            return;
+        }
+        let Ok(prog) = self.store.compute_contract_progress(contract_id).await else {
+            return;
+        };
+        let expected = stored.one_time_file_count.unwrap_or(1).max(1);
+        let all_settled = prog.pending_count == 0
+            && prog.in_flight_count == 0
+            && prog.suspended_user_action_count == 0
+            && prog.committed_count > 0
+            && prog.committed_count.saturating_add(prog.failed_terminal_count) >= expected;
+        if !all_settled {
+            return;
+        }
+        let cm = ContractManager::new(self.store.clone());
+        if let Ok(Some(completed)) = cm
+            .complete_contract(contract_id, "one_time_auto_complete")
+            .await
+        {
+            self.emit_typed_event(
+                "contract",
+                "one_time_contract_completed",
+                super::CoreEventPayload::ContractsChanged {
+                    contract_id: Some(contract_id.clone()),
+                    reason: "one_time_completed".to_string(),
+                },
+            );
+            self.scheduler_state
+                .notify_wake(crate::scheduler::SchedulerWakeEvent::ContractsUpdated);
+            self.notify_peer_contract_state(&completed).await;
+        }
     }
 
     pub(super) async fn notify_peer_contract_state(&self, stored: &ContractRecord) {
@@ -868,7 +1013,10 @@ impl OrcsyncAgent {
         let mut remote_ids: BTreeSet<ContractId> = BTreeSet::new();
         for remote in remote_contracts {
             remote_ids.insert(remote.contract_id.clone());
-            if matches!(remote.state, ContractState::Revoked | ContractState::Rejected) {
+            if matches!(
+                remote.state,
+                ContractState::Revoked | ContractState::Rejected | ContractState::Completed
+            ) {
                 let _gate = self.archive.commit_revocation_gate().lock().await;
                 if cm
                     .apply_remote_terminal_state(

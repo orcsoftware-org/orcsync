@@ -158,7 +158,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_ephemeral_peer_endpoints(agent.ephemeral_peer_endpoints().clone())
     .with_shared_identity(agent.shared_identity())
     .with_event_hub(agent.event_hub().clone())
-    .with_reachability_tracker(agent.scheduler_state().reachability().clone());
+    .with_reachability_tracker(agent.scheduler_state().reachability().clone())
+    .with_scheduler_state(agent.scheduler_state().clone());
     let (bound_peer, _peer_handle) = match peer_server
         .spawn_listener(&identity, peer_bind, cancel.clone())
         .await

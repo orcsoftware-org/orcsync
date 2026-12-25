@@ -263,6 +263,9 @@ async fn legacy_duplicate_source_collections_are_deduplicated_and_pruned_on_dele
             shared_layout_preview: None,
             updated_at: chrono::Utc::now(),
             local_alias: None,
+            one_time: false,
+            one_time_file_count: None,
+            one_time_total_bytes: None,
         })
         .await
         .unwrap();
@@ -394,6 +397,9 @@ async fn received_destinations_exclude_expired_and_empty_revoked_and_collapse_du
                     shared_layout_preview: None,
                     updated_at: chrono::Utc::now(),
                     local_alias: None,
+                    one_time: false,
+                    one_time_file_count: None,
+                    one_time_total_bytes: None,
                 })
                 .await
                 .unwrap();

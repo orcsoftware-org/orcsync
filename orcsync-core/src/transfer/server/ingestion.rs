@@ -556,13 +556,9 @@ impl PeerTargetServer {
                 .record_receive_session_progress(&cid, 0, Utc::now())
                 .await;
         } else if session.committed_files > 0 {
-            let mapping_label = self
-                .store
-                .get_contract(&cid)
-                .await
-                .ok()
-                .flatten()
-                .map(|c| c.label);
+            let contract_rec = self.store.get_contract(&cid).await.ok().flatten();
+            let is_one_time = contract_rec.as_ref().is_some_and(|c| c.one_time);
+            let mapping_label = contract_rec.as_ref().map(|c| c.label.clone());
             let target_endpoint = self
                 .store
                 .get_contract_binding(&cid)
@@ -586,6 +582,8 @@ impl PeerTargetServer {
                 "files_count": session.committed_files,
                 "total_bytes": session.committed_bytes,
                 "sample_files": session.sample_files,
+                "one_time": is_one_time,
+                "destination_root": target_endpoint,
             });
             if let Some(ref fname) = folder_name {
                 payload["folder_name"] = serde_json::Value::String(fname.clone());
@@ -614,6 +612,39 @@ impl PeerTargetServer {
                     payload_json: payload.to_string(),
                 })
                 .await;
+
+            // Auto-complete one-time contracts on the receiver as soon as all expected files commit.
+            if let Some(ref rec) = contract_rec {
+                if rec.one_time && rec.state == ContractState::Active {
+                    let expected = rec.one_time_file_count.unwrap_or(0);
+                    if expected > 0 {
+                        let total_received = self
+                            .store
+                            .count_archive_entries_by_contract()
+                            .await
+                            .ok()
+                            .and_then(|m| m.get(&cid).map(|(cnt, _)| *cnt))
+                            .unwrap_or(0);
+                        if total_received >= expected {
+                            let cm = crate::contracts::ContractManager::new(self.store.clone());
+                            if let Ok(Some(_)) = cm
+                                .complete_contract(&cid, "one_time_receiver_complete")
+                                .await
+                            {
+                                self.emit_event(
+                                    "contract",
+                                    "one_time_contract_completed",
+                                    CoreEventPayload::ContractsChanged {
+                                        contract_id: Some(cid.clone()),
+                                        reason: "one_time_completed".to_string(),
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
             self.emit_event(
                 "collection",
                 "received_files_updated",

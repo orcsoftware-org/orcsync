@@ -68,6 +68,45 @@ impl PeerTargetServer {
         {
             Ok(stored) => {
                 let mapping_label = Some(stored.label.clone());
+                let label_display = if stored.label.is_empty() {
+                    if stored.one_time {
+                        "Files"
+                    } else {
+                        "Folder"
+                    }
+                } else {
+                    stored.label.as_str()
+                };
+                let (title, detail) = if stored.one_time {
+                    let count_part = stored
+                        .one_time_file_count
+                        .map(|n| format!("{n} {}", if n == 1 { "file" } else { "files" }));
+                    let size_part = stored.one_time_total_bytes.map(format_human_bytes);
+                    let meta_summary = match (count_part, size_part) {
+                        (Some(c), Some(s)) => format!("{c} · {s} — tap Accept to save."),
+                        (Some(c), None) => format!("{c} — tap Accept to save."),
+                        _ => "Tap Accept to save files.".to_string(),
+                    };
+                    (
+                        format!("One-time send: \"{label_display}\""),
+                        Some(meta_summary),
+                    )
+                } else {
+                    (
+                        format!("Invited to receive \"{label_display}\""),
+                        Some("Pick a destination folder to start receiving.".to_string()),
+                    )
+                };
+                let mut payload = serde_json::json!({
+                    "contract_id": stored.contract_id.as_str(),
+                    "one_time": stored.one_time,
+                });
+                if let Some(cnt) = stored.one_time_file_count {
+                    payload["file_count"] = serde_json::json!(cnt);
+                }
+                if let Some(bytes) = stored.one_time_total_bytes {
+                    payload["total_bytes"] = serde_json::json!(bytes);
+                }
                 let _ = self
                     .store
                     .record_sync_feed_event(&crate::persistence::NewSyncFeedEvent {
@@ -79,19 +118,9 @@ impl PeerTargetServer {
                         peer_device_id: Some(stored.source_device_id.clone()),
                         contract_id: Some(stored.contract_id.clone()),
                         mapping_label: mapping_label.clone(),
-                        title: format!(
-                            "Invited to receive \"{}\"",
-                            if stored.label.is_empty() {
-                                "Folder"
-                            } else {
-                                stored.label.as_str()
-                            }
-                        ),
-                        detail: Some("Pick a destination folder to start receiving.".to_string()),
-                        payload_json: serde_json::json!({
-                            "contract_id": stored.contract_id.as_str(),
-                        })
-                        .to_string(),
+                        title,
+                        detail,
+                        payload_json: payload.to_string(),
                     })
                     .await;
                 self.emit_event(
@@ -154,6 +183,13 @@ impl PeerTargetServer {
                     },
                 );
                 self.emit_feed_updated().await;
+                if let Some(ref sched) = self.scheduler_state {
+                    sched.notify_wake(crate::scheduler::SchedulerWakeEvent::ContractsUpdated);
+                    sched.notify_wake(crate::scheduler::SchedulerWakeEvent::TriggerSyncNow {
+                        contract_id: stored.contract_id.clone(),
+                        respond: None,
+                    });
+                }
                 write_frame(
                     stream,
                     &PeerResponse::ContractAccepted {
@@ -278,7 +314,7 @@ impl PeerTargetServer {
         for remote in &contracts {
             if matches!(
                 remote.state,
-                ContractState::Revoked | ContractState::Rejected
+                ContractState::Revoked | ContractState::Rejected | ContractState::Completed
             ) {
                 let _gate = self.archive.commit_revocation_gate().lock().await;
                 if cm
@@ -491,5 +527,21 @@ impl PeerTargetServer {
             }
             Err(error) => write_frame(stream, &PeerResponse::Error { error }).await,
         }
+    }
+}
+
+fn format_human_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
     }
 }

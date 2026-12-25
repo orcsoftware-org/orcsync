@@ -308,14 +308,43 @@ impl PersistenceStore {
                 && contract.target_device_id == *local_device_id
             {
                 let dedup = format!("proposal:{}", cid.as_str());
-                let title = format!(
-                    "Invited to receive \"{}\"",
-                    if contract.label.is_empty() {
-                        "Folder"
+                let label_display = if contract.label.is_empty() {
+                    if contract.one_time {
+                        "Files"
                     } else {
-                        contract.label.as_str()
+                        "Folder"
                     }
-                );
+                } else {
+                    contract.label.as_str()
+                };
+                let (title, detail) = if contract.one_time {
+                    let count_part = contract
+                        .one_time_file_count
+                        .map(|n| format!("{n} {}", if n == 1 { "file" } else { "files" }));
+                    let detail_str = match count_part {
+                        Some(c) => format!("{c} — tap Accept to save."),
+                        None => "Tap Accept to save files.".to_string(),
+                    };
+                    (
+                        format!("One-time send: \"{label_display}\""),
+                        Some(detail_str),
+                    )
+                } else {
+                    (
+                        format!("Invited to receive \"{label_display}\""),
+                        Some("Pick a destination folder to start receiving.".to_string()),
+                    )
+                };
+                let mut payload = serde_json::json!({
+                    "contract_id": cid.as_str(),
+                    "one_time": contract.one_time,
+                });
+                if let Some(cnt) = contract.one_time_file_count {
+                    payload["file_count"] = serde_json::json!(cnt);
+                }
+                if let Some(bytes) = contract.one_time_total_bytes {
+                    payload["total_bytes"] = serde_json::json!(bytes);
+                }
                 let _ = self
                     .record_sync_feed_event(&NewSyncFeedEvent {
                         event_kind: "proposal_incoming".to_string(),
@@ -327,11 +356,8 @@ impl PersistenceStore {
                         contract_id: Some(cid.clone()),
                         mapping_label: mapping_label.clone(),
                         title,
-                        detail: Some("Pick a destination folder to start receiving.".to_string()),
-                        payload_json: serde_json::json!({
-                            "contract_id": cid.as_str(),
-                        })
-                        .to_string(),
+                        detail,
+                        payload_json: payload.to_string(),
                     })
                     .await?;
                 created += 1;

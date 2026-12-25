@@ -40,7 +40,7 @@ use orcsync_core::persistence::{
     ContractRefreshRequestRecord, DeliveryRecord, FileTypeMappingRecord, IndexedFileRecord,
     OrganizationPresetRecord, SyncFeedEventRecord, TrustedPeerRecord,
 };
-use orcsync_core::platform::PeerDiscoveryBeacon;
+use orcsync_core::platform::{PeerDiscoveryBeacon, PinnedSourceFileInput};
 use orcsync_core::routing::{RoutingDecision, RoutingRule, CURRENT_ROUTING_TEMPLATE_VERSION};
 use orcsync_core::scheduler::PeerReachabilitySnapshot;
 use orcsync_core::transfer::{ActiveTransferSnapshot, TransferRunSummary};
@@ -145,6 +145,9 @@ fn sample_contract() -> ContractRecord {
         shared_layout_preview: Some("PHOTO/2026-12/IMG_0001.jpg".to_string()),
         updated_at: fixed_dt(),
         local_alias: Some("Camera Backup".to_string()),
+        one_time: false,
+        one_time_file_count: None,
+        one_time_total_bytes: None,
     }
 }
 
@@ -313,6 +316,7 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::GetContractLocalPolicy { .. } => "contract_local_policy",
         ManagementRequest::UpdateContractLocalPolicy { .. } => "contract_local_policy",
         ManagementRequest::ProposeContract { .. } => "contract",
+        ManagementRequest::ProposeOneTimeSend { .. } => "contract",
         ManagementRequest::TargetApproveContract { .. } => "contract",
         ManagementRequest::TargetRejectContract { .. } => "contract",
         ManagementRequest::PauseContract { .. } => "contract",
@@ -609,6 +613,16 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: vec!["jpg".to_string(), "mp4".to_string()],
             max_file_bytes: Some(500 * 1024 * 1024),
+            expires_at: Some(fixed_dt()),
+        },
+        ManagementRequest::ProposeOneTimeSend {
+            contract_id: Some(cid.clone()),
+            target_device_id: dev_id.clone(),
+            label: "Slides.pdf".to_string(),
+            files: vec![PinnedSourceFileInput {
+                source_uri_or_path: "/home/user/Documents/Slides.pdf".to_string(),
+                display_name: Some("Slides.pdf".to_string()),
+            }],
             expires_at: Some(fixed_dt()),
         },
         ManagementRequest::TargetApproveContract {

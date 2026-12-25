@@ -349,6 +349,7 @@ impl OrcsyncAgent {
                     .into_iter()
                     .filter(|c| {
                         c.target_device_id == local_device_id
+                            && !c.one_time
                             && !matches!(c.state, ContractState::Proposed | ContractState::Rejected)
                     })
                     .collect();

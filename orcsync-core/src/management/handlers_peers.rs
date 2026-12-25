@@ -589,6 +589,7 @@ impl OrcsyncAgent {
                         rec.state,
                         crate::domain::ContractState::Revoked
                             | crate::domain::ContractState::Rejected
+                            | crate::domain::ContractState::Completed
                     ) {
                         rec.state = crate::domain::ContractState::Revoked;
                     }
@@ -834,10 +835,12 @@ impl OrcsyncAgent {
                         let cid = rec.contract_id.clone();
                         if rec.source_device_id != peer_device_id
                             || rec.target_device_id != local_id
+                            || rec.one_time
                             || matches!(
                                 rec.state,
                                 crate::domain::ContractState::Rejected
                                     | crate::domain::ContractState::Revoked
+                                    | crate::domain::ContractState::Completed
                             )
                             || rec.is_expired(now)
                         {

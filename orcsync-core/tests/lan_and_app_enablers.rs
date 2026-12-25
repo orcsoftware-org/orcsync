@@ -2561,6 +2561,9 @@ async fn phase4_single_step_auto_activation_offline_reconcile_and_expiry() {
             shared_layout_preview: None,
             updated_at: expired_at,
             local_alias: None,
+            one_time: false,
+            one_time_file_count: None,
+            one_time_total_bytes: None,
         })
         .await
         .unwrap();
@@ -3168,6 +3171,9 @@ async fn wave2_remote_ingestion_skips_connect_when_zero_pending() {
             shared_layout_preview: None,
             updated_at: chrono::Utc::now(),
             local_alias: None,
+            one_time: false,
+            one_time_file_count: None,
+            one_time_total_bytes: None,
         })
         .await
         .unwrap();
@@ -3359,6 +3365,9 @@ async fn wave2_cancel_active_transfers_and_bounded_connect_timeout() {
             shared_layout_preview: None,
             updated_at: chrono::Utc::now(),
             local_alias: None,
+            one_time: false,
+            one_time_file_count: None,
+            one_time_total_bytes: None,
         })
         .await
         .unwrap();
@@ -3590,6 +3599,9 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
         include_extensions: vec![],
         max_file_bytes: None,
         expires_at: Some(chrono::Utc::now() + chrono::Duration::days(7)),
+        one_time: false,
+        one_time_file_count: None,
+        one_time_total_bytes: None,
     };
     ContractManager::new(store.clone())
         .record_inbound_proposal(&proposal, "test")
@@ -4134,6 +4146,9 @@ async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only
         include_extensions: vec![],
         max_file_bytes: None,
         expires_at: None,
+        one_time: false,
+        one_time_file_count: None,
+        one_time_total_bytes: None,
     };
     ContractManager::new(store.clone())
         .record_inbound_proposal(&prop_a, "test")
@@ -4225,6 +4240,9 @@ async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only
         include_extensions: vec![],
         max_file_bytes: None,
         expires_at: None,
+        one_time: false,
+        one_time_file_count: None,
+        one_time_total_bytes: None,
     };
     ContractManager::new(store.clone())
         .record_inbound_proposal(&prop_b, "test")

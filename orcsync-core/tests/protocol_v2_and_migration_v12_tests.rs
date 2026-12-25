@@ -397,6 +397,9 @@ async fn protocol_v1_requests_are_rejected_cleanly_with_unsupported_capability()
         include_extensions: Vec::new(),
         max_file_bytes: None,
         expires_at: None,
+        one_time: false,
+        one_time_file_count: None,
+        one_time_total_bytes: None,
     };
     let err = agent_a
         .transfer_engine()

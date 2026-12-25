@@ -717,6 +717,15 @@ INNER JOIN (
 ) latest ON t.contract_id = latest.contract_id AND t.revision = latest.max_rev;
 "#,
     },
+    MigrationStep {
+        version: 13,
+        name: "0013_one_time_contracts",
+        sql: r#"
+ALTER TABLE contracts ADD COLUMN one_time INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN one_time_file_count INTEGER;
+ALTER TABLE contracts ADD COLUMN one_time_total_bytes INTEGER;
+"#,
+    },
 ];
 
 impl PersistenceStore {

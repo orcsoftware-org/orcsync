@@ -491,6 +491,10 @@ impl SyncRunner {
             }
         }
 
+        if stored.one_time {
+            agent.maybe_complete_one_time_contract(&req.contract_id).await;
+        }
+
         Ok(SyncRunResult {
             scanned_files: total_scanned,
             newly_captured: total_captured,

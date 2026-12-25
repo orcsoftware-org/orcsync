@@ -2,6 +2,7 @@ mod credentials;
 mod discovery;
 mod local_source;
 mod local_target;
+mod pinned_source;
 mod saf_source;
 mod saf_target;
 mod traits;
@@ -17,6 +18,9 @@ pub use local_target::{
     os_available_space_bytes, prune_empty_ancestors_under_root, publish_staged_noreplace_path,
     stat_regular_file_no_follow, stream_verify_file_digest, sync_directory_if_supported,
     try_same_fs_noreplace_link_or_move, two_step_case_only_rename, LocalFilesystemTargetAdapter,
+};
+pub use pinned_source::{
+    build_pinned_source_files, PinnedFilesSourceAdapter, PinnedSourceFile, PinnedSourceFileInput,
 };
 pub use saf_source::AndroidSafSourceAdapter;
 pub use saf_target::AndroidSafTargetAdapter;

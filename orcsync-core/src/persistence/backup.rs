@@ -76,6 +76,12 @@ pub struct BackupContractRow {
     pub activated_at_seq_no: i64,
     pub shared_layout_preview: Option<String>,
     pub updated_at: String,
+    #[serde(default)]
+    pub one_time: i64,
+    #[serde(default)]
+    pub one_time_file_count: Option<i64>,
+    #[serde(default)]
+    pub one_time_total_bytes: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -494,7 +500,7 @@ impl PersistenceStore {
             "SELECT contract_id, protocol_version, source_device_id, target_device_id, label,
                     selection_start_mode, rename_policy, include_extensions_json, max_file_bytes,
                     expires_at, state, source_approved_at, target_approved_at, activated_at_seq_no,
-                    shared_layout_preview, updated_at
+                    shared_layout_preview, updated_at, one_time, one_time_file_count, one_time_total_bytes
              FROM contracts ORDER BY contract_id ASC",
         )
         .fetch_all(&self.pool)
@@ -517,6 +523,9 @@ impl PersistenceStore {
             activated_at_seq_no: r.get("activated_at_seq_no"),
             shared_layout_preview: r.get("shared_layout_preview"),
             updated_at: r.get("updated_at"),
+            one_time: r.get("one_time"),
+            one_time_file_count: r.get("one_time_file_count"),
+            one_time_total_bytes: r.get("one_time_total_bytes"),
         })
         .collect();
 
@@ -1117,8 +1126,8 @@ impl PersistenceStore {
                     contract_id, protocol_version, source_device_id, target_device_id, label,
                     selection_start_mode, rename_policy, include_extensions_json, max_file_bytes,
                     expires_at, state, source_approved_at, target_approved_at, activated_at_seq_no,
-                    shared_layout_preview, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    shared_layout_preview, updated_at, one_time, one_time_file_count, one_time_total_bytes
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&r.contract_id)
             .bind(r.protocol_version)
@@ -1136,6 +1145,9 @@ impl PersistenceStore {
             .bind(activated_seq)
             .bind(&r.shared_layout_preview)
             .bind(&r.updated_at)
+            .bind(r.one_time)
+            .bind(r.one_time_file_count)
+            .bind(r.one_time_total_bytes)
             .execute(&mut *tx)
             .await?;
         }

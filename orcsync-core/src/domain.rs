@@ -560,6 +560,7 @@ pub enum ContractState {
     Paused,
     Rejected,
     Revoked,
+    Completed,
 }
 
 impl ContractState {
@@ -570,6 +571,7 @@ impl ContractState {
             Self::Paused => "paused",
             Self::Rejected => "rejected",
             Self::Revoked => "revoked",
+            Self::Completed => "completed",
         }
     }
 
@@ -580,6 +582,7 @@ impl ContractState {
             "paused" => Ok(Self::Paused),
             "rejected" => Ok(Self::Rejected),
             "revoked" => Ok(Self::Revoked),
+            "completed" => Ok(Self::Completed),
             other => Err(CoreError::new(
                 ErrorCode::ValidationError,
                 format!("Unknown contract state: {other}"),

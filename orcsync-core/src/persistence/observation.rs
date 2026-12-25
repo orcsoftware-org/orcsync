@@ -87,7 +87,7 @@ impl PersistenceStore {
                 let is_live = !is_expired
                     && state
                         .as_deref()
-                        .map(|s| !matches!(s, "revoked" | "rejected"))
+                        .map(|s| !matches!(s, "revoked" | "rejected" | "completed"))
                         .unwrap_or(false);
                 out.entry(col_id)
                     .and_modify(|live| *live = *live || is_live)

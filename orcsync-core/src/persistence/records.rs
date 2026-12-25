@@ -320,6 +320,12 @@ pub struct ContractRecord {
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_alias: Option<String>,
+    #[serde(default)]
+    pub one_time: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_time_file_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_time_total_bytes: Option<u64>,
 }
 
 impl ContractRecord {

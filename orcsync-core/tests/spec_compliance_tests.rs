@@ -56,6 +56,9 @@ fn default_contract_proposal(
         include_extensions: Vec::new(),
         max_file_bytes: None,
         expires_at: None,
+        one_time: false,
+        one_time_file_count: None,
+        one_time_total_bytes: None,
     }
 }
 
@@ -189,7 +192,7 @@ async fn test_sqlite_migrations_tamper_protection_and_constraints() {
     let reopened = PersistenceStore::open(&db_path).await.unwrap();
     let val: Option<String> = reopened.get_node_setting("sample_key").await.unwrap();
     assert_eq!(val.as_deref(), Some("preserved_value"));
-    assert_eq!(MIGRATIONS.len(), 12);
+    assert_eq!(MIGRATIONS.len(), 13);
 }
 
 #[tokio::test]

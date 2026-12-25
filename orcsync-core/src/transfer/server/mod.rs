@@ -16,7 +16,7 @@ use crate::migration::MigrationCoordinator;
 use crate::persistence::PersistenceStore;
 use crate::platform::CancellationFlag;
 use crate::protocol::{read_frame, write_frame, PeerRequest, PeerResponse};
-use crate::scheduler::PeerReachabilityTracker;
+use crate::scheduler::{PeerReachabilityTracker, SchedulerState};
 use chrono::Utc;
 use ingestion::IngestionSessionState;
 use std::net::SocketAddr;
@@ -50,6 +50,7 @@ pub struct PeerTargetServer {
     pub(super) ephemeral_peer_endpoints: Option<EphemeralPeerEndpoints>,
     event_hub: Option<Arc<EventHub>>,
     reachability_tracker: Option<Arc<PeerReachabilityTracker>>,
+    pub(super) scheduler_state: Option<Arc<SchedulerState>>,
 }
 
 impl PeerTargetServer {
@@ -76,6 +77,7 @@ impl PeerTargetServer {
             ephemeral_peer_endpoints: None,
             event_hub: None,
             reachability_tracker: None,
+            scheduler_state: None,
         }
     }
 
@@ -86,6 +88,11 @@ impl PeerTargetServer {
 
     pub fn with_reachability_tracker(mut self, tracker: Arc<PeerReachabilityTracker>) -> Self {
         self.reachability_tracker = Some(tracker);
+        self
+    }
+
+    pub fn with_scheduler_state(mut self, scheduler_state: Arc<SchedulerState>) -> Self {
+        self.scheduler_state = Some(scheduler_state);
         self
     }
 

@@ -330,7 +330,9 @@ mod desktop_impl {
 
             let mut desired: BTreeMap<CollectionId, PathBuf> = BTreeMap::new();
             for contract in active_contracts {
-                if contract.source_device_id != local_id || contract.state != ContractState::Active
+                if contract.source_device_id != local_id
+                    || contract.state != ContractState::Active
+                    || contract.one_time
                 {
                     continue;
                 }

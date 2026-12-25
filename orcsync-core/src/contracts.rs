@@ -29,6 +29,12 @@ pub struct ContractProposal {
     pub max_file_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub one_time: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_time_file_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_time_total_bytes: Option<u64>,
 }
 
 impl ContractProposal {
@@ -44,6 +50,9 @@ impl ContractProposal {
             include_extensions: rec.include_extensions.clone(),
             max_file_bytes: rec.max_file_bytes,
             expires_at: rec.expires_at,
+            one_time: rec.one_time,
+            one_time_file_count: rec.one_time_file_count,
+            one_time_total_bytes: rec.one_time_total_bytes,
         }
     }
 
@@ -150,6 +159,9 @@ impl ContractManager {
             shared_layout_preview: None,
             updated_at: now,
             local_alias: None,
+            one_time: proposal.one_time,
+            one_time_file_count: proposal.one_time_file_count,
+            one_time_total_bytes: proposal.one_time_total_bytes,
         };
         self.store.upsert_contract(&stored).await?;
         self.store
@@ -192,7 +204,10 @@ impl ContractManager {
             ));
         }
         if let Some(existing) = self.store.get_contract(&proposal.contract_id).await? {
-            if matches!(existing.state, ContractState::Revoked | ContractState::Rejected) {
+            if matches!(
+                existing.state,
+                ContractState::Revoked | ContractState::Rejected | ContractState::Completed
+            ) {
                 return Err(CoreError::new(
                     ErrorCode::Revoked,
                     format!(
@@ -232,6 +247,9 @@ impl ContractManager {
             shared_layout_preview: None,
             updated_at: now,
             local_alias: None,
+            one_time: proposal.one_time,
+            one_time_file_count: proposal.one_time_file_count,
+            one_time_total_bytes: proposal.one_time_total_bytes,
         };
         self.store.upsert_contract(&stored).await?;
         self.store
@@ -268,7 +286,10 @@ impl ContractManager {
             .await?
             .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
 
-        if stored.state == ContractState::Revoked || stored.state == ContractState::Rejected {
+        if matches!(
+            stored.state,
+            ContractState::Revoked | ContractState::Rejected | ContractState::Completed
+        ) {
             return Err(CoreError::new(
                 ErrorCode::Revoked,
                 format!(
@@ -434,10 +455,13 @@ impl ContractManager {
             .get_contract(contract_id)
             .await?
             .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
-        if stored.state == ContractState::Revoked || stored.state == ContractState::Rejected {
+        if matches!(
+            stored.state,
+            ContractState::Revoked | ContractState::Rejected | ContractState::Completed
+        ) {
             return Err(CoreError::new(
                 ErrorCode::Revoked,
-                "Stopped or declined contract cannot be paused",
+                "Stopped, declined, or completed contract cannot be paused",
             ));
         }
         stored.state = ContractState::Paused;
@@ -464,10 +488,13 @@ impl ContractManager {
             .get_contract(contract_id)
             .await?
             .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
-        if stored.state == ContractState::Revoked || stored.state == ContractState::Rejected {
+        if matches!(
+            stored.state,
+            ContractState::Revoked | ContractState::Rejected | ContractState::Completed
+        ) {
             return Err(CoreError::new(
                 ErrorCode::Revoked,
-                "Stopped or declined contract cannot be resumed; create a new sync instead",
+                "Stopped, declined, or completed contract cannot be resumed; create a new sync instead",
             ));
         }
         if stored.state == ContractState::Proposed {
@@ -515,7 +542,40 @@ impl ContractManager {
         Ok(stored)
     }
 
-    /// Permanently removes a disabled (`revoked`, `rejected`, or expired `proposed`) contract
+    /// Marks a one-time contract as `Completed` once all planned files have been delivered.
+    /// Idempotent if already `Completed`.
+    pub async fn complete_contract(
+        &self,
+        contract_id: &ContractId,
+        actor: &str,
+    ) -> Result<Option<ContractRecord>, CoreError> {
+        let Some(mut stored) = self.store.get_contract(contract_id).await? else {
+            return Ok(None);
+        };
+        if !stored.one_time {
+            return Ok(None);
+        }
+        if stored.state == ContractState::Completed {
+            return Ok(Some(stored));
+        }
+        if stored.state != ContractState::Active {
+            return Ok(None);
+        }
+        stored.state = ContractState::Completed;
+        stored.updated_at = Utc::now();
+        self.store.upsert_contract(&stored).await?;
+        self.store
+            .append_audit_event(
+                "contract",
+                "complete_one_time_contract",
+                actor,
+                &serde_json::json!({ "contract_id": contract_id }),
+            )
+            .await?;
+        Ok(Some(stored))
+    }
+
+    /// Permanently removes a disabled (`revoked`, `rejected`, `completed`, or expired `proposed`) contract
     /// from this device while recording a reconciliation tombstone and preserving all committed
     /// archive entries. Returns any uncommitted `staging_id`s removed.
     pub async fn delete_disabled_contract(
@@ -531,13 +591,13 @@ impl ContractManager {
         let now = Utc::now();
         let deletable = matches!(
             stored.state,
-            ContractState::Revoked | ContractState::Rejected
+            ContractState::Revoked | ContractState::Rejected | ContractState::Completed
         ) || stored.is_expired(now);
         if !deletable {
             return Err(CoreError::new(
                 ErrorCode::ValidationError,
                 format!(
-                    "Only stopped (revoked), declined (rejected), or expired syncs can be deleted (current state: {})",
+                    "Only stopped (revoked), declined (rejected), completed, or expired syncs can be deleted (current state: {})",
                     stored.state.as_str()
                 ),
             ));
@@ -614,6 +674,31 @@ impl ContractManager {
                     .append_audit_event(
                         "contract",
                         "reconcile_peer_rejected",
+                        actor,
+                        &serde_json::json!({
+                            "contract_id": contract_id,
+                            "reported_by": reporting_peer_id.as_str(),
+                        }),
+                    )
+                    .await?;
+                Ok(true)
+            }
+            ContractState::Completed => {
+                if !stored.one_time
+                    || matches!(
+                        stored.state,
+                        ContractState::Completed | ContractState::Revoked | ContractState::Rejected
+                    )
+                {
+                    return Ok(false);
+                }
+                stored.state = ContractState::Completed;
+                stored.updated_at = Utc::now();
+                self.store.upsert_contract(&stored).await?;
+                self.store
+                    .append_audit_event(
+                        "contract",
+                        "reconcile_peer_completed",
                         actor,
                         &serde_json::json!({
                             "contract_id": contract_id,

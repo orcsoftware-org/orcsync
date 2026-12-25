@@ -19,7 +19,7 @@ use crate::persistence::{
     ContractRefreshRequestRecord, DeliveryRecord, FileTypeMappingRecord, IndexedFileRecord,
     OrganizationPresetRecord, TrustedPeerRecord,
 };
-use crate::platform::PeerDiscoveryBeacon;
+use crate::platform::{PeerDiscoveryBeacon, PinnedSourceFileInput};
 use crate::routing::{RoutingDecision, RoutingRule};
 use crate::scheduler::PeerReachabilitySnapshot;
 use crate::transfer::{ActiveTransferSnapshot, TransferRunSummary};
@@ -278,6 +278,16 @@ pub enum ManagementRequest {
         include_extensions: Vec<String>,
         #[serde(default)]
         max_file_bytes: Option<u64>,
+        #[serde(default)]
+        expires_at: Option<DateTime<Utc>>,
+    },
+    /// Proposes a one-time transfer of specific pinned files (local paths or Android SAF document URIs).
+    ProposeOneTimeSend {
+        #[serde(default)]
+        contract_id: Option<ContractId>,
+        target_device_id: DeviceId,
+        label: String,
+        files: Vec<PinnedSourceFileInput>,
         #[serde(default)]
         expires_at: Option<DateTime<Utc>>,
     },

@@ -440,7 +440,11 @@ impl OrcsyncAgent {
             if ignore_contract_id == Some(cid) {
                 continue;
             }
-            if matches!(rec.state, ContractState::Rejected | ContractState::Revoked)
+            if rec.one_time
+                || matches!(
+                    rec.state,
+                    ContractState::Rejected | ContractState::Revoked | ContractState::Completed
+                )
                 || rec.is_expired(now)
             {
                 continue;
@@ -511,7 +515,11 @@ impl OrcsyncAgent {
         let mut overlapping = Vec::new();
         for rec in all_contracts {
             if rec.source_device_id != local_id
-                || matches!(rec.state, ContractState::Rejected | ContractState::Revoked)
+                || rec.one_time
+                || matches!(
+                    rec.state,
+                    ContractState::Rejected | ContractState::Revoked | ContractState::Completed
+                )
                 || rec.is_expired(now)
             {
                 continue;

@@ -8,15 +8,10 @@
 mod common;
 
 use common::setup_agent;
-use orcsync_core::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, SourceMappingOffer, TargetMappingTerms,
-    CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
-};
 use orcsync_core::domain::{
-    ArchiveEntryState, CollectionId, CollisionPolicy, ContractId, DeliveryState,
-    DurabilityGuarantee, ErrorCode, MappingId, MissingMetadataPolicy, RenameHandlingPolicy,
-    SelectionStartMode, SyncFeedActionState, SyncFeedFilter, SyncFeedSeverity,
-    TargetNamingPolicy,
+    ArchiveEntryState, CollectionId, CollisionPolicy, ContractId, DeliveryState, ErrorCode,
+    MissingMetadataPolicy, RenameHandlingPolicy, SelectionStartMode, SyncFeedActionState,
+    SyncFeedFilter, SyncFeedSeverity,
 };
 use orcsync_core::management::{
     AuthenticatedManagementEnvelope, ManagementRequest, ManagementResponse, OrcsyncAgent,
@@ -25,7 +20,6 @@ use orcsync_core::observation::ScanAndCaptureOptions;
 use orcsync_core::platform::CancellationFlag;
 use orcsync_core::routing::RoutingRule;
 use orcsync_core::transfer::PeerTargetServer;
-use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -55,9 +49,9 @@ async fn boot_node(name: &str) -> (TempDir, Arc<OrcsyncAgent>, String, SocketAdd
         agent.store().clone(),
         agent.identity_manager().clone(),
         agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
-    );
+    )
+    .with_transfer_engine(agent.transfer_engine().clone());
     let (addr, _handle) = server
         .spawn_listener(&id, "127.0.0.1:0".parse().unwrap(), CancellationFlag::new())
         .await
@@ -138,7 +132,7 @@ async fn create_active_sync(
     start_mode: SelectionStartMode,
     rule: RoutingRule,
     collision_policy: Option<CollisionPolicy>,
-) -> (ContractId, CollectionId, MappingId) {
+) -> (ContractId, CollectionId) {
     let col_id = match exec(
         sender,
         tok_s,
@@ -154,38 +148,26 @@ async fn create_active_sync(
     };
 
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_main").unwrap();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: sender.current_identity().await.metadata.device_id,
-        target_device_id: receiver.current_identity().await.metadata.device_id,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: label.to_string(),
-            selection_start_mode: start_mode,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: Vec::new(),
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
+    let target_device_id = receiver.current_identity().await.metadata.device_id;
 
     assert!(matches!(
         exec(
             sender,
             tok_s,
             ManagementRequest::ProposeContract {
-                proposal: proposal.clone(),
-                local_source_bindings: BTreeMap::from([(mid.clone(), col_id.clone())]),
+                contract_id: Some(cid.clone()),
+                target_device_id,
+                source_collection_id: col_id.clone(),
+                label: label.to_string(),
+                selection_start_mode: start_mode,
+                rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                include_extensions: Vec::new(),
+                max_file_bytes: None,
+                expires_at: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
     assert!(matches!(
@@ -194,56 +176,31 @@ async fn create_active_sync(
             tok_s,
             ManagementRequest::SubmitProposalToPeer {
                 contract_id: cid.clone(),
-                revision: 1,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
-    let target_terms = BTreeMap::from([(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-            max_accepted_file_bytes: None,
-        },
-    )]);
     assert!(matches!(
         exec(
             receiver,
             tok_r,
             ManagementRequest::TargetApproveContract {
-                proposal,
-                target_terms,
-                local_target_endpoints: BTreeMap::from([(
-                    mid.clone(),
-                    dst_dir.to_string_lossy().to_string(),
-                )]),
-                local_routing_rules: BTreeMap::from([(mid.clone(), rule)]),
+                contract_id: cid.clone(),
+                destination_root: Some(dst_dir.to_string_lossy().to_string()),
+                routing_rule: Some(rule),
                 preset_id: None,
                 share_layout_preview_with_sender: false,
                 collision_policy,
+                max_accepted_file_bytes: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
-    // Ensure sender is also active (handles auto-activation or explicit sync)
-    let _ = exec(
-        sender,
-        tok_s,
-        ManagementRequest::SyncAndConfirmContractWithPeer {
-            contract_id: cid.clone(),
-            revision: 1,
-        },
-    )
-    .await;
-
-    (cid, col_id, mid)
+    (cid, col_id)
 }
 
 async fn scan_and_send(
@@ -270,7 +227,6 @@ async fn scan_and_send(
         ManagementRequest::RunRemoteIngestion {
             target_addr: String::new(),
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -299,7 +255,7 @@ async fn adr0006_d1_collision_policies_and_unrelated_file_safety_guard() {
     // 1. AddTimestamp (default): v1 at note.txt, v2 at note_YYYYMMDDHHMMSS.txt (sortable, no __digest8)
     let src1 = TempDir::new().unwrap();
     let dst1 = TempDir::new().unwrap();
-    let (cid1, col1, _) = create_active_sync(
+    let (cid1, col1) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -341,7 +297,7 @@ async fn adr0006_d1_collision_policies_and_unrelated_file_safety_guard() {
     // 2. RenameAndReplace: v1 archived with timestamp suffix, v2 sits at clean note.txt; both active
     let src2 = TempDir::new().unwrap();
     let dst2 = TempDir::new().unwrap();
-    let (cid2, col2, _) = create_active_sync(
+    let (cid2, col2) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -380,7 +336,7 @@ async fn adr0006_d1_collision_policies_and_unrelated_file_safety_guard() {
     // 3. Replace: v2 overwrites tracked v1 in place, marks v1 Superseded
     let src3 = TempDir::new().unwrap();
     let dst3 = TempDir::new().unwrap();
-    let (cid3, col3, _) = create_active_sync(
+    let (cid3, col3) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -443,7 +399,7 @@ async fn adr0006_d2_acknowledge_missing_entries_clears_stuck_warning_permanently
 
     let src = TempDir::new().unwrap();
     let dst = TempDir::new().unwrap();
-    let (cid, col, _) = create_active_sync(
+    let (cid, col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -579,7 +535,7 @@ async fn adr0006_d3_custom_peer_alias_and_peer_name_routing_migration() {
         ..RoutingRule::default()
     };
 
-    let (cid, col, _) = create_active_sync(
+    let (cid, col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -708,7 +664,7 @@ async fn adr0006_d4_cycle_prevention_setup_guard_and_3hop_runtime_provenance() {
     let alice_recv = TempDir::new().unwrap();
 
     // 1. Alice -> Bob into bob_relay
-    let (cid_ab, col_a, _) = create_active_sync(
+    let (cid_ab, col_a) = create_active_sync(
         &alice,
         &tok_a,
         &bob,
@@ -736,32 +692,19 @@ async fn adr0006_d4_cycle_prevention_setup_guard_and_3hop_runtime_provenance() {
         ManagementResponse::SourceCollectionRegistered(o) => o.collection_id,
         other => panic!("unexpected register: {other:?}"),
     };
-    let mid_loop = MappingId::new("map_loop").unwrap();
-    let loop_prop = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: ContractId::generate(),
-        revision: 1,
-        source_device_id: bob.current_identity().await.metadata.device_id,
-        target_device_id: alice.current_identity().await.metadata.device_id,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid_loop.clone(),
+    match exec(
+        &bob,
+        &tok_b,
+        ManagementRequest::ProposeContract {
+            contract_id: None,
+            target_device_id: alice.current_identity().await.metadata.device_id,
+            source_collection_id: col_bob_sub,
             label: "LoopBack".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: Vec::new(),
             max_file_bytes: None,
-            offered_metadata_fields: Vec::new(),
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    match exec(
-        &bob,
-        &tok_b,
-        ManagementRequest::ProposeContract {
-            proposal: loop_prop,
-            local_source_bindings: BTreeMap::from([(mid_loop, col_bob_sub)]),
+            expires_at: None,
         },
     )
     .await
@@ -774,7 +717,7 @@ async fn adr0006_d4_cycle_prevention_setup_guard_and_3hop_runtime_provenance() {
     }
 
     // 3. Cross-peer relay: Bob -> Charlie from `bob_relay` IS ALLOWED!
-    let (cid_bc, col_b_relay, _) = create_active_sync(
+    let (cid_bc, col_b_relay) = create_active_sync(
         &bob,
         &tok_b,
         &charlie,
@@ -790,7 +733,7 @@ async fn adr0006_d4_cycle_prevention_setup_guard_and_3hop_runtime_provenance() {
 
     // 4. Complete 3-hop ring: Charlie -> Alice from `charlie_relay` into `alice_recv`
     // (No single device has a same-peer overlap, so Layer-1 allows setup; Layer-2 breaks the loop!)
-    let (cid_ca, col_c_relay, _) = create_active_sync(
+    let (cid_ca, col_c_relay) = create_active_sync(
         &charlie,
         &tok_c,
         &alice,
@@ -828,7 +771,7 @@ async fn adr0006_d4_cycle_prevention_setup_guard_and_3hop_runtime_provenance() {
     // 5. Intentional re-send from a SEPARATE folder (`bob_manual`) to Alice MUST still work!
     let bob_manual = TempDir::new().unwrap();
     let alice_manual_recv = TempDir::new().unwrap();
-    let (cid_manual, col_bob_manual, _) = create_active_sync(
+    let (cid_manual, col_bob_manual) = create_active_sync(
         &bob,
         &tok_b,
         &alice,
@@ -860,7 +803,7 @@ async fn adr0006_d5_sync_feed_batch_coalescing_and_cursor_pagination() {
 
     let src = TempDir::new().unwrap();
     let dst = TempDir::new().unwrap();
-    let (cid, col, _) = create_active_sync(
+    let (cid, col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -967,7 +910,7 @@ async fn pause_and_resume_preserve_contract_list_order() {
 
     let src1 = TempDir::new().unwrap();
     let dst1 = TempDir::new().unwrap();
-    let (cid1, _, _) = create_active_sync(
+    let (cid1, _) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -985,7 +928,7 @@ async fn pause_and_resume_preserve_contract_list_order() {
 
     let src2 = TempDir::new().unwrap();
     let dst2 = TempDir::new().unwrap();
-    let (cid2, _, _) = create_active_sync(
+    let (cid2, _) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -1018,7 +961,6 @@ async fn pause_and_resume_preserve_contract_list_order() {
         &tok_s,
         ManagementRequest::PauseContract {
             contract_id: cid1.clone(),
-            revision: 1,
         },
     )
     .await;
@@ -1030,7 +972,6 @@ async fn pause_and_resume_preserve_contract_list_order() {
         &tok_s,
         ManagementRequest::ResumeContract {
             contract_id: cid1.clone(),
-            revision: 1,
         },
     )
     .await;
@@ -1045,7 +986,7 @@ async fn unspooled_disappeared_file_retires_to_skipped_missing_with_coalesced_wa
 
     let src = TempDir::new().unwrap();
     let dst = TempDir::new().unwrap();
-    let (cid, col, _) = create_active_sync(
+    let (cid, col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -1086,7 +1027,6 @@ async fn unspooled_disappeared_file_retires_to_skipped_missing_with_coalesced_wa
         ManagementRequest::RunRemoteIngestion {
             target_addr: String::new(),
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -1103,7 +1043,6 @@ async fn unspooled_disappeared_file_retires_to_skipped_missing_with_coalesced_wa
         &tok_s,
         ManagementRequest::GetContractProgress {
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -1121,7 +1060,6 @@ async fn unspooled_disappeared_file_retires_to_skipped_missing_with_coalesced_wa
         &tok_s,
         ManagementRequest::ListDeliveries {
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -1218,7 +1156,6 @@ async fn unspooled_disappeared_file_retires_to_skipped_missing_with_coalesced_wa
         ManagementRequest::RunRemoteIngestion {
             target_addr: String::new(),
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -1260,7 +1197,7 @@ async fn already_committed_deleted_file_emits_no_source_missing_warning() {
 
     let src = TempDir::new().unwrap();
     let dst = TempDir::new().unwrap();
-    let (cid, col, _) = create_active_sync(
+    let (cid, col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -1294,7 +1231,6 @@ async fn already_committed_deleted_file_emits_no_source_missing_warning() {
         ManagementRequest::RunRemoteIngestion {
             target_addr: String::new(),
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -1349,7 +1285,7 @@ async fn default_policies_replace_changed_files_and_rename_renamed_files_without
 
     // Register collection and propose contract with default RenameHandlingPolicy (RenameExisting),
     // approved with RoutingRule::default() (Keep Folders) and collision_policy: None (default Replace).
-    let (cid, col, _mid) = create_active_sync(
+    let (cid, col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -1366,11 +1302,12 @@ async fn default_policies_replace_changed_files_and_rename_renamed_files_without
     // 1. Default RenameHandlingPolicy on proposal is RenameExisting, default CollisionPolicy is Replace
     let pol = receiver
         .store()
-        .list_contract_local_routing_policies(&cid)
+        .get_contract_local_routing_policy(&cid)
         .await
-        .unwrap();
-    assert_eq!(pol[0].collision_policy, CollisionPolicy::Replace);
-    assert_eq!(pol[0].routing_rule.template, "{rel_dir}/{filename}");
+        .unwrap()
+        .expect("local routing policy should exist");
+    assert_eq!(pol.collision_policy, CollisionPolicy::Replace);
+    assert_eq!(pol.routing_rule.template, "{rel_dir}/{filename}");
 
     // 2. Initial sync of nested file keeps original folder structure
     std::fs::create_dir_all(src.path().join("Trips")).unwrap();
@@ -1404,7 +1341,6 @@ async fn default_policies_replace_changed_files_and_rename_renamed_files_without
 
     // 4. Verify RenameHandlingPolicy::RenameExisting renames on receiver with 0 bytes transferred
     let cid_ren = ContractId::generate();
-    let mid_ren = MappingId::new("map_ren").unwrap();
     let src_ren = TempDir::new().unwrap();
     let dst_ren = TempDir::new().unwrap();
     let col_ren = match exec(
@@ -1420,77 +1356,47 @@ async fn default_policies_replace_changed_files_and_rename_renamed_files_without
         ManagementResponse::SourceCollectionRegistered(o) => o.collection_id,
         other => panic!("unexpected register: {other:?}"),
     };
-    let prop_ren = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid_ren.clone(),
-        revision: 1,
-        source_device_id: sender.current_identity().await.metadata.device_id,
-        target_device_id: receiver.current_identity().await.metadata.device_id,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid_ren.clone(),
+    match exec(
+        &sender,
+        &tok_s,
+        ManagementRequest::ProposeContract {
+            contract_id: Some(cid_ren.clone()),
+            target_device_id: receiver.current_identity().await.metadata.device_id,
+            source_collection_id: col_ren.clone(),
             label: "RenameFolder".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::default(),
             include_extensions: Vec::new(),
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    assert_eq!(prop_ren.source_mappings[0].rename_policy, RenameHandlingPolicy::RenameExisting);
-    exec(
-        &sender,
-        &tok_s,
-        ManagementRequest::ProposeContract {
-            proposal: prop_ren.clone(),
-            local_source_bindings: BTreeMap::from([(mid_ren.clone(), col_ren.clone())]),
+            expires_at: None,
         },
     )
-    .await;
+    .await
+    {
+        ManagementResponse::Contract(rec) => {
+            assert_eq!(rec.rename_policy, RenameHandlingPolicy::RenameExisting);
+        }
+        other => panic!("unexpected propose: {other:?}"),
+    }
     exec(
         &sender,
         &tok_s,
         ManagementRequest::SubmitProposalToPeer {
             contract_id: cid_ren.clone(),
-            revision: 1,
         },
     )
     .await;
-    let terms_ren = BTreeMap::from([(
-        mid_ren.clone(),
-        TargetMappingTerms {
-            mapping_id: mid_ren.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-            max_accepted_file_bytes: None,
-        },
-    )]);
     exec(
         &receiver,
         &tok_r,
         ManagementRequest::TargetApproveContract {
-            proposal: prop_ren,
-            target_terms: terms_ren,
-            local_target_endpoints: BTreeMap::from([(
-                mid_ren.clone(),
-                dst_ren.path().to_string_lossy().to_string(),
-            )]),
-            local_routing_rules: BTreeMap::from([(mid_ren, RoutingRule::default())]),
+            contract_id: cid_ren.clone(),
+            destination_root: Some(dst_ren.path().to_string_lossy().to_string()),
+            routing_rule: Some(RoutingRule::default()),
             preset_id: Some("preset_keep_folders".to_string()),
             share_layout_preview_with_sender: false,
             collision_policy: None,
-        },
-    )
-    .await;
-    let _ = exec(
-        &sender,
-        &tok_s,
-        ManagementRequest::SyncAndConfirmContractWithPeer {
-            contract_id: cid_ren.clone(),
-            revision: 1,
+            max_accepted_file_bytes: None,
         },
     )
     .await;
@@ -1563,7 +1469,7 @@ async fn in_place_edit_supersedes_pending_unspooled_delivery_cleanly() {
 
     let src = TempDir::new().unwrap();
     let dst = TempDir::new().unwrap();
-    let (cid, col, _) = create_active_sync(
+    let (cid, col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,
@@ -1612,7 +1518,6 @@ async fn in_place_edit_supersedes_pending_unspooled_delivery_cleanly() {
         ManagementRequest::RunRemoteIngestion {
             target_addr: String::new(),
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -1628,7 +1533,6 @@ async fn in_place_edit_supersedes_pending_unspooled_delivery_cleanly() {
         &tok_s,
         ManagementRequest::GetContractProgress {
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -1666,7 +1570,7 @@ async fn set_contract_alias_persists_validates_and_updates_summaries() {
     pair_bidirectional(&sender, &tok_s, addr_s, &receiver, &tok_r, addr_r).await;
     let src = TempDir::new().unwrap();
     let dst = TempDir::new().unwrap();
-    let (cid, _col, _) = create_active_sync(
+    let (cid, _col) = create_active_sync(
         &sender,
         &tok_s,
         &receiver,

@@ -3,9 +3,8 @@ use super::{
     build_v2_recovery_record, digest_suffixed_variant, non_empty, MigrationEngine,
     MAX_FALLBACK_SCAN_ENTRIES_PER_ROOT,
 };
-use crate::contracts::ContractManager;
 use crate::domain::{
-    ContentDigest, ContractId, CoreError, ErrorCode, MappingId, MigrationItemClassification,
+    ContentDigest, ContractId, CoreError, ErrorCode, MigrationItemClassification,
     MigrationItemState, MigrationJobId, MigrationJobStatus, TargetNamingPolicy,
 };
 use crate::persistence::{MigrationItemRecord, MigrationJobRecord};
@@ -132,16 +131,12 @@ impl MigrationEngine {
     pub async fn record_policy_change(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
         raw_destination_root: Option<&str>,
         preset_id: Option<&str>,
         routing_rule: &RoutingRule,
     ) -> Result<(i64, bool), CoreError> {
         let concrete_root = self.resolve_concrete_root_str(raw_destination_root);
-        let effective_peer_name = if let Some(stored) = self
-            .store
-            .get_latest_contract_revision(contract_id)
-            .await?
+        let effective_peer_name = if let Some(stored) = self.store.get_contract(contract_id).await?
         {
             self.store
                 .get_trusted_peer(&stored.source_device_id)
@@ -153,7 +148,6 @@ impl MigrationEngine {
         self.store
             .record_storage_policy_history_with_peer_if_changed(
                 contract_id,
-                mapping_id,
                 &concrete_root,
                 preset_id,
                 routing_rule,
@@ -217,7 +211,7 @@ impl MigrationEngine {
     ) -> Result<ContractMigrationStatusSummary, CoreError> {
         let stored = self
             .store
-            .get_latest_contract_revision(contract_id)
+            .get_contract(contract_id)
             .await?
             .ok_or_else(|| {
                 CoreError::new(
@@ -225,7 +219,6 @@ impl MigrationEngine {
                     format!("Contract {contract_id} not found"),
                 )
             })?;
-        let doc = ContractManager::parse_stored_document(&stored)?;
         let peer_name = self
             .store
             .get_trusted_peer(&stored.source_device_id)
@@ -237,63 +230,28 @@ impl MigrationEngine {
             .list_active_archive_entries_for_contract(contract_id)
             .await?;
 
-        // Resolve active policy for each mapping in this contract (seeding history if missing).
-        struct ActiveMappingPolicy {
-            target_root: String,
-            policy_seq: i64,
-            routing_rule: RoutingRule,
-            naming_policy: TargetNamingPolicy,
-            sync_name: Option<String>,
-        }
-
-        let mut active_policies: HashMap<MappingId, ActiveMappingPolicy> = HashMap::new();
-        let mut primary_target_root = self.default_archive_root_string();
-        let mut primary_policy_seq = 0i64;
-
-        for m in &doc.source_mappings {
-            let target_root = self
-                .resolve_active_destination_root(contract_id, &m.mapping_id)
-                .await?;
-            let local_pol = self
-                .store
-                .get_contract_local_routing_policy(contract_id, &m.mapping_id)
-                .await?;
-            let terms = doc.target_terms.get(&m.mapping_id);
-            let routing_rule = local_pol
-                .as_ref()
-                .map(|p| p.routing_rule.clone())
-                .or_else(|| terms.and_then(|t| t.routing_rule.clone()))
-                .unwrap_or_default();
-            let preset_id = local_pol.as_ref().and_then(|p| p.preset_id.clone());
-            let (policy_seq, _) = self
-                .store
-                .record_storage_policy_history_with_peer_if_changed(
-                    contract_id,
-                    &m.mapping_id,
-                    &target_root,
-                    preset_id.as_deref(),
-                    &routing_rule,
-                    peer_name.as_deref(),
-                )
-                .await?;
-            let naming_policy = terms
-                .map(|t| t.naming_policy.clone())
-                .unwrap_or_default();
-            if primary_policy_seq == 0 {
-                primary_target_root = target_root.clone();
-                primary_policy_seq = policy_seq;
-            }
-            active_policies.insert(
-                m.mapping_id.clone(),
-                ActiveMappingPolicy {
-                    target_root,
-                    policy_seq,
-                    routing_rule,
-                    naming_policy,
-                    sync_name: Some(m.label.clone()),
-                },
-            );
-        }
+        let target_root = self.resolve_active_destination_root(contract_id).await?;
+        let local_pol = self
+            .store
+            .get_contract_local_routing_policy(contract_id)
+            .await?;
+        let routing_rule = local_pol
+            .as_ref()
+            .map(|p| p.routing_rule.clone())
+            .unwrap_or_default();
+        let preset_id = local_pol.as_ref().and_then(|p| p.preset_id.clone());
+        let (policy_seq, _) = self
+            .store
+            .record_storage_policy_history_with_peer_if_changed(
+                contract_id,
+                &target_root,
+                preset_id.as_deref(),
+                &routing_rule,
+                peer_name.as_deref(),
+            )
+            .await?;
+        let naming_policy = TargetNamingPolicy::default();
+        let sync_name = Some(stored.effective_sync_name().to_string());
 
         // If 0 committed entries, mark any previous open jobs superseded and return clean in_sync.
         if entries.is_empty() {
@@ -305,8 +263,8 @@ impl MigrationEngine {
             let job = MigrationJobRecord {
                 job_id: MigrationJobId::generate(),
                 contract_id: contract_id.clone(),
-                target_policy_seq: primary_policy_seq,
-                target_destination_root: primary_target_root,
+                target_policy_seq: policy_seq,
+                target_destination_root: target_root,
                 status: MigrationJobStatus::Completed,
                 total_entries: 0,
                 already_in_place_count: 0,
@@ -329,30 +287,15 @@ impl MigrationEngine {
             return Ok(ContractMigrationStatusSummary::from_job(&job));
         }
 
-        // Preload collision indexes per distinct target root (excluding this contract's own relocating rows).
-        let mut collision_indexes: HashMap<String, MigrationCollisionIndex> = HashMap::new();
-        for pol in active_policies.values() {
-            if !collision_indexes.contains_key(&pol.target_root) {
-                let existing = self
-                    .store
-                    .list_archive_path_digests_for_root_excluding_contract(
-                        &pol.target_root,
-                        contract_id,
-                    )
-                    .await?;
-                collision_indexes.insert(
-                    pol.target_root.clone(),
-                    MigrationCollisionIndex::from_entries(existing),
-                );
-            }
-        }
+        // Preload collision index for target root (excluding this contract's own relocating rows).
+        let existing_paths = self
+            .store
+            .list_archive_path_digests_for_root_excluding_contract(&target_root, contract_id)
+            .await?;
+        let mut collision_index = MigrationCollisionIndex::from_entries(existing_paths);
 
-        // Cache policy histories per mapping, lazy fallback indexes, and resolved TargetAdapters
-        // so validating thousands of entries doesn't repeat SAF `/target/check` HTTP calls per file.
-        let mut histories_by_mapping: HashMap<
-            MappingId,
-            Vec<crate::persistence::StoragePolicyHistoryRecord>,
-        > = HashMap::new();
+        // Load policy history once, plus lazy fallback indexes and resolved TargetAdapters.
+        let history = self.store.list_storage_policy_history(contract_id).await?;
         let mut fallback_indexes: HashMap<String, RootFallbackIndex> = HashMap::new();
         let mut adapter_cache: HashMap<String, Arc<dyn TargetAdapter>> = HashMap::new();
 
@@ -368,30 +311,9 @@ impl MigrationEngine {
         let mut bytes_total = 0u64;
 
         for entry in &entries {
-            let Some(pol) = active_policies.get(&entry.mapping_id) else {
-                unroutable_count += 1;
-                items.push(MigrationItemRecord {
-                    job_id: job_id.clone(),
-                    archive_entry_id: entry.archive_entry_id.clone(),
-                    classification: MigrationItemClassification::Unroutable,
-                    state: MigrationItemState::SkippedUnroutable,
-                    source_root: non_empty(&entry.storage_root),
-                    source_rel_path: non_empty(&entry.routed_relative_path),
-                    target_root: primary_target_root.clone(),
-                    target_rel_path: entry.routed_relative_path.clone(),
-                    resolved_target_rel_path: None,
-                    byte_len: entry.byte_len,
-                    content_digest: entry.content_digest.clone(),
-                    keep_source_copy: false,
-                    error_message: Some("Mapping no longer present in active contract".to_string()),
-                    updated_at: now,
-                });
-                continue;
-            };
-
             let routing_decision = evaluate_routing(
-                &pol.routing_rule,
-                &pol.naming_policy,
+                &routing_rule,
+                &naming_policy,
                 &RoutingInput {
                     source_relative_path: &entry.source_relative_path,
                     content_digest: &entry.content_digest,
@@ -400,7 +322,7 @@ impl MigrationEngine {
                     context: RoutingContext {
                         peer_name: peer_name.as_deref(),
                         peer_id: Some(entry.source_device_id.as_str()),
-                        sync_name: pol.sync_name.as_deref(),
+                        sync_name: sync_name.as_deref(),
                         sync_id: Some(entry.contract_id.as_str()),
                     },
                     file_type_mappings: &file_types,
@@ -421,7 +343,7 @@ impl MigrationEngine {
                         state: MigrationItemState::SkippedUnroutable,
                         source_root: non_empty(&entry.storage_root),
                         source_rel_path: non_empty(&entry.routed_relative_path),
-                        target_root: pol.target_root.clone(),
+                        target_root: target_root.clone(),
                         target_rel_path: entry.routed_relative_path.clone(),
                         resolved_target_rel_path: None,
                         byte_len: entry.byte_len,
@@ -434,20 +356,17 @@ impl MigrationEngine {
                 }
             };
 
-            let cidx = collision_indexes
-                .get_mut(&pol.target_root)
-                .expect("preloaded collision index");
             let expected_rel = allocate_collision_safe_path(
                 &base_expected_rel,
                 &entry.content_digest,
                 entry.archive_entry_id.as_str(),
-                &pol.naming_policy,
-                |cand| cidx.has_conflict(cand, &entry.content_digest, &pol.naming_policy),
+                &naming_policy,
+                |cand| collision_index.has_conflict(cand, &entry.content_digest, &naming_policy),
             )?;
-            cidx.record_planned(expected_rel.clone(), entry.content_digest.clone());
+            collision_index.record_planned(expected_rel.clone(), entry.content_digest.clone());
 
             let target_adapter = self
-                .resolve_cached_adapter(&mut adapter_cache, &pol.target_root)
+                .resolve_cached_adapter(&mut adapter_cache, &target_root)
                 .await?;
 
             // Tier 1: fast check at expected target path (works for both POSIX and Android SAF)
@@ -457,11 +376,11 @@ impl MigrationEngine {
 
             if let Some(st) = target_adapter.stat_published(&expected_rel).await? {
                 if !st.is_symlink && st.is_regular_file && st.byte_len == entry.byte_len {
-                    let ledger_same_root = entry.storage_root == pol.target_root;
+                    let ledger_same_root = entry.storage_root == target_root;
                     let ledger_equiv_path = paths_equivalent_under_policy(
                         &entry.routed_relative_path,
                         &expected_rel,
-                        &pol.naming_policy,
+                        &naming_policy,
                     );
                     if ledger_same_root && ledger_equiv_path && entry.routed_relative_path != expected_rel {
                         // Case-only change (e.g., Photo/a.jpg -> PHOTO/a.jpg on case-insensitive FS)
@@ -473,14 +392,14 @@ impl MigrationEngine {
                         .await?
                     {
                         is_in_place = true;
-                        // Reconcile ledger & v2 sidecar if ledger pointed elsewhere or lacked policy_seq.
+                        // Reconcile ledger & sidecar if ledger pointed elsewhere or lacked policy_seq.
                         if !ledger_same_root
                             || entry.routed_relative_path != expected_rel
-                            || entry.policy_seq != Some(pol.policy_seq)
+                            || entry.policy_seq != Some(policy_seq)
                         {
                             let rec = build_v2_recovery_record(
                                 entry,
-                                &pol.target_root,
+                                &target_root,
                                 &expected_rel,
                                 entry.migrated_at,
                                 entry.refreshed_at,
@@ -490,9 +409,9 @@ impl MigrationEngine {
                                     .store
                                     .reconcile_in_place_entry_ledger(
                                         &entry.archive_entry_id,
-                                        &pol.target_root,
+                                        &target_root,
                                         &expected_rel,
-                                        pol.policy_seq,
+                                        policy_seq,
                                         &rec_ref,
                                     )
                                     .await;
@@ -513,9 +432,9 @@ impl MigrationEngine {
                     archive_entry_id: entry.archive_entry_id.clone(),
                     classification: MigrationItemClassification::AlreadyInPlace,
                     state: MigrationItemState::Completed,
-                    source_root: Some(pol.target_root.clone()),
+                    source_root: Some(target_root.clone()),
                     source_rel_path: Some(expected_rel.clone()),
-                    target_root: pol.target_root.clone(),
+                    target_root: target_root.clone(),
                     target_rel_path: expected_rel.clone(),
                     resolved_target_rel_path: Some(expected_rel),
                     byte_len: entry.byte_len,
@@ -528,19 +447,6 @@ impl MigrationEngine {
             }
 
             // Tier 2: locate verified source copy across ledger -> policy history -> bounded fallback
-            let history = if let Some(h) = histories_by_mapping.get(&entry.mapping_id) {
-                h
-            } else {
-                let loaded = self
-                    .store
-                    .list_storage_policy_history(contract_id, &entry.mapping_id)
-                    .await?;
-                histories_by_mapping.insert(entry.mapping_id.clone(), loaded);
-                histories_by_mapping
-                    .get(&entry.mapping_id)
-                    .expect("inserted")
-            };
-
             let mut candidates: Vec<(String, String)> = Vec::new();
             let mut seen_candidates: BTreeSet<(String, String)> = BTreeSet::new();
             let mut push_candidate = |root: String, rel: String| {
@@ -564,14 +470,14 @@ impl MigrationEngine {
             if !entry.storage_root.is_empty() {
                 historical_roots.insert(entry.storage_root.clone());
             }
-            for h in history {
+            for h in &history {
                 historical_roots.insert(h.destination_root.clone());
                 if let Ok(RoutingDecision::Routed {
                     routed_relative_path: h_rel,
                     ..
                 }) = evaluate_routing(
                     &h.routing_rule,
-                    &pol.naming_policy,
+                    &naming_policy,
                     &RoutingInput {
                         source_relative_path: &entry.source_relative_path,
                         content_digest: &entry.content_digest,
@@ -583,7 +489,7 @@ impl MigrationEngine {
                                 .as_deref()
                                 .or(peer_name.as_deref()),
                             peer_id: Some(entry.source_device_id.as_str()),
-                            sync_name: pol.sync_name.as_deref(),
+                            sync_name: sync_name.as_deref(),
                             sync_id: Some(entry.contract_id.as_str()),
                         },
                         file_type_mappings: &file_types,
@@ -631,7 +537,6 @@ impl MigrationEngine {
                     }
                     if let Some(idx) = fallback_indexes.get(h_root) {
                         if let Some(matching_len_paths) = idx.by_len.get(&entry.byte_len) {
-                            // Prioritize matching filename first, then any matching-size file in the root.
                             let mut prioritized: Vec<&String> = Vec::new();
                             let mut others: Vec<&String> = Vec::new();
                             for p in matching_len_paths {
@@ -699,7 +604,7 @@ impl MigrationEngine {
                     state: MigrationItemState::Planned,
                     source_root: Some(src_root),
                     source_rel_path: Some(src_rel),
-                    target_root: pol.target_root.clone(),
+                    target_root: target_root.clone(),
                     target_rel_path: expected_rel,
                     resolved_target_rel_path: None,
                     byte_len: entry.byte_len,
@@ -717,7 +622,7 @@ impl MigrationEngine {
                     state: MigrationItemState::SkippedMissing,
                     source_root: non_empty(&entry.storage_root),
                     source_rel_path: non_empty(&entry.routed_relative_path),
-                    target_root: pol.target_root.clone(),
+                    target_root: target_root.clone(),
                     target_rel_path: expected_rel,
                     resolved_target_rel_path: None,
                     byte_len: entry.byte_len,
@@ -774,8 +679,8 @@ impl MigrationEngine {
         let job = MigrationJobRecord {
             job_id,
             contract_id: contract_id.clone(),
-            target_policy_seq: primary_policy_seq,
-            target_destination_root: primary_target_root,
+            target_policy_seq: policy_seq,
+            target_destination_root: target_root,
             status,
             total_entries: entries.len() as u64,
             already_in_place_count,

@@ -4,16 +4,13 @@ use orcsync_core::archive::{
     ArchiveManager, DeliveryManifestOffer, ManifestAdmissionOutcome,
 };
 use orcsync_core::contracts::{
-    ContractDocument, ContractManager, ReceivingCapabilityManifest, SourceMappingOffer,
-    TargetMappingTerms, CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
+    validate_protocol_version, ContractManager, ContractProposal, CURRENT_PROTOCOL_VERSION,
 };
 use orcsync_core::domain::{
-    canonical_json_digest, canonical_json_string, AvailabilityState, BackoffPolicy,
-    CollectionId, ContentDigest, ContractId, ContractState, CoreError, DeliveryId, DeliveryState,
-    DeviceId, DurabilityGuarantee, ErrorCode, ErrorDisposition, MappingId,
-    MetadataFieldValue, MetadataProvenance,
-    PreservedTimestamp, PublicationState, RenameHandlingPolicy, ScanOutcome, SelectionStartMode,
-    TargetNamingPolicy, VersionId,
+    AvailabilityState, BackoffPolicy, CollectionId, ContentDigest, ContractId, ContractState,
+    CoreError, DeliveryId, DeliveryState, DeviceId, ErrorCode, ErrorDisposition,
+    MetadataFieldValue, MetadataProvenance, PreservedTimestamp, PublicationState,
+    RenameHandlingPolicy, ScanOutcome, SelectionStartMode, VersionId,
 };
 use orcsync_core::identity::IdentityManager;
 use orcsync_core::management::{
@@ -41,82 +38,60 @@ mod common;
 
 use common::{build_test_jpeg_with_exif, build_test_mp4_with_mvhd};
 
-fn default_contract_document(
+fn default_contract_proposal(
     contract_id: ContractId,
-    revision: u64,
     source_dev: DeviceId,
     target_dev: DeviceId,
-    mapping_id: MappingId,
     selection_start_mode: SelectionStartMode,
     rename_policy: RenameHandlingPolicy,
-) -> (ContractDocument, BTreeMap<MappingId, TargetMappingTerms>) {
-    let offer = SourceMappingOffer {
-        mapping_id: mapping_id.clone(),
+) -> ContractProposal {
+    ContractProposal {
+        protocol_version: CURRENT_PROTOCOL_VERSION,
+        contract_id,
+        source_device_id: source_dev,
+        target_device_id: target_dev,
         label: "Camera Roll".to_string(),
         selection_start_mode,
         rename_policy,
         include_extensions: Vec::new(),
         max_file_bytes: None,
-        offered_metadata_fields: vec![
-            "exif.capture_time".to_string(),
-            "media.creation_time".to_string(),
-            "fs.mtime".to_string(),
-        ],
-    };
-
-    let mut guarantees = BTreeSet::new();
-    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-
-    let terms = TargetMappingTerms {
-        mapping_id: mapping_id.clone(),
-        routing_rule: Some(RoutingRule::default()),
-        naming_policy: TargetNamingPolicy::default(),
-        required_guarantees: guarantees,
-        max_accepted_file_bytes: Some(1024 * 1024 * 1024),
-    };
-
-    let mut terms_map = BTreeMap::new();
-    terms_map.insert(mapping_id, terms);
-
-    let doc = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id,
-        revision,
-        source_device_id: source_dev,
-        target_device_id: target_dev,
         expires_at: None,
-        source_mappings: vec![offer],
-        target_terms: BTreeMap::new(),
-    };
-
-    (doc, terms_map)
+    }
 }
 
 #[tokio::test]
-async fn test_rfc8785_canonical_json_and_error_backoff_policies() {
-    // Verify field ordering independence under RFC 8785 JCS
-    let v1: serde_json::Value = serde_json::from_str(
-        r#"{"z": 10, "a": {"d": true, "b": "hello\nworld"}, "m": [3, 2, 1]}"#,
-    )
-    .unwrap();
-    let v2: serde_json::Value = serde_json::from_str(
-        r#"{"m": [3, 2, 1], "a": {"b": "hello\nworld", "d": true}, "z": 10}"#,
-    )
-    .unwrap();
-
-    let c1 = canonical_json_string(&v1).unwrap();
-    let c2 = canonical_json_string(&v2).unwrap();
-    assert_eq!(c1, c2);
-    assert_eq!(
-        c1,
-        r#"{"a":{"b":"hello\nworld","d":true},"m":[3,2,1],"z":10}"#
+async fn test_protocol_v2_proposal_validation_digest_and_error_backoff_policies() {
+    // Verify Protocol v2 flat ContractProposal validation invariants (ADR-0009)
+    let src = DeviceId::generate();
+    let tgt = DeviceId::generate();
+    let valid = default_contract_proposal(
+        ContractId::generate(),
+        src.clone(),
+        tgt.clone(),
+        SelectionStartMode::IncludeExisting,
+        RenameHandlingPolicy::CreateNewEntry,
     );
+    valid.validate().unwrap();
+
+    let mut wrong_version = valid.clone();
+    wrong_version.protocol_version = 1;
     assert_eq!(
-        canonical_json_digest(&v1).unwrap(),
-        canonical_json_digest(&v2).unwrap()
+        wrong_version.validate().unwrap_err().code,
+        ErrorCode::UnsupportedCapability
+    );
+
+    let mut same_device = valid.clone();
+    same_device.target_device_id = src;
+    assert_eq!(
+        same_device.validate().unwrap_err().code,
+        ErrorCode::ValidationError
+    );
+
+    let mut empty_label = valid;
+    empty_label.label = "   ".to_string();
+    assert_eq!(
+        empty_label.validate().unwrap_err().code,
+        ErrorCode::ValidationError
     );
 
     // Verify DigestAlgorithm explicit prefix validation
@@ -214,7 +189,7 @@ async fn test_sqlite_migrations_tamper_protection_and_constraints() {
     let reopened = PersistenceStore::open(&db_path).await.unwrap();
     let val: Option<String> = reopened.get_node_setting("sample_key").await.unwrap();
     assert_eq!(val.as_deref(), Some("preserved_value"));
-    assert_eq!(MIGRATIONS.len(), 11);
+    assert_eq!(MIGRATIONS.len(), 12);
 }
 
 #[tokio::test]
@@ -285,48 +260,38 @@ async fn test_local_vertical_slice_source_deletion_guarantee_and_rename_policies
     let target_dev = DeviceId::generate();
     let col_id = CollectionId::generate();
     let contract_id = ContractId::generate();
-    let mapping_id = MappingId::generate();
 
     store
         .register_source_collection(&col_id, "Photos", "local_filesystem_source")
         .await
         .unwrap();
 
-    // Negotiate and activate bilateral contract
+    // Protocol v2 2-step bilateral contract handshake
     let cm = ContractManager::new(store.clone());
-    let (proposal, terms) = default_contract_document(
+    let proposal = default_contract_proposal(
         contract_id.clone(),
-        1,
         source_dev.clone(),
         target_dev.clone(),
-        mapping_id.clone(),
         SelectionStartMode::IncludeExisting,
         RenameHandlingPolicy::CreateNewEntry,
     );
-    let mut src_bindings = BTreeMap::new();
-    src_bindings.insert(mapping_id.clone(), col_id.clone());
-    cm.propose_contract_revision(&proposal, &src_bindings, "user")
+    cm.propose_contract(&proposal, &col_id, "user")
         .await
         .unwrap();
-
-    let mut tgt_endpoints = BTreeMap::new();
-    tgt_endpoints.insert(mapping_id.clone(), "default".to_string());
-    let caps = ReceivingCapabilityManifest::default();
-    let (completed_doc, approved_rev) = cm
-        .target_approve_revision(proposal, terms, &tgt_endpoints, &caps, "user")
+    let approved = cm
+        .target_approve_contract(
+            &contract_id,
+            "default",
+            &RoutingRule::default(),
+            None,
+            false,
+            None,
+            Some(1024 * 1024 * 1024),
+            "user",
+        )
         .await
         .unwrap();
-    cm.source_confirm_revision(&completed_doc, &approved_rev.document_digest, &caps, "user")
-        .await
-        .unwrap();
-    cm.target_activate_confirmed_revision(
-        &contract_id,
-        1,
-        &approved_rev.document_digest,
-        "user",
-    )
-    .await
-    .unwrap();
+    assert_eq!(approved.state, ContractState::Active);
 
     // Write JPEG with EXIF into source
     let jpeg_bytes = build_test_jpeg_with_exif("2026:11:15 10:20:30", "+00:00", "Canon R5");
@@ -352,7 +317,7 @@ async fn test_local_vertical_slice_source_deletion_guarantee_and_rename_policies
     .await
     .unwrap();
     let run_summary = transfer
-        .run_local_ingestion(&contract_id, 1, &archive, 1024, &cancel)
+        .run_local_ingestion(&contract_id, &archive, 1024, &cancel)
         .await
         .unwrap();
     assert_eq!(run_summary.deliveries_committed, 1);
@@ -456,48 +421,50 @@ async fn test_end_to_end_mtls_remote_ingestion_resumability_and_lost_ack() {
     .await
     .unwrap();
 
-    // Negotiate contract on both source and target
+    // Protocol v2 2-step contract handshake on both source and target
     let contract_id = ContractId::generate();
-    let mapping_id = MappingId::generate();
-    let (proposal, terms) = default_contract_document(
+    let proposal = default_contract_proposal(
         contract_id.clone(),
-        1,
         source_identity.metadata.device_id.clone(),
         target_identity.metadata.device_id.clone(),
-        mapping_id.clone(),
         SelectionStartMode::IncludeExisting,
         RenameHandlingPolicy::CreateNewEntry,
     );
 
     let src_cm = ContractManager::new(source_store.clone());
     let tgt_cm = ContractManager::new(target_store.clone());
-    let mut src_bindings = BTreeMap::new();
-    src_bindings.insert(mapping_id.clone(), col_id.clone());
     src_cm
-        .propose_contract_revision(&proposal, &src_bindings, "admin")
-        .await
-        .unwrap();
-
-    let mut tgt_endpoints = BTreeMap::new();
-    tgt_endpoints.insert(mapping_id.clone(), "default".to_string());
-    let caps = ReceivingCapabilityManifest::default();
-    let (completed_doc, approved_rev) = tgt_cm
-        .target_approve_revision(proposal, terms, &tgt_endpoints, &caps, "admin")
-        .await
-        .unwrap();
-    src_cm
-        .source_confirm_revision(&completed_doc, &approved_rev.document_digest, &caps, "admin")
+        .propose_contract(&proposal, &col_id, "admin")
         .await
         .unwrap();
     tgt_cm
-        .target_activate_confirmed_revision(
+        .record_inbound_proposal(&proposal, "admin")
+        .await
+        .unwrap();
+    let tgt_approved = tgt_cm
+        .target_approve_contract(
             &contract_id,
-            1,
-            &approved_rev.document_digest,
+            "default",
+            &RoutingRule::default(),
+            None,
+            false,
+            None,
+            Some(1024 * 1024 * 1024),
             "admin",
         )
         .await
         .unwrap();
+    assert_eq!(tgt_approved.state, ContractState::Active);
+    let src_active = src_cm
+        .source_accept_contract(
+            &contract_id,
+            &target_identity.metadata.device_id,
+            None,
+            "admin",
+        )
+        .await
+        .unwrap();
+    assert_eq!(src_active.state, ContractState::Active);
 
     // Start mTLS target peer server
     let tgt_adapter = Arc::new(LocalFilesystemTargetAdapter::with_default_desktop_capabilities(
@@ -509,7 +476,6 @@ async fn test_end_to_end_mtls_remote_ingestion_resumability_and_lost_ack() {
         target_store.clone(),
         target_id_mgr.clone(),
         tgt_archive.clone(),
-        caps,
         1024,
     );
     let (target_addr, _server_handle) = peer_server
@@ -533,7 +499,6 @@ async fn test_end_to_end_mtls_remote_ingestion_resumability_and_lost_ack() {
             &source_identity,
             target_addr,
             &contract_id,
-            1,
             &cancel,
         )
         .await
@@ -555,7 +520,6 @@ async fn test_end_to_end_mtls_remote_ingestion_resumability_and_lost_ack() {
             &source_identity,
             target_addr,
             &contract_id,
-            1,
             &cancel,
         )
         .await
@@ -565,7 +529,7 @@ async fn test_end_to_end_mtls_remote_ingestion_resumability_and_lost_ack() {
     // Target now has 1 committed entry, but source still sees delivery as Pending (Guarantee #6)!
     assert_eq!(target_store.list_archive_entries().await.unwrap().len(), 1);
     let src_prog_before = source_store
-        .compute_contract_progress(&contract_id, 1)
+        .compute_contract_progress(&contract_id)
         .await
         .unwrap();
     assert_eq!(src_prog_before.committed_count, 0);
@@ -577,7 +541,6 @@ async fn test_end_to_end_mtls_remote_ingestion_resumability_and_lost_ack() {
             &source_identity,
             target_addr,
             &contract_id,
-            1,
             &cancel,
         )
         .await
@@ -589,7 +552,7 @@ async fn test_end_to_end_mtls_remote_ingestion_resumability_and_lost_ack() {
     let final_catalog = target_store.list_archive_entries().await.unwrap();
     assert_eq!(final_catalog.len(), 1);
     let src_prog_after = source_store
-        .compute_contract_progress(&contract_id, 1)
+        .compute_contract_progress(&contract_id)
         .await
         .unwrap();
     assert_eq!(src_prog_after.committed_count, 1);
@@ -605,29 +568,33 @@ async fn test_publication_fault_injection_crash_recovery_and_catalog_rebuild() {
     let source_dev = DeviceId::generate();
     let target_dev = DeviceId::generate();
     let contract_id = ContractId::generate();
-    let mapping_id = MappingId::generate();
 
-    // Activate contract on target
+    // Activate contract on target via Protocol v2
     let cm = ContractManager::new(store.clone());
-    let (proposal, terms) = default_contract_document(
+    let proposal = default_contract_proposal(
         contract_id.clone(),
-        1,
         source_dev.clone(),
         target_dev.clone(),
-        mapping_id.clone(),
         SelectionStartMode::IncludeExisting,
         RenameHandlingPolicy::CreateNewEntry,
     );
-    let mut tgt_endpoints = BTreeMap::new();
-    tgt_endpoints.insert(mapping_id.clone(), "default".to_string());
-    let caps = ReceivingCapabilityManifest::default();
-    let (_, approved) = cm
-        .target_approve_revision(proposal, terms, &tgt_endpoints, &caps, "admin")
+    cm.record_inbound_proposal(&proposal, "admin")
         .await
         .unwrap();
-    cm.target_activate_confirmed_revision(&contract_id, 1, &approved.document_digest, "admin")
+    let approved = cm
+        .target_approve_contract(
+            &contract_id,
+            "default",
+            &RoutingRule::default(),
+            None,
+            false,
+            None,
+            Some(1024 * 1024 * 1024),
+            "admin",
+        )
         .await
         .unwrap();
+    assert_eq!(approved.state, ContractState::Active);
 
     let tgt_adapter = Arc::new(LocalFilesystemTargetAdapter::with_default_desktop_capabilities(
         archive_dir.path(),
@@ -655,9 +622,6 @@ async fn test_publication_fault_injection_crash_recovery_and_catalog_rebuild() {
         captured_version_id: VersionId::generate(),
         source_device_id: source_dev.clone(),
         contract_id: contract_id.clone(),
-        contract_revision: 1,
-        contract_digest: approved.document_digest.clone(),
-        mapping_id: mapping_id.clone(),
         source_relative_path: "docs/spec.txt".to_string(),
         byte_len: content.len() as u64,
         content_digest: digest.clone(),
@@ -894,38 +858,26 @@ async fn test_android_saf_source_bounded_session_and_out_of_order_watermarks() {
 
     // Create active contract and plan deliveries
     let contract_id = ContractId::generate();
-    let mapping_id = MappingId::generate();
     let src_dev = agent.current_identity().await.metadata.device_id;
     let tgt_dev = DeviceId::generate();
-    let (proposal, terms) = default_contract_document(
+    let proposal = default_contract_proposal(
         contract_id.clone(),
-        1,
         src_dev,
-        tgt_dev,
-        mapping_id.clone(),
+        tgt_dev.clone(),
         SelectionStartMode::IncludeExisting,
         RenameHandlingPolicy::CreateNewEntry,
     );
     let cm = ContractManager::new(store.clone());
-    let mut src_bindings = BTreeMap::new();
-    src_bindings.insert(mapping_id.clone(), col_id.clone());
-    cm.propose_contract_revision(&proposal, &src_bindings, "user")
+    cm.propose_contract(&proposal, &col_id, "user")
         .await
         .unwrap();
-    let mut tgt_ep = BTreeMap::new();
-    tgt_ep.insert(mapping_id, "default".to_string());
-    let caps = ReceivingCapabilityManifest::default();
-    let (completed, approved) = cm
-        .target_approve_revision(proposal, terms, &tgt_ep, &caps, "user")
-        .await
-        .unwrap();
-    cm.source_confirm_revision(&completed, &approved.document_digest, &caps, "user")
+    cm.source_accept_contract(&contract_id, &tgt_dev, None, "user")
         .await
         .unwrap();
 
     let planned = agent
         .transfer_engine()
-        .plan_deliveries_for_contract(&contract_id, 1)
+        .plan_deliveries_for_contract(&contract_id)
         .await
         .unwrap();
     assert_eq!(planned.len(), 2);
@@ -951,7 +903,7 @@ async fn test_android_saf_source_bounded_session_and_out_of_order_watermarks() {
 
     // Contiguous watermark must still be 0 because d1 is still Pending (Section 8)!
     let prog_partial = store
-        .compute_contract_progress(&contract_id, 1)
+        .compute_contract_progress(&contract_id)
         .await
         .unwrap();
     assert_eq!(prog_partial.committed_count, 1);
@@ -974,7 +926,7 @@ async fn test_android_saf_source_bounded_session_and_out_of_order_watermarks() {
         .unwrap();
 
     let prog_complete = store
-        .compute_contract_progress(&contract_id, 1)
+        .compute_contract_progress(&contract_id)
         .await
         .unwrap();
     assert_eq!(prog_complete.committed_count, 2);
@@ -1119,7 +1071,7 @@ async fn test_management_ipc_auth_scopes_revocation_and_malformed_frames() {
 }
 
 #[tokio::test]
-async fn test_contract_from_activation_capability_revalidation_revocation_and_spool_protection() {
+async fn test_contract_from_activation_protocol_v2_policy_revocation_and_spool_protection() {
     let src_dir = TempDir::new().unwrap();
     let spool_dir = TempDir::new().unwrap();
     let archive_dir = TempDir::new().unwrap();
@@ -1147,42 +1099,48 @@ async fn test_contract_from_activation_capability_revalidation_revocation_and_sp
     .await
     .unwrap();
 
+    // Protocol v2 version guard rejects mismatched protocol versions (ADR-0009)
+    let ver_err = validate_protocol_version(1).unwrap_err();
+    assert_eq!(ver_err.code, ErrorCode::UnsupportedCapability);
+
     // Create a contract configured with `SelectionStartMode::FromActivation` and `RenameHandlingPolicy::ProvenanceEventOnly`
     let contract_id = ContractId::generate();
-    let mapping_id = MappingId::generate();
     let src_dev = DeviceId::generate();
     let tgt_dev = DeviceId::generate();
-    let (proposal, terms) = default_contract_document(
+    let proposal = default_contract_proposal(
         contract_id.clone(),
-        1,
-        src_dev,
-        tgt_dev,
-        mapping_id.clone(),
+        src_dev.clone(),
+        tgt_dev.clone(),
         SelectionStartMode::FromActivation,
         RenameHandlingPolicy::ProvenanceEventOnly,
     );
 
     let cm = ContractManager::new(store.clone());
-    let mut src_bindings = BTreeMap::new();
-    src_bindings.insert(mapping_id.clone(), col_id.clone());
-    cm.propose_contract_revision(&proposal, &src_bindings, "user")
+    cm.propose_contract(&proposal, &col_id, "user")
         .await
         .unwrap();
-    let mut tgt_ep = BTreeMap::new();
-    tgt_ep.insert(mapping_id.clone(), "default".to_string());
-    let caps = ReceivingCapabilityManifest::default();
-    let (completed, approved) = cm
-        .target_approve_revision(proposal, terms, &tgt_ep, &caps, "user")
+    // Source activates contract (snapshots `activated_at_seq_no` at current journal watermark)
+    cm.source_accept_contract(&contract_id, &tgt_dev, None, "user")
         .await
         .unwrap();
-    cm.source_confirm_revision(&completed, &approved.document_digest, &caps, "user")
-        .await
-        .unwrap();
+    // Receiver sets private local `max_accepted_file_bytes` cap (4 bytes)
+    cm.target_approve_contract(
+        &contract_id,
+        "default",
+        &RoutingRule::default(),
+        None,
+        false,
+        None,
+        Some(4),
+        "user",
+    )
+    .await
+    .unwrap();
 
     let transfer = TransferEngine::new(store.clone(), obs.clone());
     // Pre-existing file captured before activation must NOT be planned when `FromActivation` is set!
     let planned_initial = transfer
-        .plan_deliveries_for_contract(&contract_id, 1)
+        .plan_deliveries_for_contract(&contract_id)
         .await
         .unwrap();
     assert_eq!(planned_initial.len(), 0);
@@ -1201,11 +1159,46 @@ async fn test_contract_from_activation_capability_revalidation_revocation_and_sp
     .unwrap();
 
     let planned_post = transfer
-        .plan_deliveries_for_contract(&contract_id, 1)
+        .plan_deliveries_for_contract(&contract_id)
         .await
         .unwrap();
     assert_eq!(planned_post.len(), 1);
     assert_eq!(planned_post[0].source_relative_path, "post_activation.txt");
+
+    // Receiver-local max_accepted_file_bytes (4 bytes) rejects oversized delivery ("new-data" = 8 bytes)
+    let archive = ArchiveManager::new(
+        store.clone(),
+        Arc::new(LocalFilesystemTargetAdapter::with_default_desktop_capabilities(
+            archive_dir.path(),
+        )),
+    );
+    let oversized_offer = DeliveryManifestOffer {
+        delivery_id: planned_post[0].delivery_id.clone(),
+        captured_version_id: planned_post[0].version_id.clone(),
+        source_device_id: src_dev,
+        contract_id: contract_id.clone(),
+        source_relative_path: planned_post[0].source_relative_path.clone(),
+        byte_len: planned_post[0].byte_len,
+        content_digest: planned_post[0].content_digest.clone(),
+        metadata: planned_post[0].metadata.clone(),
+        refresh_request_id: None,
+        replaces_archive_entry_id: None,
+        provenance_hops: Vec::new(),
+        rename_from_delivery_id: None,
+    };
+    let admission = archive
+        .admit_delivery_offer(&oversized_offer, 1024)
+        .await
+        .unwrap();
+    match admission {
+        ManifestAdmissionOutcome::Rejected { reason } => {
+            assert!(
+                reason.contains("max_accepted_file_bytes"),
+                "Unexpected rejection reason: {reason}"
+            );
+        }
+        other => panic!("Expected Rejected for oversized file, got {other:?}"),
+    }
 
     // Spool eviction protection: cannot evict spool object referenced by uncommitted delivery (Section 8)
     let ver = store
@@ -1233,41 +1226,14 @@ async fn test_contract_from_activation_capability_revalidation_revocation_and_sp
     assert_eq!(rename_summary.renamed_detected, 1);
     assert_eq!(rename_summary.versions_captured, 0);
 
-    // Capability loss suspends contract without silent downgrade (Section 11)
-    let mut degraded_caps = ReceivingCapabilityManifest::default();
-    degraded_caps
-        .available_guarantees
-        .remove(&DurabilityGuarantee::PowerLossDurable);
-    let suspended = cm
-        .revalidate_contracts_against_capabilities(&degraded_caps)
-        .await
-        .unwrap();
-    assert_eq!(suspended, vec![contract_id.clone()]);
-    assert_eq!(
-        store
-            .get_contract_revision(&contract_id, 1)
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
-        ContractState::SuspendedCapabilityLoss
-    );
-
-    // Restoring capability allows resuming contract; terminal revocation prevents resuming (Section 12)
-    let _ = ArchiveManager::new(
-        store.clone(),
-        Arc::new(LocalFilesystemTargetAdapter::with_default_desktop_capabilities(
-            archive_dir.path(),
-        )),
-    );
-    cm.resume_contract(&contract_id, 1, &caps, "user")
-        .await
-        .unwrap();
-    cm.revoke_contract(&contract_id, 1, "user").await.unwrap();
-    let resume_err = cm
-        .resume_contract(&contract_id, 1, &caps, "user")
-        .await
-        .unwrap_err();
+    // Pause -> Resume -> Terminal Revocation lifecycle (5-state Protocol v2 state machine)
+    let paused = cm.pause_contract(&contract_id, "user").await.unwrap();
+    assert_eq!(paused.state, ContractState::Paused);
+    let resumed = cm.resume_contract(&contract_id, "user").await.unwrap();
+    assert_eq!(resumed.state, ContractState::Active);
+    let revoked = cm.revoke_contract(&contract_id, "user").await.unwrap();
+    assert_eq!(revoked.state, ContractState::Revoked);
+    let resume_err = cm.resume_contract(&contract_id, "user").await.unwrap_err();
     assert_eq!(resume_err.code, ErrorCode::Revoked);
 }
 
@@ -1329,7 +1295,6 @@ async fn test_from_activation_never_scanned_folder_skips_existing_and_syncs_new_
         src_store.clone(),
         src_agent.identity_manager().clone(),
         src_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         0,
     )
     .with_transfer_engine(src_agent.transfer_engine().clone());
@@ -1344,7 +1309,6 @@ async fn test_from_activation_never_scanned_folder_skips_existing_and_syncs_new_
         tgt_store.clone(),
         tgt_agent.identity_manager().clone(),
         tgt_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         0,
     )
     .with_transfer_engine(tgt_agent.transfer_engine().clone());
@@ -1427,35 +1391,27 @@ async fn test_from_activation_never_scanned_folder_skips_existing_and_syncs_new_
 
     // Propose a "New files only" (`FromActivation`) contract and submit to receiver
     let contract_id = ContractId::generate();
-    let mapping_id = MappingId::generate();
-    let (proposal, mut terms) = default_contract_document(
-        contract_id.clone(),
-        1,
-        src_id.metadata.device_id.clone(),
-        tgt_id.metadata.device_id.clone(),
-        mapping_id.clone(),
-        SelectionStartMode::FromActivation,
-        RenameHandlingPolicy::CreateNewEntry,
-    );
-    // Match source Unlimited size offer so single-step auto-activation runs via PushTargetApproval
-    terms.get_mut(&mapping_id).unwrap().max_accepted_file_bytes = None;
-    let mut src_bindings = BTreeMap::new();
-    src_bindings.insert(mapping_id.clone(), col_id.clone());
-
     assert!(matches!(
         src_agent
             .execute_authenticated(
                 AuthenticatedManagementEnvelope {
                     auth_token: src_tok.clone(),
                     request: ManagementRequest::ProposeContract {
-                        proposal: proposal.clone(),
-                        local_source_bindings: src_bindings,
+                        contract_id: Some(contract_id.clone()),
+                        target_device_id: tgt_id.metadata.device_id.clone(),
+                        source_collection_id: col_id.clone(),
+                        label: "Camera Roll".to_string(),
+                        selection_start_mode: SelectionStartMode::FromActivation,
+                        rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                        include_extensions: Vec::new(),
+                        max_file_bytes: None,
+                        expires_at: None,
                     },
                 },
                 &cancel,
             )
             .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
     assert!(matches!(
         src_agent
@@ -1464,39 +1420,34 @@ async fn test_from_activation_never_scanned_folder_skips_existing_and_syncs_new_
                     auth_token: src_tok.clone(),
                     request: ManagementRequest::SubmitProposalToPeer {
                         contract_id: contract_id.clone(),
-                        revision: 1,
                     },
                 },
                 &cancel,
             )
             .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
-    // Receiver approves -> pushes PushTargetApproval -> source auto-activates & snapshots baseline
-    let mut tgt_endpoints = BTreeMap::new();
-    tgt_endpoints.insert(mapping_id.clone(), "default_archive".to_string());
-    let mut local_rules = BTreeMap::new();
-    local_rules.insert(mapping_id.clone(), RoutingRule::default());
+    // Receiver approves -> immediately Active + 1-RT AcceptContract push -> source auto-activates & snapshots baseline
     let approve_resp = tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tgt_tok.clone(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal,
-                    target_terms: terms,
-                    local_target_endpoints: tgt_endpoints,
-                    local_routing_rules: local_rules,
+                    contract_id: contract_id.clone(),
+                    destination_root: Some("default_archive".to_string()),
+                    routing_rule: Some(RoutingRule::default()),
                     preset_id: None,
                     share_layout_preview_with_sender: false,
                     collision_policy: None,
+                    max_accepted_file_bytes: None,
                 },
             },
             &cancel,
         )
         .await;
     assert!(
-        matches!(approve_resp, ManagementResponse::ContractRevision(ref r) if r.state == ContractState::Active),
+        matches!(approve_resp, ManagementResponse::Contract(ref c) if c.state == ContractState::Active),
         "Expected auto-activated contract, got {approve_resp:?}"
     );
 
@@ -1535,7 +1486,6 @@ async fn test_from_activation_never_scanned_folder_skips_existing_and_syncs_new_
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: String::new(),
                     contract_id: contract_id.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1581,7 +1531,6 @@ async fn test_from_activation_never_scanned_folder_skips_existing_and_syncs_new_
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: String::new(),
                     contract_id: contract_id.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1685,86 +1634,49 @@ async fn test_from_activation_and_include_existing_coexisting_on_same_folder() {
     let src_dev = agent.current_identity().await.metadata.device_id;
     let tgt_dev_a = DeviceId::generate();
     let tgt_dev_b = DeviceId::generate();
-    let caps = ReceivingCapabilityManifest::default();
     let cm = ContractManager::new(store.clone());
 
     // Contract A: FromActivation (activated BEFORE any scan)
     let cid_from = ContractId::generate();
-    let mid_from = MappingId::generate();
-    let (prop_from, terms_from) = default_contract_document(
+    let prop_from = default_contract_proposal(
         cid_from.clone(),
-        1,
         src_dev.clone(),
-        tgt_dev_a,
-        mid_from.clone(),
+        tgt_dev_a.clone(),
         SelectionStartMode::FromActivation,
         RenameHandlingPolicy::CreateNewEntry,
     );
-    let mut bind_from = BTreeMap::new();
-    bind_from.insert(mid_from.clone(), col_id.clone());
-    cm.propose_contract_revision(&prop_from, &bind_from, "user")
+    cm.propose_contract(&prop_from, &col_id, "user")
         .await
         .unwrap();
-    let mut tgt_ep_from = BTreeMap::new();
-    tgt_ep_from.insert(mid_from.clone(), "default_archive".to_string());
-    let (comp_from, appr_from) = cm
-        .target_approve_revision(prop_from, terms_from, &tgt_ep_from, &caps, "user")
+    cm.source_accept_contract(&cid_from, &tgt_dev_a, None, "user")
         .await
         .unwrap();
-    assert!(matches!(
-        agent
-            .execute_authenticated(
-                AuthenticatedManagementEnvelope {
-                    auth_token: tok.clone(),
-                    request: ManagementRequest::SourceConfirmContract {
-                        completed_doc: comp_from,
-                        expected_target_digest: appr_from.document_digest,
-                    },
-                },
-                &cancel,
-            )
-            .await,
-        ManagementResponse::ContractRevision(_)
-    ));
+    agent
+        .transfer_engine()
+        .capture_activation_baseline_if_needed(&cid_from, &cancel)
+        .await
+        .unwrap();
 
     // Contract B: IncludeExisting on the EXACT same source collection
     let cid_inc = ContractId::generate();
-    let mid_inc = MappingId::generate();
-    let (prop_inc, terms_inc) = default_contract_document(
+    let prop_inc = default_contract_proposal(
         cid_inc.clone(),
-        1,
         src_dev,
-        tgt_dev_b,
-        mid_inc.clone(),
+        tgt_dev_b.clone(),
         SelectionStartMode::IncludeExisting,
         RenameHandlingPolicy::CreateNewEntry,
     );
-    let mut bind_inc = BTreeMap::new();
-    bind_inc.insert(mid_inc.clone(), col_id.clone());
-    cm.propose_contract_revision(&prop_inc, &bind_inc, "user")
+    cm.propose_contract(&prop_inc, &col_id, "user")
         .await
         .unwrap();
-    let mut tgt_ep_inc = BTreeMap::new();
-    tgt_ep_inc.insert(mid_inc.clone(), "default_archive".to_string());
-    let (comp_inc, appr_inc) = cm
-        .target_approve_revision(prop_inc, terms_inc, &tgt_ep_inc, &caps, "user")
+    cm.source_accept_contract(&cid_inc, &tgt_dev_b, None, "user")
         .await
         .unwrap();
-    assert!(matches!(
-        agent
-            .execute_authenticated(
-                AuthenticatedManagementEnvelope {
-                    auth_token: tok.clone(),
-                    request: ManagementRequest::SourceConfirmContract {
-                        completed_doc: comp_inc,
-                        expected_target_digest: appr_inc.document_digest,
-                    },
-                },
-                &cancel,
-            )
-            .await,
-        ManagementResponse::ContractRevision(_)
-    ));
+    agent
+        .transfer_engine()
+        .capture_activation_baseline_if_needed(&cid_inc, &cancel)
+        .await
+        .unwrap();
 
     // Scan captures pre-existing files because Contract B is IncludeExisting
     let scan_opts = ScanAndCaptureOptions {
@@ -1793,7 +1705,7 @@ async fn test_from_activation_and_include_existing_coexisting_on_same_folder() {
     // Contract B (IncludeExisting) MUST plan both existing files
     let planned_inc = agent
         .transfer_engine()
-        .plan_deliveries_for_contract(&cid_inc, 1)
+        .plan_deliveries_for_contract(&cid_inc)
         .await
         .unwrap();
     assert_eq!(planned_inc.len(), 2);
@@ -1801,7 +1713,7 @@ async fn test_from_activation_and_include_existing_coexisting_on_same_folder() {
     // Contract A (FromActivation) MUST plan ZERO existing files despite their later journal_seq_no!
     let planned_from = agent
         .transfer_engine()
-        .plan_deliveries_for_contract(&cid_from, 1)
+        .plan_deliveries_for_contract(&cid_from)
         .await
         .unwrap();
     assert_eq!(
@@ -1829,7 +1741,7 @@ async fn test_from_activation_and_include_existing_coexisting_on_same_folder() {
 
     let planned_from_2 = agent
         .transfer_engine()
-        .plan_deliveries_for_contract(&cid_from, 1)
+        .plan_deliveries_for_contract(&cid_from)
         .await
         .unwrap();
     assert_eq!(planned_from_2.len(), 1);
@@ -1837,7 +1749,7 @@ async fn test_from_activation_and_include_existing_coexisting_on_same_folder() {
 
     let planned_inc_2 = agent
         .transfer_engine()
-        .plan_deliveries_for_contract(&cid_inc, 1)
+        .plan_deliveries_for_contract(&cid_inc)
         .await
         .unwrap();
     assert_eq!(planned_inc_2.len(), 3);
@@ -1866,17 +1778,13 @@ async fn test_local_target_durable_verify_staging_and_publish_cross_platform() {
         .await
         .expect("durable verify_staging must succeed across Linux/macOS/Windows");
 
-    let mut guarantees = BTreeSet::new();
-    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
     adapter
         .publish_staged(
             "stg_win_durable",
             "Shared/(invalid).txt",
             payload.len() as u64,
             &digest,
-            &guarantees,
+            true,
         )
         .await
         .unwrap();

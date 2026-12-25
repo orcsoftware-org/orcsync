@@ -1,20 +1,15 @@
 mod common;
 
 use common::{exec_cmd, keep_folders_rule, setup_agent};
-use orcsync_core::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, SourceMappingOffer, TargetMappingTerms,
-    CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
-};
 use orcsync_core::domain::{
-    CollectionId, CollisionPolicy, ContractId, ContractState, DurabilityGuarantee, ErrorCode,
-    MappingId, RenameHandlingPolicy, SelectionStartMode, TargetNamingPolicy,
+    CollectionId, CollisionPolicy, ContractId, ContractState, ErrorCode, RenameHandlingPolicy,
+    SelectionStartMode,
 };
 use orcsync_core::management::{ManagementRequest, ManagementResponse, OrcsyncAgent};
 use orcsync_core::observation::ScanAndCaptureOptions;
 use orcsync_core::platform::CancellationFlag;
 use orcsync_core::routing::RoutingRule;
 use orcsync_core::transfer::PeerTargetServer;
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -89,7 +84,7 @@ async fn create_active_sync(
     start_mode: SelectionStartMode,
     rule: RoutingRule,
     collision_policy: Option<CollisionPolicy>,
-) -> (ContractId, CollectionId, MappingId) {
+) -> (ContractId, CollectionId) {
     let col_id = match exec_cmd(
         sender,
         tok_s,
@@ -105,38 +100,26 @@ async fn create_active_sync(
     };
 
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_main").unwrap();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: sender.current_identity().await.metadata.device_id,
-        target_device_id: receiver.current_identity().await.metadata.device_id,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: label.to_string(),
-            selection_start_mode: start_mode,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: Vec::new(),
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
+    let target_device_id = receiver.current_identity().await.metadata.device_id;
 
     assert!(matches!(
         exec_cmd(
             sender,
             tok_s,
             ManagementRequest::ProposeContract {
-                proposal: proposal.clone(),
-                local_source_bindings: BTreeMap::from([(mid.clone(), col_id.clone())]),
+                contract_id: Some(cid.clone()),
+                target_device_id,
+                source_collection_id: col_id.clone(),
+                label: label.to_string(),
+                selection_start_mode: start_mode,
+                rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                include_extensions: Vec::new(),
+                max_file_bytes: None,
+                expires_at: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
     assert!(matches!(
@@ -145,55 +128,31 @@ async fn create_active_sync(
             tok_s,
             ManagementRequest::SubmitProposalToPeer {
                 contract_id: cid.clone(),
-                revision: 1,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
-    let target_terms = BTreeMap::from([(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-            max_accepted_file_bytes: None,
-        },
-    )]);
     assert!(matches!(
         exec_cmd(
             receiver,
             tok_r,
             ManagementRequest::TargetApproveContract {
-                proposal,
-                target_terms,
-                local_target_endpoints: BTreeMap::from([(
-                    mid.clone(),
-                    dst_dir.to_string_lossy().to_string(),
-                )]),
-                local_routing_rules: BTreeMap::from([(mid.clone(), rule)]),
+                contract_id: cid.clone(),
+                destination_root: Some(dst_dir.to_string_lossy().to_string()),
+                routing_rule: Some(rule),
                 preset_id: None,
                 share_layout_preview_with_sender: false,
                 collision_policy,
+                max_accepted_file_bytes: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
-    let _ = exec_cmd(
-        sender,
-        tok_s,
-        ManagementRequest::SyncAndConfirmContractWithPeer {
-            contract_id: cid.clone(),
-            revision: 1,
-        },
-    )
-    .await;
-
-    (cid, col_id, mid)
+    (cid, col_id)
 }
 
 #[tokio::test]
@@ -223,10 +182,10 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
         agent_a.store().clone(),
         agent_a.identity_manager().clone(),
         agent_a.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
-    .with_shared_identity(agent_a.shared_identity());
+    .with_shared_identity(agent_a.shared_identity())
+    .with_transfer_engine(agent_a.transfer_engine().clone());
     let (addr_a, _) = srv_a
         .spawn_listener(
             &agent_a.current_identity().await,
@@ -241,10 +200,10 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
         agent_b.store().clone(),
         agent_b.identity_manager().clone(),
         agent_b.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
-    .with_shared_identity(agent_b.shared_identity());
+    .with_shared_identity(agent_b.shared_identity())
+    .with_transfer_engine(agent_b.transfer_engine().clone());
     let (addr_b, _) = srv_b
         .spawn_listener(
             &agent_b.current_identity().await,
@@ -279,7 +238,7 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
     .await;
 
     // Active contract A -> B (IncludeExisting) + sync 1 file
-    let (cid_ab, col_a, _) = create_active_sync(
+    let (cid_ab, col_a) = create_active_sync(
         &agent_a,
         &tok_a,
         &agent_b,
@@ -306,7 +265,6 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
         &tok_a,
         ManagementRequest::RunRemoteIngestion {
             contract_id: cid_ab.clone(),
-            revision: 1,
             target_addr: addr_b.to_string(),
         },
     )
@@ -317,7 +275,7 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
     ));
 
     // Active incoming contract B -> A (FromActivation) + custom alias
-    let (cid_ba, col_b, _) = create_active_sync(
+    let (cid_ba, col_b) = create_active_sync(
         &agent_b,
         &tok_b,
         &agent_a,
@@ -418,10 +376,10 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
         agent_restored.store().clone(),
         agent_restored.identity_manager().clone(),
         agent_restored.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
-    .with_shared_identity(agent_restored.shared_identity());
+    .with_shared_identity(agent_restored.shared_identity())
+    .with_transfer_engine(agent_restored.transfer_engine().clone());
     let cancel_restored = CancellationFlag::new();
     let (addr_restored, _) = srv_restored
         .spawn_listener(
@@ -492,7 +450,7 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
 
     let deliveries_no_hist = agent_restored
         .store()
-        .list_deliveries_for_contract(&cid_ab, 1)
+        .list_deliveries_for_contract(&cid_ab)
         .await
         .unwrap();
     assert!(deliveries_no_hist.is_empty());
@@ -524,7 +482,6 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
         &tok_b,
         ManagementRequest::RunRemoteIngestion {
             contract_id: cid_ba.clone(),
-            revision: 1,
             target_addr: addr_restored.to_string(),
         },
     )
@@ -560,7 +517,7 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
     }
     let deliveries_with_hist = agent_restored
         .store()
-        .list_deliveries_for_contract(&cid_ab, 1)
+        .list_deliveries_for_contract(&cid_ab)
         .await
         .unwrap();
     assert_eq!(deliveries_with_hist.len(), 1);
@@ -597,10 +554,10 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
         agent_a.store().clone(),
         agent_a.identity_manager().clone(),
         agent_a.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
-    .with_shared_identity(agent_a.shared_identity());
+    .with_shared_identity(agent_a.shared_identity())
+    .with_transfer_engine(agent_a.transfer_engine().clone());
     let (addr_a, _) = srv_a
         .spawn_listener(
             &agent_a.current_identity().await,
@@ -615,10 +572,10 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
         agent_b.store().clone(),
         agent_b.identity_manager().clone(),
         agent_b.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
-    .with_shared_identity(agent_b.shared_identity());
+    .with_shared_identity(agent_b.shared_identity())
+    .with_transfer_engine(agent_b.transfer_engine().clone());
     let (addr_b, _) = srv_b
         .spawn_listener(
             &agent_b.current_identity().await,
@@ -633,10 +590,10 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
         agent_c.store().clone(),
         agent_c.identity_manager().clone(),
         agent_c.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
-    .with_shared_identity(agent_c.shared_identity());
+    .with_shared_identity(agent_c.shared_identity())
+    .with_transfer_engine(agent_c.transfer_engine().clone());
     let (addr_c, _) = srv_c
         .spawn_listener(
             &agent_c.current_identity().await,
@@ -651,10 +608,9 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
 
     let id_a = agent_a.current_identity().await.metadata.device_id;
     let id_b = agent_b.current_identity().await.metadata.device_id;
-    let id_c = agent_c.current_identity().await.metadata.device_id;
 
     // 1. Incoming active sync B -> A (with a committed file saved on disk)
-    let (cid_ba, col_b, _) = create_active_sync(
+    let (cid_ba, col_b) = create_active_sync(
         &agent_b,
         &tok_b,
         &agent_a,
@@ -681,7 +637,6 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
         &tok_b,
         ManagementRequest::RunRemoteIngestion {
             contract_id: cid_ba.clone(),
-            revision: 1,
             target_addr: addr_a.to_string(),
         },
     )
@@ -693,7 +648,7 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
     assert!(dst_a.path().join("from_b.txt").exists());
 
     // 2. Sending active sync A -> B
-    let (cid_ab, _, _) = create_active_sync(
+    let (cid_ab, _) = create_active_sync(
         &agent_a,
         &tok_a,
         &agent_b,
@@ -722,32 +677,19 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
         other => panic!("{other:?}"),
     };
     let cid_ca = ContractId::generate();
-    let mid_ca = MappingId::new("map_ca").unwrap();
-    let doc_ca = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid_ca.clone(),
-        revision: 1,
-        source_device_id: id_c,
-        target_device_id: id_a,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid_ca.clone(),
+    let _ = exec_cmd(
+        &agent_c,
+        &tok_c,
+        ManagementRequest::ProposeContract {
+            contract_id: Some(cid_ca.clone()),
+            target_device_id: id_a,
+            source_collection_id: col_c,
             label: "C Keep".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: Vec::new(),
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let _ = exec_cmd(
-        &agent_c,
-        &tok_c,
-        ManagementRequest::ProposeContract {
-            proposal: doc_ca,
-            local_source_bindings: BTreeMap::from([(mid_ca, col_c)]),
+            expires_at: None,
         },
     )
     .await;
@@ -756,7 +698,6 @@ async fn delete_trusted_peer_removes_all_incoming_and_sending_syncs_and_preserve
         &tok_c,
         ManagementRequest::SubmitProposalToPeer {
             contract_id: cid_ca.clone(),
-            revision: 1,
         },
     )
     .await;

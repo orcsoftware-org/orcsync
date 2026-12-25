@@ -1,12 +1,12 @@
 use super::CancellationFlag;
 use crate::domain::{
-    AvailabilityState, ContentDigest, CoreError, DurabilityGuarantee, ErrorCode,
-    MetadataFieldValue, PreservedTimestamp, ScanOutcome, TargetNamingPolicy, TargetPlatform,
+    AvailabilityState, ContentDigest, CoreError, ErrorCode, MetadataFieldValue,
+    PreservedTimestamp, ScanOutcome, TargetNamingPolicy, TargetPlatform,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::broadcast;
@@ -115,7 +115,8 @@ pub struct TargetMigrationCapabilities {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetCapabilities {
-    pub guarantees: BTreeSet<DurabilityGuarantee>,
+    pub supports_atomic_visibility: bool,
+    pub supports_durable_sync: bool,
     pub naming_policy: TargetNamingPolicy,
     pub supports_resumable_staging: bool,
     pub platform: TargetPlatform,
@@ -123,7 +124,7 @@ pub struct TargetCapabilities {
     pub migration: TargetMigrationCapabilities,
 }
 
-/// Durable per-entry recovery record stored outside SQLite in `.orcsync_internal/recovery/` (Section 14 & ADR-0002).
+/// Durable per-entry recovery record stored outside SQLite in `.orcsync_internal/recovery/` (Section 14 & ADR-0002/0009).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableRecoveryRecord {
     pub schema_version: u32,
@@ -131,9 +132,6 @@ pub struct DurableRecoveryRecord {
     pub delivery_id: String,
     pub source_device_id: String,
     pub contract_id: String,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
-    pub mapping_id: String,
     pub source_relative_path: String,
     pub captured_version_id: String,
     pub routed_relative_path: String,
@@ -192,23 +190,6 @@ pub trait TargetAdapter: Send + Sync {
     }
     async fn available_space_bytes(&self) -> Result<Option<u64>, CoreError>;
 
-    /// Validates that all required durability guarantees are supported by this adapter.
-    fn verify_guarantees(
-        &self,
-        required: &BTreeSet<DurabilityGuarantee>,
-    ) -> Result<(), CoreError> {
-        let caps = self.capabilities();
-        for req in required {
-            if !caps.guarantees.contains(req) {
-                return Err(CoreError::new(
-                    ErrorCode::UnsupportedCapability,
-                    format!("Target adapter does not support required guarantee: {req:?}"),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     /// Creates or opens a staging object for `staging_id` and returns its current byte length.
     async fn prepare_staging(&self, staging_id: &str) -> Result<u64, CoreError>;
 
@@ -256,7 +237,7 @@ pub trait TargetAdapter: Send + Sync {
         routed_relative_path: &str,
         expected_len: u64,
         expected_digest: &ContentDigest,
-        required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        durable: bool,
     ) -> Result<(), CoreError>;
 
     /// Atomically publishes staged content to `routed_relative_path`, replacing any existing file
@@ -268,7 +249,7 @@ pub trait TargetAdapter: Send + Sync {
         _routed_relative_path: &str,
         _expected_len: u64,
         _expected_digest: &ContentDigest,
-        _required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        _durable: bool,
     ) -> Result<(), CoreError> {
         Err(CoreError::new(
             ErrorCode::UnsupportedCapability,
@@ -380,7 +361,7 @@ pub trait TargetAdapter: Send + Sync {
         _routed_relative_path: &str,
         _expected_len: u64,
         _expected_digest: &ContentDigest,
-        _required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        _durable: bool,
     ) -> Result<bool, CoreError> {
         Ok(false)
     }

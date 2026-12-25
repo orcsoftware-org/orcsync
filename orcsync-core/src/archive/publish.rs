@@ -1,10 +1,9 @@
 use super::{
     merge_provenance_hops, ArchiveManager, CommitAcknowledgement, RECOVERY_RECORD_SCHEMA_VERSION,
 };
-use crate::contracts::TargetMappingTerms;
 use crate::domain::{
     ArchiveEntryId, ArchiveEntryState, CollisionPolicy, ContractId, CoreError, DeliveryId,
-    DurabilityGuarantee, ErrorCode, MappingId, PublicationState,
+    ErrorCode, PublicationState, TargetNamingPolicy,
 };
 use crate::persistence::{ArchiveEntryRecord, TargetStagingRecord};
 use crate::platform::{DurableRecoveryRecord, TargetAdapter};
@@ -39,7 +38,7 @@ impl ArchiveManager {
 
         if st.publication_state == PublicationState::Committed {
             let target_adapter = self
-                .resolve_target_adapter_for_mapping(&st.contract_id, &st.mapping_id)
+                .resolve_target_adapter_for_contract(&st.contract_id)
                 .await?;
             return Ok((target_adapter, st, None));
         }
@@ -52,7 +51,7 @@ impl ArchiveManager {
         }
 
         let target_adapter = self
-            .resolve_target_adapter_for_mapping(&st.contract_id, &st.mapping_id)
+            .resolve_target_adapter_for_contract(&st.contract_id)
             .await?;
         let writer = target_adapter
             .open_staging_writer(&st.staging_id, offset, incoming_len)
@@ -71,17 +70,14 @@ impl ArchiveManager {
         self.store.upsert_target_staging(st).await
     }
 
-    /// Removes orphaned `.part` staging files after deleting a disabled contract revision.
+    /// Removes orphaned `.part` staging files after deleting a disabled contract.
     pub async fn remove_staging_files_for_contract(
         &self,
         contract_id: &ContractId,
-        removed: &[(MappingId, String)],
+        removed_staging_ids: &[String],
     ) {
-        for (mapping_id, staging_id) in removed {
-            if let Ok(adapter) = self
-                .resolve_target_adapter_for_mapping(contract_id, mapping_id)
-                .await
-            {
+        if let Ok(adapter) = self.resolve_target_adapter_for_contract(contract_id).await {
+            for staging_id in removed_staging_ids {
                 let _ = adapter.remove_staging(staging_id).await;
             }
         }
@@ -116,7 +112,7 @@ impl ArchiveManager {
         }
 
         let target_adapter = self
-            .resolve_target_adapter_for_mapping(&st.contract_id, &st.mapping_id)
+            .resolve_target_adapter_for_contract(&st.contract_id)
             .await?;
         let prev_checkpoint_bucket = st.bytes_received / (4 * 1024 * 1024);
         let new_len = target_adapter
@@ -161,7 +157,7 @@ impl ArchiveManager {
         st: &mut TargetStagingRecord,
         target_adapter: &dyn TargetAdapter,
         concrete_storage_root: &str,
-        terms: &TargetMappingTerms,
+        naming_policy: &TargetNamingPolicy,
         collision_policy: CollisionPolicy,
         effective_routing_rule: &RoutingRule,
         committed_at: chrono::DateTime<Utc>,
@@ -179,7 +175,7 @@ impl ArchiveManager {
                 concrete_storage_root,
                 &st.contract_id,
                 &st.routed_relative_path,
-                &terms.naming_policy,
+                naming_policy,
             )
             .await?;
 
@@ -198,7 +194,7 @@ impl ArchiveManager {
                         &effective_routing_rule.calendar_timezone,
                         &old_entry.content_digest,
                         old_entry.archive_entry_id.as_str(),
-                        &terms.naming_policy,
+                        naming_policy,
                     )
                     .await?;
                 match target_adapter
@@ -218,9 +214,6 @@ impl ArchiveManager {
                             delivery_id: old_entry.delivery_id.as_str().to_string(),
                             source_device_id: old_entry.source_device_id.as_str().to_string(),
                             contract_id: old_entry.contract_id.as_str().to_string(),
-                            contract_revision: old_entry.contract_revision,
-                            contract_digest: old_entry.contract_digest.clone(),
-                            mapping_id: old_entry.mapping_id.as_str().to_string(),
                             source_relative_path: old_entry.source_relative_path.clone(),
                             captured_version_id: old_entry
                                 .captured_version_id
@@ -258,7 +251,7 @@ impl ArchiveManager {
                             st,
                             target_adapter,
                             concrete_storage_root,
-                            terms,
+                            naming_policy,
                             effective_routing_rule,
                             committed_at,
                         )
@@ -274,7 +267,7 @@ impl ArchiveManager {
                     st,
                     target_adapter,
                     concrete_storage_root,
-                    terms,
+                    naming_policy,
                     effective_routing_rule,
                     committed_at,
                 )
@@ -290,7 +283,7 @@ impl ArchiveManager {
         st: &mut TargetStagingRecord,
         target_adapter: &dyn TargetAdapter,
         concrete_storage_root: &str,
-        terms: &TargetMappingTerms,
+        naming_policy: &TargetNamingPolicy,
         effective_routing_rule: &RoutingRule,
         committed_at: chrono::DateTime<Utc>,
     ) -> Result<(), CoreError> {
@@ -306,7 +299,7 @@ impl ArchiveManager {
                 &effective_routing_rule.calendar_timezone,
                 &st.content_digest,
                 st.archive_entry_id.as_str(),
-                &terms.naming_policy,
+                naming_policy,
             )
             .await?;
         st.publication_state = PublicationState::Verified;
@@ -331,8 +324,6 @@ impl ArchiveManager {
                 delivery_id: committed.delivery_id,
                 archive_entry_id: committed.archive_entry_id,
                 contract_id: committed.contract_id,
-                contract_revision: committed.contract_revision,
-                contract_digest: committed.contract_digest,
                 routed_relative_path: committed.routed_relative_path,
                 content_digest: committed.content_digest,
                 committed_at: committed.committed_at,
@@ -357,23 +348,15 @@ impl ArchiveManager {
         }
 
         // Re-check local peer trust and contract status at publication boundary (Section 13)
-        let (terms, _, _) = self
-            .validate_active_contract_and_mapping(
-                &st.source_device_id,
-                &st.contract_id,
-                st.contract_revision,
-                &st.contract_digest,
-                &st.mapping_id,
-            )
+        let _ = self
+            .validate_active_contract(&st.source_device_id, &st.contract_id)
             .await?;
 
         let target_adapter = self
-            .resolve_target_adapter_for_mapping(&st.contract_id, &st.mapping_id)
+            .resolve_target_adapter_for_contract(&st.contract_id)
             .await?;
-        target_adapter.verify_guarantees(&terms.required_guarantees)?;
-        let durable = terms
-            .required_guarantees
-            .contains(&DurabilityGuarantee::PowerLossDurable);
+        let naming_policy = TargetNamingPolicy::default();
+        let durable = target_adapter.capabilities().supports_durable_sync;
 
         // State transition 1: Receiving -> Verified
         if st.publication_state == PublicationState::Receiving {
@@ -396,7 +379,7 @@ impl ArchiveManager {
         let concrete_storage_root = target_adapter.root_identifier();
         let active_policy_seq = self
             .store
-            .get_latest_storage_policy_history(&st.contract_id, &st.mapping_id)
+            .get_latest_storage_policy_history(&st.contract_id)
             .await?
             .map(|h| h.policy_seq);
 
@@ -417,7 +400,7 @@ impl ArchiveManager {
 
         let local_policy = self
             .store
-            .get_contract_local_routing_policy(&st.contract_id, &st.mapping_id)
+            .get_contract_local_routing_policy(&st.contract_id)
             .await?;
         let collision_policy = local_policy
             .as_ref()
@@ -425,7 +408,6 @@ impl ArchiveManager {
             .unwrap_or_default();
         let effective_routing_rule = local_policy
             .map(|p| p.routing_rule)
-            .or_else(|| terms.routing_rule.clone())
             .unwrap_or_default();
 
         let effective_provenance_hops =
@@ -454,7 +436,7 @@ impl ArchiveManager {
                 &mut st,
                 target_adapter.as_ref(),
                 &concrete_storage_root,
-                &terms,
+                &naming_policy,
                 collision_policy,
                 &effective_routing_rule,
                 committed_at,
@@ -477,9 +459,6 @@ impl ArchiveManager {
                 delivery_id: sidecar_delivery_id,
                 source_device_id: st.source_device_id.as_str().to_string(),
                 contract_id: st.contract_id.as_str().to_string(),
-                contract_revision: st.contract_revision,
-                contract_digest: st.contract_digest.clone(),
-                mapping_id: st.mapping_id.as_str().to_string(),
                 source_relative_path: st.source_relative_path.clone(),
                 captured_version_id: st.captured_version_id.as_str().to_string(),
                 routed_relative_path: st.routed_relative_path.clone(),
@@ -517,7 +496,7 @@ impl ArchiveManager {
                     &st.routed_relative_path,
                     st.byte_len,
                     &st.content_digest,
-                    &terms.required_guarantees,
+                    durable,
                 )
                 .await
             {
@@ -537,7 +516,7 @@ impl ArchiveManager {
                             &effective_routing_rule.calendar_timezone,
                             &st.content_digest,
                             st.archive_entry_id.as_str(),
-                            &terms.naming_policy,
+                            &naming_policy,
                         )
                         .await?;
                     target_adapter
@@ -546,7 +525,7 @@ impl ArchiveManager {
                             &st.routed_relative_path,
                             st.byte_len,
                             &st.content_digest,
-                            &terms.required_guarantees,
+                            durable,
                         )
                         .await?;
                 }
@@ -559,7 +538,7 @@ impl ArchiveManager {
                     &st.routed_relative_path,
                     st.byte_len,
                     &st.content_digest,
-                    &terms.required_guarantees,
+                    durable,
                 )
                 .await?;
         }
@@ -589,8 +568,6 @@ impl ArchiveManager {
                 delivery_id: st.delivery_id,
                 archive_entry_id: st.archive_entry_id,
                 contract_id: st.contract_id,
-                contract_revision: st.contract_revision,
-                contract_digest: st.contract_digest,
                 routed_relative_path: st.routed_relative_path,
                 content_digest: st.content_digest,
                 committed_at,
@@ -602,9 +579,6 @@ impl ArchiveManager {
             delivery_id: st.delivery_id.clone(),
             source_device_id: st.source_device_id.clone(),
             contract_id: st.contract_id.clone(),
-            contract_revision: st.contract_revision,
-            contract_digest: st.contract_digest.clone(),
-            mapping_id: st.mapping_id.clone(),
             source_relative_path: st.source_relative_path.clone(),
             captured_version_id: st.captured_version_id.clone(),
             routed_relative_path: st.routed_relative_path.clone(),
@@ -638,8 +612,6 @@ impl ArchiveManager {
             delivery_id: entry.delivery_id,
             archive_entry_id: entry.archive_entry_id,
             contract_id: entry.contract_id,
-            contract_revision: entry.contract_revision,
-            contract_digest: entry.contract_digest,
             routed_relative_path: entry.routed_relative_path,
             content_digest: entry.content_digest,
             committed_at: entry.committed_at,

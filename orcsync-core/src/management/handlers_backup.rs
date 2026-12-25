@@ -3,7 +3,6 @@ use super::{
     ManagementRequest, ManagementResponse, OrcsyncAgent, SETTING_KEY_DEFAULT_DESTINATION_ROOT,
     SETTING_KEY_LOCAL_SOURCE_PATHS,
 };
-use crate::contracts::ContractDocument;
 use crate::domain::{CollectionId, ContractId, CoreError, DeviceId, ErrorCode};
 use crate::identity::{
     certificate_pem_fingerprint_blake3, parse_private_key_from_pem, DeviceIdentity,
@@ -157,6 +156,9 @@ fn decrypt_payload(
 }
 
 fn count_distinct_contracts(db: &BackupDatabaseSnapshot) -> usize {
+    if !db.contracts.is_empty() {
+        return db.contracts.len();
+    }
     let mut ids = BTreeSet::new();
     for r in &db.contract_revisions {
         ids.insert(r.contract_id.as_str());
@@ -471,16 +473,15 @@ impl OrcsyncAgent {
                         ));
                     }
                 }
+                for rec in &payload.database.contracts {
+                    let _ = ContractId::new(rec.contract_id.clone())?;
+                    let _ = DeviceId::new(rec.source_device_id.clone())?;
+                    let _ = DeviceId::new(rec.target_device_id.clone())?;
+                }
                 for rev in &payload.database.contract_revisions {
                     let _ = ContractId::new(rev.contract_id.clone())?;
                     let _ = DeviceId::new(rev.source_device_id.clone())?;
                     let _ = DeviceId::new(rev.target_device_id.clone())?;
-                    let _: ContractDocument = serde_json::from_str(&rev.document_json).map_err(|e| {
-                        CoreError::new(
-                            ErrorCode::ValidationError,
-                            format!("Invalid contract document in backup: {e}"),
-                        )
-                    })?;
                 }
 
                 if self.migration_coordinator.is_any_migrating().await {

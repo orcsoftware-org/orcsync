@@ -4,8 +4,8 @@ use super::{
 };
 use crate::domain::{
     ArchiveEntryId, ArchiveEntryState, CollectionId, ContentDigest, ContractId, CoreError,
-    DeliveryId, DeliveryState, DeviceId, ErrorCode, ExtractedMetadata, FileId, MappingId,
-    PublicationState, RefreshRequestId, VersionId,
+    DeliveryId, DeliveryState, DeviceId, ErrorCode, ExtractedMetadata, FileId, PublicationState,
+    RefreshRequestId, VersionId,
 };
 use crate::platform::DurableRecoveryRecord;
 use chrono::{DateTime, Utc};
@@ -62,15 +62,13 @@ impl PersistenceStore {
         Ok(out)
     }
 
-    /// Persists a logical delivery before transmission or returns existing delivery for the same `(contract_id, revision, mapping_id, version_id)` (Section 13).
+    /// Persists a logical delivery before transmission or returns existing delivery for the same `(contract_id, version_id)` (Section 13).
     pub async fn ensure_delivery(&self, candidate: &DeliveryRecord) -> Result<DeliveryRecord, CoreError> {
         let _guard = self.writer_lock.lock().await;
         let existing = sqlx::query(
-            "SELECT * FROM deliveries WHERE contract_id = ? AND contract_revision = ? AND mapping_id = ? AND version_id = ?",
+            "SELECT * FROM deliveries WHERE contract_id = ? AND version_id = ? LIMIT 1",
         )
         .bind(candidate.contract_id.as_str())
-        .bind(candidate.contract_revision as i64)
-        .bind(candidate.mapping_id.as_str())
         .bind(candidate.version_id.as_str())
         .fetch_optional(&self.pool)
         .await?;
@@ -94,13 +92,10 @@ impl PersistenceStore {
                 version_id, source_relative_path, byte_len, content_digest, metadata_json,
                 journal_seq_no, state, bytes_transferred, attempt_count, last_error_code,
                 last_error_message, committed_archive_entry_id, provenance_hops_json, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             ) VALUES (?, ?, 1, '', 'default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(candidate.delivery_id.as_str())
         .bind(candidate.contract_id.as_str())
-        .bind(candidate.contract_revision as i64)
-        .bind(candidate.contract_digest.to_prefixed_string())
-        .bind(candidate.mapping_id.as_str())
         .bind(candidate.version_id.as_str())
         .bind(&candidate.source_relative_path)
         .bind(candidate.byte_len as i64)
@@ -184,13 +179,11 @@ impl PersistenceStore {
     pub async fn list_deliveries_for_contract(
         &self,
         contract_id: &ContractId,
-        contract_revision: u64,
     ) -> Result<Vec<DeliveryRecord>, CoreError> {
         let rows = sqlx::query(
-            "SELECT * FROM deliveries WHERE contract_id = ? AND contract_revision = ? ORDER BY journal_seq_no ASC, delivery_id ASC",
+            "SELECT * FROM deliveries WHERE contract_id = ? ORDER BY journal_seq_no ASC, delivery_id ASC",
         )
         .bind(contract_id.as_str())
-        .bind(contract_revision as i64)
         .fetch_all(&self.pool)
         .await?;
         rows.iter().map(parse_delivery_row).collect()
@@ -201,11 +194,8 @@ impl PersistenceStore {
     pub async fn compute_contract_progress(
         &self,
         contract_id: &ContractId,
-        contract_revision: u64,
     ) -> Result<ContractProgressSummary, CoreError> {
-        let deliveries = self
-            .list_deliveries_for_contract(contract_id, contract_revision)
-            .await?;
+        let deliveries = self.list_deliveries_for_contract(contract_id).await?;
         let mut watermark = 0i64;
         let mut all_prior_committed = true;
         let mut committed_count = 0u64;
@@ -250,7 +240,6 @@ impl PersistenceStore {
 
         Ok(ContractProgressSummary {
             contract_id: contract_id.clone(),
-            contract_revision,
             contiguous_acknowledged_watermark_seq: watermark,
             committed_count,
             pending_count,
@@ -290,7 +279,7 @@ impl PersistenceStore {
                 staging_id, archive_entry_id, byte_len, bytes_received, content_digest,
                 metadata_json, publication_state, recovery_record_ref, updated_at, refresh_request_id,
                 provenance_hops_json
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, 1, '', 'default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(delivery_id) DO UPDATE SET
                 routed_relative_path = excluded.routed_relative_path,
                 bytes_received = excluded.bytes_received,
@@ -303,9 +292,6 @@ impl PersistenceStore {
         .bind(rec.delivery_id.as_str())
         .bind(rec.source_device_id.as_str())
         .bind(rec.contract_id.as_str())
-        .bind(rec.contract_revision as i64)
-        .bind(rec.contract_digest.to_prefixed_string())
-        .bind(rec.mapping_id.as_str())
         .bind(rec.captured_version_id.as_str())
         .bind(&rec.source_relative_path)
         .bind(&rec.routed_relative_path)
@@ -410,16 +396,13 @@ impl PersistenceStore {
                 routed_relative_path, byte_len, content_digest, metadata_json,
                 recovery_record_ref, committed_at, storage_root, policy_seq, migrated_at, refreshed_at,
                 entry_state, superseded_by_entry_id, missing_acknowledged_at, provenance_hops_json
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, 1, '', 'default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(archive_entry_id) DO NOTHING",
         )
         .bind(entry.archive_entry_id.as_str())
         .bind(entry.delivery_id.as_str())
         .bind(entry.source_device_id.as_str())
         .bind(entry.contract_id.as_str())
-        .bind(entry.contract_revision as i64)
-        .bind(entry.contract_digest.to_prefixed_string())
-        .bind(entry.mapping_id.as_str())
         .bind(&entry.source_relative_path)
         .bind(entry.captured_version_id.as_str())
         .bind(&entry.routed_relative_path)
@@ -524,16 +507,13 @@ impl PersistenceStore {
                     contract_digest, mapping_id, source_relative_path, captured_version_id,
                     routed_relative_path, byte_len, content_digest, metadata_json,
                     recovery_record_ref, committed_at, storage_root, migrated_at, refreshed_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ) VALUES (?, ?, ?, ?, 1, '', 'default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(archive_entry_id) DO NOTHING",
             )
             .bind(&rec.archive_entry_id)
             .bind(&rec.delivery_id)
             .bind(&rec.source_device_id)
             .bind(&rec.contract_id)
-            .bind(rec.contract_revision as i64)
-            .bind(rec.contract_digest.to_prefixed_string())
-            .bind(&rec.mapping_id)
             .bind(&rec.source_relative_path)
             .bind(&rec.captured_version_id)
             .bind(&rec.routed_relative_path)
@@ -718,22 +698,19 @@ impl PersistenceStore {
     pub async fn delete_receiving_target_stagings_for_contract(
         &self,
         contract_id: &ContractId,
-    ) -> Result<Vec<(MappingId, String)>, CoreError> {
+    ) -> Result<Vec<String>, CoreError> {
         let _guard = self.writer_lock.lock().await;
         let rows = sqlx::query(
-            "SELECT mapping_id, staging_id FROM target_staging_publications
+            "SELECT staging_id FROM target_staging_publications
              WHERE contract_id = ? AND publication_state IN ('receiving', 'failed')",
         )
         .bind(contract_id.as_str())
         .fetch_all(&self.pool)
         .await?;
-        let mut removed = Vec::with_capacity(rows.len());
-        for r in rows {
-            removed.push((
-                MappingId::new(r.get::<String, _>("mapping_id"))?,
-                r.get::<String, _>("staging_id"),
-            ));
-        }
+        let removed: Vec<String> = rows
+            .into_iter()
+            .map(|r| r.get::<String, _>("staging_id"))
+            .collect();
         sqlx::query(
             "DELETE FROM target_staging_publications
              WHERE contract_id = ? AND publication_state IN ('receiving', 'failed')",
@@ -836,13 +813,12 @@ impl PersistenceStore {
         Ok(Some((col_id, rel, seq_no, byte_len)))
     }
 
-    /// Finds the most recent `committed` delivery for the same `(contract_id, mapping_id, file_id)`
+    /// Finds the most recent `committed` delivery for the same `(contract_id, file_id)`
     /// with identical `content_digest` so `RenameHandlingPolicy::RenameExisting` can ask the receiver
     /// to rename/move the existing file instead of re-transferring bytes.
     pub async fn find_latest_committed_delivery_for_file(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
         file_id: &FileId,
         content_digest: &ContentDigest,
         exclude_delivery_id: &DeliveryId,
@@ -852,7 +828,6 @@ impl PersistenceStore {
              FROM deliveries d
              JOIN captured_versions cv ON d.version_id = cv.version_id
              WHERE d.contract_id = ?
-               AND d.mapping_id = ?
                AND cv.file_id = ?
                AND d.state = 'committed'
                AND d.content_digest = ?
@@ -861,7 +836,6 @@ impl PersistenceStore {
              LIMIT 1",
         )
         .bind(contract_id.as_str())
-        .bind(mapping_id.as_str())
         .bind(file_id.as_str())
         .bind(content_digest.to_prefixed_string())
         .bind(exclude_delivery_id.as_str())
@@ -911,9 +885,6 @@ fn parse_delivery_row(r: &sqlx::sqlite::SqliteRow) -> Result<DeliveryRecord, Cor
     Ok(DeliveryRecord {
         delivery_id: DeliveryId::new(r.get::<String, _>("delivery_id"))?,
         contract_id: ContractId::new(r.get::<String, _>("contract_id"))?,
-        contract_revision: r.get::<i64, _>("contract_revision") as u64,
-        contract_digest: ContentDigest::parse_prefixed(&r.get::<String, _>("contract_digest"))?,
-        mapping_id: MappingId::new(r.get::<String, _>("mapping_id"))?,
         version_id: VersionId::new(r.get::<String, _>("version_id"))?,
         source_relative_path: r.get("source_relative_path"),
         byte_len: r.get::<i64, _>("byte_len") as u64,
@@ -946,9 +917,6 @@ fn parse_target_staging_row(r: &sqlx::sqlite::SqliteRow) -> Result<TargetStaging
         delivery_id: DeliveryId::new(r.get::<String, _>("delivery_id"))?,
         source_device_id: DeviceId::new(r.get::<String, _>("source_device_id"))?,
         contract_id: ContractId::new(r.get::<String, _>("contract_id"))?,
-        contract_revision: r.get::<i64, _>("contract_revision") as u64,
-        contract_digest: ContentDigest::parse_prefixed(&r.get::<String, _>("contract_digest"))?,
-        mapping_id: MappingId::new(r.get::<String, _>("mapping_id"))?,
         captured_version_id: VersionId::new(r.get::<String, _>("captured_version_id"))?,
         source_relative_path: r.get("source_relative_path"),
         routed_relative_path: r.get("routed_relative_path"),
@@ -987,9 +955,6 @@ fn parse_archive_entry_row(r: &sqlx::sqlite::SqliteRow) -> Result<ArchiveEntryRe
         delivery_id: DeliveryId::new(r.get::<String, _>("delivery_id"))?,
         source_device_id: DeviceId::new(r.get::<String, _>("source_device_id"))?,
         contract_id: ContractId::new(r.get::<String, _>("contract_id"))?,
-        contract_revision: r.get::<i64, _>("contract_revision") as u64,
-        contract_digest: ContentDigest::parse_prefixed(&r.get::<String, _>("contract_digest"))?,
-        mapping_id: MappingId::new(r.get::<String, _>("mapping_id"))?,
         source_relative_path: r.get("source_relative_path"),
         captured_version_id: VersionId::new(r.get::<String, _>("captured_version_id"))?,
         routed_relative_path: r.get("routed_relative_path"),

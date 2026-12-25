@@ -4,8 +4,8 @@ use super::{
 };
 use crate::domain::{
     AvailabilityState, CollectionId, ContentDigest, ContractId, CoreError, ErrorCode,
-    ExtractedMetadata, FileId, MappingId, ObservationEventType, ScanOutcome, ScanRunId,
-    SpoolObjectId, VersionId,
+    ExtractedMetadata, FileId, ObservationEventType, ScanOutcome, ScanRunId, SpoolObjectId,
+    VersionId,
 };
 use chrono::{DateTime, Utc};
 use sqlx::Row;
@@ -54,7 +54,7 @@ impl PersistenceStore {
         Ok(out)
     }
 
-    /// Returns a map of every `source_collection_id` currently bound in `contract_local_bindings`
+    /// Returns a map of every `source_collection_id` currently bound in `contract_bindings`
     /// to whether it is bound to at least one live (non-revoked, non-rejected, non-expired) contract.
     pub async fn list_bound_source_collection_states(
         &self,
@@ -62,32 +62,33 @@ impl PersistenceStore {
         let rows = sqlx::query(
             r#"
             SELECT b.source_collection_id AS source_collection_id,
-                   cr.state AS state
-            FROM contract_local_bindings b
-            LEFT JOIN (
-                SELECT contract_id, state
-                FROM contract_revisions c1
-                WHERE revision = (
-                    SELECT MAX(c2.revision)
-                    FROM contract_revisions c2
-                    WHERE c2.contract_id = c1.contract_id
-                )
-            ) cr ON cr.contract_id = b.contract_id
+                   c.state AS state,
+                   c.expires_at AS expires_at
+            FROM contract_bindings b
+            LEFT JOIN contracts c ON c.contract_id = b.contract_id
             WHERE b.source_collection_id IS NOT NULL AND b.source_collection_id != ''
             "#,
         )
         .fetch_all(&self.pool)
         .await?;
 
+        let now = Utc::now();
         let mut out = std::collections::BTreeMap::new();
         for r in rows {
             let col_str: String = r.get("source_collection_id");
             if let Ok(col_id) = CollectionId::new(col_str) {
                 let state: Option<String> = r.get("state");
-                let is_live = state
-                    .as_deref()
-                    .map(|s| !matches!(s, "revoked" | "rejected" | "expired"))
-                    .unwrap_or(false);
+                let expires_at: Option<String> = r.get("expires_at");
+                let is_expired = state.as_deref() == Some("proposed")
+                    && expires_at
+                        .as_deref()
+                        .and_then(|s| parse_dt(s).ok())
+                        .is_some_and(|exp| now > exp);
+                let is_live = !is_expired
+                    && state
+                        .as_deref()
+                        .map(|s| !matches!(s, "revoked" | "rejected"))
+                        .unwrap_or(false);
                 out.entry(col_id)
                     .and_modify(|live| *live = *live || is_live)
                     .or_insert(is_live);
@@ -106,7 +107,7 @@ impl PersistenceStore {
         let mut tx = self.pool.begin().await?;
 
         let bound_row = sqlx::query(
-            "SELECT COUNT(*) AS cnt FROM contract_local_bindings WHERE source_collection_id = ?",
+            "SELECT COUNT(*) AS cnt FROM contract_bindings WHERE source_collection_id = ?",
         )
         .bind(collection_id.as_str())
         .fetch_one(&mut *tx)
@@ -407,16 +408,13 @@ impl PersistenceStore {
     pub async fn get_activation_baseline_status(
         &self,
         contract_id: &ContractId,
-        revision: u64,
-        mapping_id: &MappingId,
     ) -> Result<Option<String>, CoreError> {
         let row = sqlx::query(
             "SELECT status FROM contract_activation_baseline_state
-             WHERE contract_id = ? AND contract_revision = ? AND mapping_id = ?",
+             WHERE contract_id = ?
+             ORDER BY contract_revision DESC LIMIT 1",
         )
         .bind(contract_id.as_str())
-        .bind(revision as i64)
-        .bind(mapping_id.as_str())
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|r| r.get::<String, _>("status")))
@@ -425,19 +423,15 @@ impl PersistenceStore {
     pub async fn mark_activation_baseline_pending(
         &self,
         contract_id: &ContractId,
-        revision: u64,
-        mapping_id: &MappingId,
     ) -> Result<(), CoreError> {
         let _guard = self.writer_lock.lock().await;
         sqlx::query(
             "INSERT INTO contract_activation_baseline_state (
                 contract_id, contract_revision, mapping_id, status, captured_at
-             ) VALUES (?, ?, ?, 'pending', ?)
+             ) VALUES (?, 1, 'default', 'pending', ?)
              ON CONFLICT(contract_id, contract_revision, mapping_id) DO NOTHING",
         )
         .bind(contract_id.as_str())
-        .bind(revision as i64)
-        .bind(mapping_id.as_str())
         .bind(Utc::now().to_rfc3339())
         .execute(&self.pool)
         .await?;
@@ -447,32 +441,23 @@ impl PersistenceStore {
     pub async fn save_activation_baseline(
         &self,
         contract_id: &ContractId,
-        revision: u64,
-        mapping_id: &MappingId,
         entries: &[ActivationBaselineEntry],
     ) -> Result<(), CoreError> {
         let _guard = self.writer_lock.lock().await;
         let mut tx = self.pool.begin().await?;
 
-        sqlx::query(
-            "DELETE FROM contract_activation_baselines
-             WHERE contract_id = ? AND contract_revision = ? AND mapping_id = ?",
-        )
-        .bind(contract_id.as_str())
-        .bind(revision as i64)
-        .bind(mapping_id.as_str())
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("DELETE FROM contract_activation_baselines WHERE contract_id = ?")
+            .bind(contract_id.as_str())
+            .execute(&mut *tx)
+            .await?;
 
         for entry in entries {
             sqlx::query(
                 "INSERT INTO contract_activation_baselines (
                     contract_id, contract_revision, mapping_id, relative_path, byte_len, change_indicator
-                 ) VALUES (?, ?, ?, ?, ?, ?)",
+                 ) VALUES (?, 1, 'default', ?, ?, ?)",
             )
             .bind(contract_id.as_str())
-            .bind(revision as i64)
-            .bind(mapping_id.as_str())
             .bind(&entry.relative_path)
             .bind(entry.byte_len as i64)
             .bind(&entry.change_indicator)
@@ -480,17 +465,17 @@ impl PersistenceStore {
             .await?;
         }
 
+        sqlx::query("DELETE FROM contract_activation_baseline_state WHERE contract_id = ?")
+            .bind(contract_id.as_str())
+            .execute(&mut *tx)
+            .await?;
+
         sqlx::query(
             "INSERT INTO contract_activation_baseline_state (
                 contract_id, contract_revision, mapping_id, status, captured_at
-             ) VALUES (?, ?, ?, 'captured', ?)
-             ON CONFLICT(contract_id, contract_revision, mapping_id) DO UPDATE SET
-                status = 'captured',
-                captured_at = excluded.captured_at",
+             ) VALUES (?, 1, 'default', 'captured', ?)",
         )
         .bind(contract_id.as_str())
-        .bind(revision as i64)
-        .bind(mapping_id.as_str())
         .bind(Utc::now().to_rfc3339())
         .execute(&mut *tx)
         .await?;
@@ -502,17 +487,13 @@ impl PersistenceStore {
     pub async fn list_activation_baseline_entries(
         &self,
         contract_id: &ContractId,
-        revision: u64,
-        mapping_id: &MappingId,
     ) -> Result<std::collections::HashMap<String, (u64, Option<String>)>, CoreError> {
         let rows = sqlx::query(
             "SELECT relative_path, byte_len, change_indicator
              FROM contract_activation_baselines
-             WHERE contract_id = ? AND contract_revision = ? AND mapping_id = ?",
+             WHERE contract_id = ?",
         )
         .bind(contract_id.as_str())
-        .bind(revision as i64)
-        .bind(mapping_id.as_str())
         .fetch_all(&self.pool)
         .await?;
 

@@ -2,7 +2,7 @@ use super::{
     ContractRefreshStatusSummary, CoreEventPayload, ManagementRequest, ManagementResponse,
     OrcsyncAgent,
 };
-use crate::contracts::ContractManager;
+use crate::contracts::CURRENT_PROTOCOL_VERSION;
 use crate::domain::{
     ArchiveEntryId, ContractId, ContractState, CoreError, ErrorCode, MigrationItemState,
     RefreshItemState, RefreshRequestId, RefreshRequestStatus, SelectionStartMode,
@@ -20,15 +20,14 @@ impl OrcsyncAgent {
         &self,
         target_addr: &str,
         contract_id: &ContractId,
-        revision: u64,
         cancel: &CancellationFlag,
     ) -> Result<(TransferRunSummary, SocketAddr), CoreError> {
         let sock_addr: SocketAddr = if target_addr.trim().is_empty() {
             let stored = self
                 .store
-                .get_contract_revision(contract_id, revision)
+                .get_contract(contract_id)
                 .await?
-                .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract revision not found"))?;
+                .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
             self.resolve_peer_socket_addr(&stored.target_device_id)
                 .await?
         } else {
@@ -43,7 +42,7 @@ impl OrcsyncAgent {
         let (transfer_cancel, _cancel_guard) = self.register_active_transfer_cancel(cancel);
         let committed_before = self
             .store
-            .compute_contract_progress(contract_id, revision)
+            .compute_contract_progress(contract_id)
             .await
             .map(|p| p.committed_count)
             .unwrap_or(0);
@@ -55,21 +54,14 @@ impl OrcsyncAgent {
                 &id,
                 sock_addr,
                 contract_id,
-                revision,
                 &transfer_cancel,
             )
             .await;
-        let stored_rev = self
-            .store
-            .get_contract_revision(contract_id, revision)
-            .await
-            .ok()
-            .flatten();
-        let target_peer = stored_rev.as_ref().map(|r| r.target_device_id.clone());
-        let mapping_label = stored_rev
+        let stored_rec = self.store.get_contract(contract_id).await.ok().flatten();
+        let target_peer = stored_rec.as_ref().map(|r| r.target_device_id.clone());
+        let mapping_label = stored_rec
             .as_ref()
-            .and_then(|r| crate::contracts::ContractManager::parse_stored_document(r).ok())
-            .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
+            .map(|r| r.effective_sync_name().to_string());
         let err_dedup = format!("transfer_err:{}:outgoing", contract_id.as_str());
         match res {
             Ok(summary) => {
@@ -82,10 +74,11 @@ impl OrcsyncAgent {
                     let files_sent = newly_committed.max(1);
                     let src_col_id = self
                         .store
-                        .list_contract_local_bindings(contract_id)
+                        .get_contract_binding(contract_id)
                         .await
                         .ok()
-                        .and_then(|rows| rows.into_iter().find_map(|(_, src, _)| src));
+                        .flatten()
+                        .and_then(|(src, _)| src);
                     let src_path = if let Some(ref cid) = src_col_id {
                         self.local_source_paths.read().await.get(cid).cloned()
                     } else {
@@ -226,22 +219,13 @@ impl OrcsyncAgent {
                 self.emit_event("observation", "scan_completed");
                 Ok(ManagementResponse::ScanCompleted(summary))
             }
-            ManagementRequest::RunLocalIngestion {
-                contract_id,
-                revision,
-            } => {
+            ManagementRequest::RunLocalIngestion { contract_id } => {
                 let min_free = self.schedule_policy.read().await.min_archive_free_bytes;
                 let (transfer_cancel, _cancel_guard) =
                     self.register_active_transfer_cancel(cancel);
                 let summary = self
                     .transfer
-                    .run_local_ingestion(
-                        &contract_id,
-                        revision,
-                        &self.archive,
-                        min_free,
-                        &transfer_cancel,
-                    )
+                    .run_local_ingestion(&contract_id, &self.archive, min_free, &transfer_cancel)
                     .await?;
                 self.emit_event("transfer", "local_ingestion_completed");
                 Ok(ManagementResponse::TransferCompleted(summary))
@@ -249,30 +233,20 @@ impl OrcsyncAgent {
             ManagementRequest::RunRemoteIngestion {
                 target_addr,
                 contract_id,
-                revision,
             } => {
                 let (summary, _sock_addr) = self
-                    .run_remote_ingestion_internal(&target_addr, &contract_id, revision, cancel)
+                    .run_remote_ingestion_internal(&target_addr, &contract_id, cancel)
                     .await?;
                 Ok(ManagementResponse::TransferCompleted(summary))
             }
-            ManagementRequest::GetContractProgress {
-                contract_id,
-                revision,
-            } => {
-                let prog = self
-                    .store
-                    .compute_contract_progress(&contract_id, revision)
-                    .await?;
+            ManagementRequest::GetContractProgress { contract_id } => {
+                let prog = self.store.compute_contract_progress(&contract_id).await?;
                 Ok(ManagementResponse::ContractProgress(prog))
             }
-            ManagementRequest::ListDeliveries {
-                contract_id,
-                revision,
-            } => {
+            ManagementRequest::ListDeliveries { contract_id } => {
                 let items = self
                     .store
-                    .list_deliveries_for_contract(&contract_id, revision)
+                    .list_deliveries_for_contract(&contract_id)
                     .await?;
                 Ok(ManagementResponse::Deliveries { items })
             }
@@ -283,7 +257,7 @@ impl OrcsyncAgent {
                 let local_id = self.identity.read().await.clone();
                 let stored = self
                     .store
-                    .get_latest_contract_revision(&contract_id)
+                    .get_contract(&contract_id)
                     .await?
                     .ok_or_else(|| {
                         CoreError::new(ErrorCode::NotFound, format!("Contract {contract_id} not found"))
@@ -300,14 +274,8 @@ impl OrcsyncAgent {
                         "Refresh is only available for active syncs",
                     ));
                 }
-                let doc = ContractManager::parse_stored_document(&stored)?;
                 // Strict receiver-core gating on SelectionStartMode::IncludeExisting (ADR-0002 D5.1 / E14)
-                let all_include_existing = !doc.source_mappings.is_empty()
-                    && doc
-                        .source_mappings
-                        .iter()
-                        .all(|m| m.selection_start_mode == SelectionStartMode::IncludeExisting);
-                if !all_include_existing {
+                if stored.selection_start_mode != SelectionStartMode::IncludeExisting {
                     return Err(CoreError::new(
                         ErrorCode::UnsupportedCapability,
                         "Refresh isn't available for 'New files only' syncs",
@@ -355,7 +323,6 @@ impl OrcsyncAgent {
                             refresh_request_id: refresh_request_id.clone(),
                             archive_entry_id: entry.archive_entry_id.clone(),
                             original_delivery_id: entry.delivery_id.clone(),
-                            mapping_id: entry.mapping_id.clone(),
                             expected_content_digest: entry.content_digest.clone(),
                             expected_byte_len: entry.byte_len,
                             refresh_delivery_id: None,
@@ -365,7 +332,6 @@ impl OrcsyncAgent {
                         });
                         descriptors.push(RefreshItemDescriptor {
                             original_delivery_id: entry.delivery_id,
-                            mapping_id: entry.mapping_id,
                             archive_entry_id: entry.archive_entry_id,
                             expected_content_digest: entry.content_digest,
                             expected_byte_len: entry.byte_len,
@@ -383,7 +349,6 @@ impl OrcsyncAgent {
                 let mut req_rec = ContractRefreshRequestRecord {
                     refresh_request_id: refresh_request_id.clone(),
                     contract_id: contract_id.clone(),
-                    contract_revision: stored.revision,
                     peer_device_id: stored.source_device_id.clone(),
                     direction: "receiver_requested".to_string(),
                     status: RefreshRequestStatus::QueuedForPeer,
@@ -408,10 +373,9 @@ impl OrcsyncAgent {
                     .await
                 {
                     let wire_req = PeerRequest::RequestContractRefresh {
+                        protocol_version: CURRENT_PROTOCOL_VERSION,
                         refresh_request_id: refresh_request_id.clone(),
                         contract_id: contract_id.clone(),
-                        contract_revision: stored.revision,
-                        contract_digest: stored.document_digest.clone(),
                         missing_items: descriptors,
                     };
                     match self
@@ -494,20 +458,12 @@ impl OrcsyncAgent {
                 ))
             }
             ManagementRequest::GetContractRefreshStatus { contract_id } => {
-                let stored = self
-                    .store
-                    .get_latest_contract_revision(&contract_id)
-                    .await?;
+                let stored = self.store.get_contract(&contract_id).await?;
                 let refresh_eligible = stored
                     .as_ref()
-                    .filter(|s| s.state == ContractState::Active)
-                    .and_then(|s| ContractManager::parse_stored_document(s).ok())
-                    .map(|doc| {
-                        !doc.source_mappings.is_empty()
-                            && doc
-                                .source_mappings
-                                .iter()
-                                .all(|m| m.selection_start_mode == SelectionStartMode::IncludeExisting)
+                    .map(|s| {
+                        s.state == ContractState::Active
+                            && s.selection_start_mode == SelectionStartMode::IncludeExisting
                     })
                     .unwrap_or(false);
                 let request = self

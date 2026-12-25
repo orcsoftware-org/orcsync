@@ -28,7 +28,6 @@ const FALLBACK_POLL_INTERVAL_SECS: u64 = 45;
 pub enum SchedulerWakeEvent {
     TriggerSyncNow {
         contract_id: ContractId,
-        revision: u64,
         respond: Option<oneshot::Sender<Result<Option<SyncRunResult>, CoreError>>>,
     },
     TriggerSyncAll,
@@ -331,14 +330,9 @@ impl SyncScheduler {
         match event {
             SchedulerWakeEvent::TriggerSyncNow {
                 contract_id,
-                revision,
                 respond,
             } => {
-                if let Ok(Some(stored)) = agent
-                    .store()
-                    .get_contract_revision(&contract_id, revision)
-                    .await
-                {
+                if let Ok(Some(stored)) = agent.store().get_contract(&contract_id).await {
                     agent
                         .scheduler_state()
                         .reachability()
@@ -347,7 +341,7 @@ impl SyncScheduler {
                 agent
                     .scheduler_state()
                     .runner()
-                    .mark_contract_dirty(&contract_id, revision);
+                    .mark_contract_dirty(&contract_id);
                 let ag = Arc::clone(agent);
                 let c = cancel.clone();
                 tokio::spawn(async move {
@@ -358,7 +352,6 @@ impl SyncScheduler {
                             &ag,
                             SyncRunRequest {
                                 contract_id,
-                                revision,
                                 is_background_auto_sync: false,
                                 dirty_paths: None,
                             },
@@ -541,7 +534,6 @@ impl SyncScheduler {
                     agent,
                     SyncRunRequest {
                         contract_id: contract.contract_id,
-                        revision: contract.revision,
                         is_background_auto_sync,
                         dirty_paths: None,
                     },
@@ -571,17 +563,15 @@ impl SyncScheduler {
             if contract.source_device_id != local_id || contract.state != ContractState::Active {
                 continue;
             }
-            let Ok(bindings) = agent
+            let Ok(Some((src_col, _))) = agent
                 .store()
-                .list_contract_local_bindings(&contract.contract_id)
+                .get_contract_binding(&contract.contract_id)
                 .await
             else {
                 continue;
             };
-            let uses_collection = bindings
-                .iter()
-                .any(|(_, src, _)| src.as_ref() == Some(collection_id));
-            if uses_collection && seen.insert((contract.contract_id.clone(), contract.revision)) {
+            if src_col.as_ref() == Some(collection_id) && seen.insert(contract.contract_id.clone())
+            {
                 target_contracts.push(contract);
             }
         }
@@ -593,13 +583,12 @@ impl SyncScheduler {
             if !reachability.is_peer_eligible(&contract.target_device_id, now) {
                 continue;
             }
-            runner.mark_contract_dirty(&contract.contract_id, contract.revision);
+            runner.mark_contract_dirty(&contract.contract_id);
             let _ = runner
                 .run_contract_sync(
                     agent,
                     SyncRunRequest {
                         contract_id: contract.contract_id,
-                        revision: contract.revision,
                         is_background_auto_sync: true,
                         dirty_paths: dirty_paths.clone(),
                     },

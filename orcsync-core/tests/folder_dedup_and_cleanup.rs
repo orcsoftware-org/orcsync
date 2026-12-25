@@ -1,18 +1,17 @@
-use orcsync_core::contracts::{ContractDocument, SourceMappingOffer, TargetMappingTerms};
+use orcsync_core::contracts::CURRENT_PROTOCOL_VERSION;
 use orcsync_core::domain::{
-    CollectionId, ContractId, ContractState, DurabilityGuarantee, MappingId,
-    RenameHandlingPolicy, SelectionStartMode, TargetNamingPolicy,
+    CollectionId, ContractId, ContractState, RenameHandlingPolicy, SelectionStartMode,
 };
 use orcsync_core::management::{
     normalize_location_key, AuthenticatedManagementEnvelope, ManagementRequest,
     ManagementResponse, OrcsyncAgent,
 };
 use orcsync_core::observation::ScanAndCaptureOptions;
-use orcsync_core::persistence::{PersistenceStore, StoredContractRevision};
+use orcsync_core::persistence::{ContractRecord, PersistenceStore};
 use orcsync_core::platform::{
     CancellationFlag, FileCredentialStore, LocalFilesystemTargetAdapter,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -241,43 +240,27 @@ async fn legacy_duplicate_source_collections_are_deduplicated_and_pruned_on_dele
     let my_id = agent.current_identity().await.metadata.device_id;
     let peer_id = orcsync_core::domain::DeviceId::generate();
     let cid = ContractId::generate();
-    let mid = MappingId::generate();
-    let doc = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: my_id,
-        target_device_id: peer_id,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
+    store
+        .bind_contract_local(&cid, Some(&col_stale), None)
+        .await
+        .unwrap();
+    store
+        .upsert_contract(&ContractRecord {
+            contract_id: cid.clone(),
+            protocol_version: CURRENT_PROTOCOL_VERSION,
+            source_device_id: my_id,
+            target_device_id: peer_id,
             label: "Shared".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: vec![],
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    store
-        .bind_contract_mapping_local(&cid, &mid, Some(&col_stale), None)
-        .await
-        .unwrap();
-    store
-        .upsert_contract_revision(&StoredContractRevision {
-            contract_id: cid.clone(),
-            revision: 1,
-            source_device_id: doc.source_device_id.clone(),
-            target_device_id: doc.target_device_id.clone(),
-            document_json: doc.canonical_json().unwrap(),
-            document_digest: doc.canonical_digest().unwrap(),
+            expires_at: None,
             state: ContractState::Revoked,
             source_approved_at: Some(chrono::Utc::now()),
             target_approved_at: None,
-            source_confirmed_at: None,
             activated_at_seq_no: 0,
+            shared_layout_preview: None,
             updated_at: chrono::Utc::now(),
             local_alias: None,
         })
@@ -307,10 +290,7 @@ async fn legacy_duplicate_source_collections_are_deduplicated_and_pruned_on_dele
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tok.to_string(),
-                request: ManagementRequest::DeleteContract {
-                    contract_id: cid,
-                    revision: 1,
-                },
+                request: ManagementRequest::DeleteContract { contract_id: cid },
             },
             &cancel,
         )
@@ -379,8 +359,11 @@ async fn received_destinations_exclude_expired_and_empty_revoked_and_collapse_du
     let my_id = agent.current_identity().await.metadata.device_id;
     let src_peer = orcsync_core::domain::DeviceId::generate();
 
-    // Helper to insert a target contract revision bound to dest_root
-    let insert_contract = |state: ContractState, label: &str, root: &str| {
+    // Helper to insert a target contract bound to dest_root
+    let insert_contract = |state: ContractState,
+                           label: &str,
+                           root: &str,
+                           expires_at: Option<chrono::DateTime<chrono::Utc>>| {
         let store = store.clone();
         let my_id = my_id.clone();
         let src_peer = src_peer.clone();
@@ -388,54 +371,27 @@ async fn received_destinations_exclude_expired_and_empty_revoked_and_collapse_du
         let root = root.to_string();
         async move {
             let cid = ContractId::generate();
-            let mid = MappingId::generate();
-            let mut terms = BTreeMap::new();
-            terms.insert(
-                mid.clone(),
-                TargetMappingTerms {
-                    mapping_id: mid.clone(),
-                    routing_rule: None,
-                    naming_policy: TargetNamingPolicy::default(),
-                    required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-                    max_accepted_file_bytes: None,
-                },
-            );
-            let doc = ContractDocument {
-                schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-                protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-                contract_id: cid.clone(),
-                revision: 1,
-                source_device_id: src_peer,
-                target_device_id: my_id,
-                expires_at: None,
-                source_mappings: vec![SourceMappingOffer {
-                    mapping_id: mid.clone(),
+            store
+                .bind_contract_local(&cid, None, Some(&root))
+                .await
+                .unwrap();
+            store
+                .upsert_contract(&ContractRecord {
+                    contract_id: cid.clone(),
+                    protocol_version: CURRENT_PROTOCOL_VERSION,
+                    source_device_id: src_peer,
+                    target_device_id: my_id,
                     label,
                     selection_start_mode: SelectionStartMode::IncludeExisting,
                     rename_policy: RenameHandlingPolicy::CreateNewEntry,
                     include_extensions: vec![],
                     max_file_bytes: None,
-                    offered_metadata_fields: vec!["fs.mtime".to_string()],
-                }],
-                target_terms: terms,
-            };
-            store
-                .bind_contract_mapping_local(&cid, &mid, None, Some(&root))
-                .await
-                .unwrap();
-            store
-                .upsert_contract_revision(&StoredContractRevision {
-                    contract_id: cid.clone(),
-                    revision: 1,
-                    source_device_id: doc.source_device_id.clone(),
-                    target_device_id: doc.target_device_id.clone(),
-                    document_json: doc.canonical_json().unwrap(),
-                    document_digest: doc.canonical_digest().unwrap(),
+                    expires_at,
                     state,
                     source_approved_at: Some(chrono::Utc::now()),
                     target_approved_at: Some(chrono::Utc::now()),
-                    source_confirmed_at: Some(chrono::Utc::now()),
                     activated_at_seq_no: 0,
+                    shared_layout_preview: None,
                     updated_at: chrono::Utc::now(),
                     local_alias: None,
                 })
@@ -446,15 +402,21 @@ async fn received_destinations_exclude_expired_and_empty_revoked_and_collapse_du
     };
 
     let root_str = dest_root.to_string_lossy().to_string();
-    // 1. Expired contract -> must NEVER show up
-    let _ = insert_contract(ContractState::Expired, "Expired Sync", &root_str).await;
+    // 1. Expired Proposed contract -> must NEVER show up
+    let _ = insert_contract(
+        ContractState::Proposed,
+        "Expired Sync",
+        &root_str,
+        Some(chrono::Utc::now() - chrono::Duration::hours(1)),
+    )
+    .await;
     // 2. Revoked contract with 0 files -> must NEVER show up
-    let _ = insert_contract(ContractState::Revoked, "Old Shared", &root_str).await;
+    let _ = insert_contract(ContractState::Revoked, "Old Shared", &root_str, None).await;
     // 3. Active contract for the same folder (with trailing slash!)
     let active_cid =
-        insert_contract(ContractState::Active, "Shared", &format!("{root_str}/")).await;
-    // 4. Another active contract pointing to the same canonical root
-    let _ = insert_contract(ContractState::Paused, "Shared Old", &root_str).await;
+        insert_contract(ContractState::Active, "Shared", &format!("{root_str}/"), None).await;
+    // 4. Another paused contract pointing to the same canonical root
+    let _ = insert_contract(ContractState::Paused, "Shared Old", &root_str, None).await;
 
     let items = match agent
         .execute_authenticated(

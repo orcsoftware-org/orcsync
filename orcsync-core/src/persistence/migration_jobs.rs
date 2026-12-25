@@ -3,8 +3,8 @@ use super::{
     StoragePolicyHistoryRecord,
 };
 use crate::domain::{
-    ArchiveEntryId, ContentDigest, ContractId, CoreError, ErrorCode, MappingId,
-    MigrationItemClassification, MigrationItemState, MigrationJobId, MigrationJobStatus,
+    ArchiveEntryId, ContentDigest, ContractId, CoreError, ErrorCode, MigrationItemClassification,
+    MigrationItemState, MigrationJobId, MigrationJobStatus,
 };
 use crate::routing::{validate_routing_rule, RoutingRule};
 use chrono::{DateTime, Utc};
@@ -14,15 +14,13 @@ impl PersistenceStore {
     pub async fn get_latest_storage_policy_history(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
     ) -> Result<Option<StoragePolicyHistoryRecord>, CoreError> {
         let row = sqlx::query(
             "SELECT * FROM contract_storage_policy_history
-             WHERE contract_id = ? AND mapping_id = ?
+             WHERE contract_id = ?
              ORDER BY policy_seq DESC LIMIT 1",
         )
         .bind(contract_id.as_str())
-        .bind(mapping_id.as_str())
         .fetch_optional(&self.pool)
         .await?;
         row.as_ref().map(parse_storage_policy_history_row).transpose()
@@ -31,15 +29,13 @@ impl PersistenceStore {
     pub async fn list_storage_policy_history(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
     ) -> Result<Vec<StoragePolicyHistoryRecord>, CoreError> {
         let rows = sqlx::query(
             "SELECT * FROM contract_storage_policy_history
-             WHERE contract_id = ? AND mapping_id = ?
+             WHERE contract_id = ?
              ORDER BY policy_seq DESC",
         )
         .bind(contract_id.as_str())
-        .bind(mapping_id.as_str())
         .fetch_all(&self.pool)
         .await?;
         rows.iter().map(parse_storage_policy_history_row).collect()
@@ -65,14 +61,12 @@ impl PersistenceStore {
     pub async fn record_storage_policy_history_if_changed(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
         concrete_destination_root: &str,
         preset_id: Option<&str>,
         routing_rule: &RoutingRule,
     ) -> Result<(i64, bool), CoreError> {
         self.record_storage_policy_history_with_peer_if_changed(
             contract_id,
-            mapping_id,
             concrete_destination_root,
             preset_id,
             routing_rule,
@@ -84,7 +78,6 @@ impl PersistenceStore {
     pub async fn record_storage_policy_history_with_peer_if_changed(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
         concrete_destination_root: &str,
         preset_id: Option<&str>,
         routing_rule: &RoutingRule,
@@ -107,11 +100,10 @@ impl PersistenceStore {
         let latest = sqlx::query(
             "SELECT policy_seq, destination_root, routing_rule_json, effective_peer_name
              FROM contract_storage_policy_history
-             WHERE contract_id = ? AND mapping_id = ?
+             WHERE contract_id = ?
              ORDER BY policy_seq DESC LIMIT 1",
         )
         .bind(contract_id.as_str())
-        .bind(mapping_id.as_str())
         .fetch_optional(&mut *tx)
         .await?;
 
@@ -148,10 +140,9 @@ impl PersistenceStore {
         let res = sqlx::query(
             "INSERT INTO contract_storage_policy_history (
                 contract_id, mapping_id, destination_root, preset_id, routing_rule_json, effective_peer_name, effective_from, superseded_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+             ) VALUES (?, 'default', ?, ?, ?, ?, ?, NULL)",
         )
         .bind(contract_id.as_str())
-        .bind(mapping_id.as_str())
         .bind(concrete_destination_root)
         .bind(preset_id)
         .bind(&rule_json)
@@ -176,42 +167,37 @@ impl PersistenceStore {
         let mut tx = self.pool.begin().await?;
         let mut updated = 0u64;
 
-        // 1. Seed history for every (contract_id, mapping_id) present in local policies, bindings, or archive_entries
-        let candidate_pairs = sqlx::query(
-            "SELECT DISTINCT contract_id, mapping_id FROM (
-                SELECT contract_id, mapping_id FROM contract_local_routing_policies
+        let candidate_contracts = sqlx::query(
+            "SELECT DISTINCT contract_id FROM (
+                SELECT contract_id FROM contract_local_policies
                 UNION
-                SELECT contract_id, mapping_id FROM contract_local_bindings WHERE target_endpoint_id IS NOT NULL
+                SELECT contract_id FROM contract_bindings WHERE target_endpoint_id IS NOT NULL
                 UNION
-                SELECT contract_id, mapping_id FROM archive_entries
+                SELECT contract_id FROM archive_entries
              )",
         )
         .fetch_all(&mut *tx)
         .await?;
 
-        for pair in candidate_pairs {
-            let cid: String = pair.get("contract_id");
-            let mid: String = pair.get("mapping_id");
+        for row in candidate_contracts {
+            let cid: String = row.get("contract_id");
 
             let existing_hist = sqlx::query(
                 "SELECT policy_seq, destination_root FROM contract_storage_policy_history
-                 WHERE contract_id = ? AND mapping_id = ?
+                 WHERE contract_id = ?
                  ORDER BY policy_seq DESC LIMIT 1",
             )
             .bind(&cid)
-            .bind(&mid)
             .fetch_optional(&mut *tx)
             .await?;
 
             let (policy_seq, concrete_root) = if let Some(h) = existing_hist {
                 (h.get::<i64, _>("policy_seq"), h.get::<String, _>("destination_root"))
             } else {
-                // Resolve binding target root
                 let binding_root: Option<String> = sqlx::query(
-                    "SELECT target_endpoint_id FROM contract_local_bindings WHERE contract_id = ? AND mapping_id = ?",
+                    "SELECT target_endpoint_id FROM contract_bindings WHERE contract_id = ?",
                 )
                 .bind(&cid)
-                .bind(&mid)
                 .fetch_optional(&mut *tx)
                 .await?
                 .and_then(|r| r.get::<Option<String>, _>("target_endpoint_id"));
@@ -221,13 +207,11 @@ impl PersistenceStore {
                     _ => default_archive_root.to_string(),
                 };
 
-                // Resolve local routing rule (or fall back to contract document / default)
                 let policy_row = sqlx::query(
-                    "SELECT preset_id, routing_rule_json FROM contract_local_routing_policies
-                     WHERE contract_id = ? AND mapping_id = ?",
+                    "SELECT preset_id, routing_rule_json FROM contract_local_policies
+                     WHERE contract_id = ?",
                 )
                 .bind(&cid)
-                .bind(&mid)
                 .fetch_optional(&mut *tx)
                 .await?;
 
@@ -245,10 +229,9 @@ impl PersistenceStore {
                 let ins = sqlx::query(
                     "INSERT INTO contract_storage_policy_history (
                         contract_id, mapping_id, destination_root, preset_id, routing_rule_json, effective_from, superseded_at
-                     ) VALUES (?, ?, ?, ?, ?, ?, NULL)",
+                     ) VALUES (?, 'default', ?, ?, ?, ?, NULL)",
                 )
                 .bind(&cid)
-                .bind(&mid)
                 .bind(&concrete)
                 .bind(preset_id)
                 .bind(&rule_json)
@@ -259,16 +242,14 @@ impl PersistenceStore {
                 (ins.last_insert_rowid(), concrete)
             };
 
-            // 2. Backfill archive_entries rows with empty storage_root for this (contract_id, mapping_id)
             let res = sqlx::query(
                 "UPDATE archive_entries
                  SET storage_root = ?, policy_seq = COALESCE(policy_seq, ?)
-                 WHERE contract_id = ? AND mapping_id = ? AND (storage_root IS NULL OR storage_root = '')",
+                 WHERE contract_id = ? AND (storage_root IS NULL OR storage_root = '')",
             )
             .bind(&concrete_root)
             .bind(policy_seq)
             .bind(&cid)
-            .bind(&mid)
             .execute(&mut *tx)
             .await?;
             updated += res.rows_affected();
@@ -926,7 +907,6 @@ fn parse_storage_policy_history_row(
     Ok(StoragePolicyHistoryRecord {
         policy_seq: r.get("policy_seq"),
         contract_id: ContractId::new(r.get::<String, _>("contract_id"))?,
-        mapping_id: MappingId::new(r.get::<String, _>("mapping_id"))?,
         destination_root: r.get("destination_root"),
         preset_id: r.get("preset_id"),
         routing_rule: rr,

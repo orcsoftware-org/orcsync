@@ -31,11 +31,6 @@
         "contract_id": {
           "type": "string"
         },
-        "contract_revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
         "current_file_byte_len": {
           "format": "uint64",
           "minimum": 0,
@@ -74,7 +69,6 @@
       },
       "required": [
         "contract_id",
-        "contract_revision",
         "peer_device_id",
         "direction",
         "phase",
@@ -213,16 +207,8 @@
         "content_digest": {
           "$ref": "#/$defs/ContentDigest"
         },
-        "contract_digest": {
-          "$ref": "#/$defs/ContentDigest"
-        },
         "contract_id": {
           "type": "string"
-        },
-        "contract_revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
         },
         "delivery_id": {
           "type": "string"
@@ -230,9 +216,6 @@
         "entry_state": {
           "$ref": "#/$defs/ArchiveEntryState",
           "default": "active"
-        },
-        "mapping_id": {
-          "type": "string"
         },
         "metadata": {
           "$ref": "#/$defs/ExtractedMetadata"
@@ -299,9 +282,6 @@
         "delivery_id",
         "source_device_id",
         "contract_id",
-        "contract_revision",
-        "contract_digest",
-        "mapping_id",
         "source_relative_path",
         "captured_version_id",
         "routed_relative_path",
@@ -384,14 +364,6 @@
       ],
       "type": "string"
     },
-    "CaseSensitivity": {
-      "enum": [
-        "case_sensitive",
-        "case_insensitive_preserving",
-        "case_insensitive"
-      ],
-      "type": "string"
-    },
     "CollisionPolicy": {
       "description": "Receiver-local file collision & version update policy (ADR-0006 D1).",
       "oneOf": [
@@ -427,66 +399,6 @@
       ],
       "type": "object"
     },
-    "ContractDocument": {
-      "description": "Immutable bilateral contract document exchanged between source and target (Section 12).\nPrivate source filesystem roots and private target directories are never included here.",
-      "properties": {
-        "contract_id": {
-          "type": "string"
-        },
-        "expires_at": {
-          "description": "Optional proposal expiry deadline (default 7 days on v2 proposals; ADR-0001 D3).",
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "protocol_version": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "schema_version": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "source_device_id": {
-          "type": "string"
-        },
-        "source_mappings": {
-          "items": {
-            "$ref": "#/$defs/SourceMappingOffer"
-          },
-          "type": "array"
-        },
-        "target_device_id": {
-          "type": "string"
-        },
-        "target_terms": {
-          "additionalProperties": {
-            "$ref": "#/$defs/TargetMappingTerms"
-          },
-          "type": "object"
-        }
-      },
-      "required": [
-        "schema_version",
-        "protocol_version",
-        "contract_id",
-        "revision",
-        "source_device_id",
-        "target_device_id",
-        "source_mappings",
-        "target_terms"
-      ],
-      "type": "object"
-    },
     "ContractLocalRoutingPolicyRecord": {
       "properties": {
         "collision_policy": {
@@ -496,8 +408,13 @@
         "contract_id": {
           "type": "string"
         },
-        "mapping_id": {
-          "type": "string"
+        "max_accepted_file_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "preset_id": {
           "type": [
@@ -518,7 +435,6 @@
       },
       "required": [
         "contract_id",
-        "mapping_id",
         "routing_rule",
         "share_layout_preview_with_sender",
         "updated_at"
@@ -566,11 +482,6 @@
         "contract_id": {
           "type": "string"
         },
-        "contract_revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
         "failed_terminal_count": {
           "format": "uint64",
           "minimum": 0,
@@ -594,13 +505,112 @@
       },
       "required": [
         "contract_id",
-        "contract_revision",
         "contiguous_acknowledged_watermark_seq",
         "committed_count",
         "pending_count",
         "in_flight_count",
         "suspended_user_action_count",
         "failed_terminal_count"
+      ],
+      "type": "object"
+    },
+    "ContractRecord": {
+      "description": "Flat Protocol v2 sync contract record (ADR-0009): 1 sync = 1 folder, sole PK `contract_id`.",
+      "properties": {
+        "activated_at_seq_no": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "include_extensions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        },
+        "local_alias": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_file_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rename_policy": {
+          "$ref": "#/$defs/RenameHandlingPolicy"
+        },
+        "selection_start_mode": {
+          "$ref": "#/$defs/SelectionStartMode"
+        },
+        "shared_layout_preview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_approved_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_device_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ContractState"
+        },
+        "target_approved_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_device_id": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_id",
+        "protocol_version",
+        "source_device_id",
+        "target_device_id",
+        "label",
+        "selection_start_mode",
+        "rename_policy",
+        "state",
+        "activated_at_seq_no",
+        "updated_at"
       ],
       "type": "object"
     },
@@ -622,9 +632,6 @@
         },
         "expected_content_digest": {
           "$ref": "#/$defs/ContentDigest"
-        },
-        "mapping_id": {
-          "type": "string"
         },
         "original_delivery_id": {
           "type": "string"
@@ -650,7 +657,6 @@
         "refresh_request_id",
         "archive_entry_id",
         "original_delivery_id",
-        "mapping_id",
         "expected_content_digest",
         "expected_byte_len",
         "state",
@@ -674,11 +680,6 @@
         },
         "contract_id": {
           "type": "string"
-        },
-        "contract_revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
         },
         "created_at": {
           "format": "date-time",
@@ -730,7 +731,6 @@
       "required": [
         "refresh_request_id",
         "contract_id",
-        "contract_revision",
         "peer_device_id",
         "direction",
         "status",
@@ -778,14 +778,10 @@
     "ContractState": {
       "enum": [
         "proposed",
-        "target_approved",
-        "needs_confirmation",
         "active",
-        "rejected",
-        "expired",
         "paused",
-        "revoked",
-        "suspended_capability_loss"
+        "rejected",
+        "revoked"
       ],
       "type": "string"
     },
@@ -848,11 +844,6 @@
             "phase": {
               "$ref": "#/$defs/SyncRunPhase"
             },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
             "status_text": {
               "type": "string"
             },
@@ -864,7 +855,6 @@
           "required": [
             "type",
             "contract_id",
-            "revision",
             "phase",
             "status_text"
           ],
@@ -1132,16 +1122,8 @@
         "content_digest": {
           "$ref": "#/$defs/ContentDigest"
         },
-        "contract_digest": {
-          "$ref": "#/$defs/ContentDigest"
-        },
         "contract_id": {
           "type": "string"
-        },
-        "contract_revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
         },
         "created_at": {
           "format": "date-time",
@@ -1165,9 +1147,6 @@
             "string",
             "null"
           ]
-        },
-        "mapping_id": {
-          "type": "string"
         },
         "metadata": {
           "$ref": "#/$defs/ExtractedMetadata"
@@ -1195,9 +1174,6 @@
       "required": [
         "delivery_id",
         "contract_id",
-        "contract_revision",
-        "contract_digest",
-        "mapping_id",
         "version_id",
         "source_relative_path",
         "byte_len",
@@ -1257,25 +1233,6 @@
         "trusted_endpoints_updated"
       ],
       "type": "object"
-    },
-    "DurabilityGuarantee": {
-      "oneOf": [
-        {
-          "const": "atomic_visibility",
-          "description": "No final path exposes partially received bytes.",
-          "type": "string"
-        },
-        {
-          "const": "power_loss_durable",
-          "description": "Content and recovery records are fsynced/durable across power loss before commit ack.",
-          "type": "string"
-        },
-        {
-          "const": "read_back_verified",
-          "description": "Target supports post-write read-back verification before commit.",
-          "type": "string"
-        }
-      ]
     },
     "EphemeralPeerEndpointEntry": {
       "properties": {
@@ -1816,7 +1773,7 @@
         {
           "properties": {
             "cmd": {
-              "const": "query_peer_capabilities",
+              "const": "ping_peer",
               "type": "string"
             },
             "peer_device_id": {
@@ -1849,39 +1806,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "cmd": {
-              "const": "sync_and_confirm_contract_with_peer",
-              "type": "string"
-            },
-            "contract_id": {
-              "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -1896,9 +1825,6 @@
             },
             "metadata": {
               "$ref": "#/$defs/ExtractedMetadata"
-            },
-            "naming_policy": {
-              "$ref": "#/$defs/TargetNamingPolicy"
             },
             "peer_id": {
               "default": null,
@@ -1938,7 +1864,6 @@
           "required": [
             "cmd",
             "rule",
-            "naming_policy",
             "source_relative_path",
             "content_digest",
             "metadata"
@@ -2151,6 +2076,10 @@
         },
         {
           "properties": {
+            "clear_max_accepted_file_bytes": {
+              "default": false,
+              "type": "boolean"
+            },
             "cmd": {
               "const": "update_contract_local_policy",
               "type": "string"
@@ -2173,6 +2102,15 @@
               "default": null,
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "max_accepted_file_bytes": {
+              "default": null,
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
                 "null"
               ]
             },
@@ -2214,20 +2152,60 @@
               "const": "propose_contract",
               "type": "string"
             },
-            "local_source_bindings": {
-              "additionalProperties": {
+            "contract_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expires_at": {
+              "default": null,
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "include_extensions": {
+              "default": [],
+              "items": {
                 "type": "string"
               },
-              "type": "object"
+              "type": "array"
             },
-            "proposal": {
-              "$ref": "#/$defs/ContractDocument"
+            "label": {
+              "type": "string"
+            },
+            "max_file_bytes": {
+              "default": null,
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "rename_policy": {
+              "$ref": "#/$defs/RenameHandlingPolicy",
+              "default": "rename_existing"
+            },
+            "selection_start_mode": {
+              "$ref": "#/$defs/SelectionStartMode",
+              "default": "include_existing"
+            },
+            "source_collection_id": {
+              "type": "string"
+            },
+            "target_device_id": {
+              "type": "string"
             }
           },
           "required": [
             "cmd",
-            "proposal",
-            "local_source_bindings"
+            "target_device_id",
+            "source_collection_id",
+            "label"
           ],
           "type": "object"
         },
@@ -2248,18 +2226,24 @@
               ],
               "default": null
             },
-            "local_routing_rules": {
-              "additionalProperties": {
-                "$ref": "#/$defs/RoutingRule"
-              },
-              "default": {},
-              "type": "object"
+            "contract_id": {
+              "type": "string"
             },
-            "local_target_endpoints": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+            "destination_root": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "max_accepted_file_bytes": {
+              "default": null,
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "preset_id": {
               "default": null,
@@ -2268,25 +2252,25 @@
                 "null"
               ]
             },
-            "proposal": {
-              "$ref": "#/$defs/ContractDocument"
+            "routing_rule": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RoutingRule"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "share_layout_preview_with_sender": {
               "default": false,
               "type": "boolean"
-            },
-            "target_terms": {
-              "additionalProperties": {
-                "$ref": "#/$defs/TargetMappingTerms"
-              },
-              "type": "object"
             }
           },
           "required": [
             "cmd",
-            "proposal",
-            "target_terms",
-            "local_target_endpoints"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2296,63 +2280,17 @@
               "const": "target_reject_contract",
               "type": "string"
             },
-            "proposal": {
-              "$ref": "#/$defs/ContractDocument"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "cmd",
-            "proposal",
-            "reason"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "cmd": {
-              "const": "source_confirm_contract",
-              "type": "string"
-            },
-            "completed_doc": {
-              "$ref": "#/$defs/ContractDocument"
-            },
-            "expected_target_digest": {
-              "$ref": "#/$defs/ContentDigest"
-            }
-          },
-          "required": [
-            "cmd",
-            "completed_doc",
-            "expected_target_digest"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "cmd": {
-              "const": "target_activate_confirmed_contract",
-              "type": "string"
-            },
-            "confirmed_digest": {
-              "$ref": "#/$defs/ContentDigest"
-            },
             "contract_id": {
               "type": "string"
             },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
+            "reason": {
+              "default": "",
+              "type": "string"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision",
-            "confirmed_digest"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2364,17 +2302,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2386,17 +2318,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2408,17 +2334,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2430,17 +2350,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2580,17 +2494,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2603,11 +2511,6 @@
             "contract_id": {
               "type": "string"
             },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
             "target_addr": {
               "type": "string"
             }
@@ -2615,8 +2518,7 @@
           "required": [
             "cmd",
             "target_addr",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2628,17 +2530,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2650,17 +2546,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -2873,28 +2763,6 @@
           "required": [
             "cmd",
             "contract_id"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "cmd": {
-              "const": "fetch_peer_contract_revision",
-              "type": "string"
-            },
-            "contract_id": {
-              "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "cmd",
-            "contract_id",
-            "revision"
           ],
           "type": "object"
         },
@@ -3442,17 +3310,11 @@
             },
             "contract_id": {
               "type": "string"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
             "cmd",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -3853,25 +3715,31 @@
         },
         {
           "properties": {
-            "manifest": {
-              "$ref": "#/$defs/ReceivingCapabilityManifest"
+            "available_capacity_bytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
-            "operational_status": {
-              "$ref": "#/$defs/TargetOperationalStatus"
-            },
-            "status": {
-              "const": "peer_capabilities",
+            "peer_device_id": {
               "type": "string"
             },
-            "target_device_id": {
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "const": "peer_pong",
               "type": "string"
             }
           },
           "required": [
             "status",
-            "target_device_id",
-            "manifest",
-            "operational_status"
+            "peer_device_id",
+            "protocol_version"
           ],
           "type": "object"
         },
@@ -3879,7 +3747,7 @@
           "properties": {
             "items": {
               "items": {
-                "$ref": "#/$defs/StoredContractRevision"
+                "$ref": "#/$defs/ContractRecord"
               },
               "type": "array"
             },
@@ -4024,11 +3892,15 @@
                 }
               ]
             },
-            "policies": {
-              "items": {
-                "$ref": "#/$defs/ContractLocalRoutingPolicyRecord"
-              },
-              "type": "array"
+            "policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ContractLocalRoutingPolicyRecord"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "status": {
               "const": "contract_local_policy",
@@ -4037,16 +3909,15 @@
           },
           "required": [
             "status",
-            "contract_id",
-            "policies"
+            "contract_id"
           ],
           "type": "object"
         },
         {
-          "$ref": "#/$defs/StoredContractRevision",
+          "$ref": "#/$defs/ContractRecord",
           "properties": {
             "status": {
-              "const": "contract_revision",
+              "const": "contract",
               "type": "string"
             }
           },
@@ -4299,68 +4170,26 @@
             "contract_id": {
               "type": "string"
             },
-            "digest": {
-              "$ref": "#/$defs/ContentDigest"
-            },
-            "document": {
-              "$ref": "#/$defs/ContractDocument"
-            },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "shared_layout_preview": {
+            "source_collection_id": {
               "type": [
                 "string",
                 "null"
               ]
             },
-            "state": {
-              "$ref": "#/$defs/ContractState"
-            },
-            "status": {
-              "const": "peer_contract_revision",
-              "type": "string"
-            }
-          },
-          "required": [
-            "status",
-            "contract_id",
-            "revision",
-            "state",
-            "document",
-            "digest"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "contract_id": {
-              "type": "string"
-            },
-            "source_bindings": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
             "status": {
               "const": "contract_bindings",
               "type": "string"
             },
-            "target_endpoints": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+            "target_endpoint": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "status",
-            "contract_id",
-            "source_bindings",
-            "target_endpoints"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -4528,11 +4357,6 @@
             "contract_id": {
               "type": "string"
             },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
             "status": {
               "const": "contract_deleted",
               "type": "string"
@@ -4540,8 +4364,7 @@
           },
           "required": [
             "status",
-            "contract_id",
-            "revision"
+            "contract_id"
           ],
           "type": "object"
         },
@@ -4999,11 +4822,6 @@
             "contract_id": {
               "type": "string"
             },
-            "revision": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
             "status": {
               "const": "sync_triggered",
               "type": "string"
@@ -5012,7 +4830,6 @@
           "required": [
             "status",
             "contract_id",
-            "revision",
             "already_running"
           ],
           "type": "object"
@@ -5824,11 +5641,6 @@
         "contract_id": {
           "type": "string"
         },
-        "contract_revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
         "contract_state": {
           "$ref": "#/$defs/ContractState"
         },
@@ -5874,7 +5686,6 @@
       },
       "required": [
         "contract_id",
-        "contract_revision",
         "sync_name",
         "source_device_id",
         "source_device_name",
@@ -5882,79 +5693,6 @@
         "destination_root",
         "total_files",
         "last_sync_added_files"
-      ],
-      "type": "object"
-    },
-    "ReceivingCapabilityManifest": {
-      "description": "Receiving capabilities advertised to an authenticated peer (Section 11).",
-      "properties": {
-        "available_guarantees": {
-          "items": {
-            "$ref": "#/$defs/DurabilityGuarantee"
-          },
-          "type": "array",
-          "uniqueItems": true
-        },
-        "generation": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "max_concurrent_transfers": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "max_transfer_bytes": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "naming_policy": {
-          "$ref": "#/$defs/TargetNamingPolicy"
-        },
-        "schema_version": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "supported_metadata_fields": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "supported_protocol_versions": {
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        "supported_routing_template_versions": {
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        "supports_resumable_staging": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "schema_version",
-        "generation",
-        "supported_protocol_versions",
-        "supported_routing_template_versions",
-        "supported_metadata_fields",
-        "max_transfer_bytes",
-        "max_concurrent_transfers",
-        "supports_resumable_staging",
-        "naming_policy",
-        "available_guarantees"
       ],
       "type": "object"
     },
@@ -6482,127 +6220,6 @@
       ],
       "type": "object"
     },
-    "SourceMappingOffer": {
-      "description": "Source-owned logical mapping offer inside a bilateral contract (Section 12).",
-      "properties": {
-        "include_extensions": {
-          "description": "Optional lowercase file extensions (without dot); empty means all files in collection.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "label": {
-          "type": "string"
-        },
-        "mapping_id": {
-          "type": "string"
-        },
-        "max_file_bytes": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "offered_metadata_fields": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "rename_policy": {
-          "$ref": "#/$defs/RenameHandlingPolicy"
-        },
-        "selection_start_mode": {
-          "$ref": "#/$defs/SelectionStartMode"
-        }
-      },
-      "required": [
-        "mapping_id",
-        "label",
-        "selection_start_mode",
-        "rename_policy",
-        "include_extensions",
-        "offered_metadata_fields"
-      ],
-      "type": "object"
-    },
-    "StoredContractRevision": {
-      "properties": {
-        "activated_at_seq_no": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "document_digest": {
-          "$ref": "#/$defs/ContentDigest"
-        },
-        "document_json": {
-          "type": "string"
-        },
-        "local_alias": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "source_approved_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "source_confirmed_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "source_device_id": {
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/ContractState"
-        },
-        "target_approved_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "target_device_id": {
-          "type": "string"
-        },
-        "updated_at": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "contract_id",
-        "revision",
-        "source_device_id",
-        "target_device_id",
-        "document_json",
-        "document_digest",
-        "state",
-        "activated_at_seq_no",
-        "updated_at"
-      ],
-      "type": "object"
-    },
     "SyncFeedActionState": {
       "description": "Action lifecycle state of a persistent Sync Feed event (ADR-0006 D5).",
       "enum": [
@@ -6735,106 +6352,6 @@
       ],
       "type": "string"
     },
-    "TargetMappingTerms": {
-      "description": "Target-owned acceptance limits and durability terms for a mapping (Section 12).\nReceiver-local routing rules are stored privately in `contract_local_routing_policies`\nand MUST NOT be serialized into the bilateral `ContractDocument` / `canonical_digest`.",
-      "properties": {
-        "mapping_id": {
-          "type": "string"
-        },
-        "max_accepted_file_bytes": {
-          "default": null,
-          "description": "Maximum accepted bytes per file (`None` = unlimited up to target `max_transfer_bytes` capability).",
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "naming_policy": {
-          "$ref": "#/$defs/TargetNamingPolicy"
-        },
-        "required_guarantees": {
-          "items": {
-            "$ref": "#/$defs/DurabilityGuarantee"
-          },
-          "type": "array",
-          "uniqueItems": true
-        },
-        "routing_rule": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RoutingRule"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Legacy/v1 optional input; always stripped to `None` before hashing v2 bilateral contracts."
-        }
-      },
-      "required": [
-        "mapping_id",
-        "naming_policy",
-        "required_guarantees"
-      ],
-      "type": "object"
-    },
-    "TargetNamingPolicy": {
-      "properties": {
-        "case_sensitivity": {
-          "$ref": "#/$defs/CaseSensitivity"
-        },
-        "max_component_bytes": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "max_relative_path_bytes": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "reject_trailing_dots_and_spaces": {
-          "type": "boolean"
-        },
-        "reject_windows_reserved_names": {
-          "type": "boolean"
-        },
-        "unicode_normalization": {
-          "$ref": "#/$defs/UnicodeNormalizationPolicy"
-        }
-      },
-      "required": [
-        "case_sensitivity",
-        "unicode_normalization",
-        "max_component_bytes",
-        "max_relative_path_bytes",
-        "reject_windows_reserved_names",
-        "reject_trailing_dots_and_spaces"
-      ],
-      "type": "object"
-    },
-    "TargetOperationalStatus": {
-      "description": "Dynamic operational status kept distinct from implemented capability (Section 11).",
-      "properties": {
-        "available_capacity_bytes": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "temporarily_paused_background": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "temporarily_paused_background"
-      ],
-      "type": "object"
-    },
     "TargetPlatform": {
       "enum": [
         "ubuntu",
@@ -6853,11 +6370,6 @@
         },
         "contract_id": {
           "type": "string"
-        },
-        "contract_revision": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
         },
         "deliveries_committed": {
           "format": "uint64",
@@ -6882,7 +6394,6 @@
       },
       "required": [
         "contract_id",
-        "contract_revision",
         "deliveries_planned",
         "deliveries_committed",
         "deliveries_deferred",
@@ -6946,14 +6457,6 @@
         "capabilities_generation"
       ],
       "type": "object"
-    },
-    "UnicodeNormalizationPolicy": {
-      "enum": [
-        "preserve",
-        "nfc",
-        "nfd"
-      ],
-      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

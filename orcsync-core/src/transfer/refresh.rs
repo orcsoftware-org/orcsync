@@ -3,7 +3,7 @@ use super::{
     await_bounded_cancellable, TransferEngine, REMOTE_CONNECT_TIMEOUT, REMOTE_STREAM_IO_TIMEOUT,
 };
 use crate::archive::{DeliveryManifestOffer, ManifestAdmissionOutcome};
-use crate::contracts::ContractManager;
+use crate::contracts::CURRENT_PROTOCOL_VERSION;
 use crate::domain::{
     ArchiveEntryId, ContentDigest, ContractId, ContractState, CoreError, DeliveryId, DeliveryState,
     DeviceId, ErrorCode, RefreshRequestId, SelectionStartMode, StreamingHasher,
@@ -28,9 +28,6 @@ pub struct PreparedRefreshDelivery {
     pub refresh_delivery_id: DeliveryId,
     pub replaces_archive_entry_id: ArchiveEntryId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
-    pub mapping_id: crate::domain::MappingId,
     pub source_device_id: DeviceId,
     pub version: CapturedVersionRecord,
     pub source_relative_path: String,
@@ -71,19 +68,17 @@ impl TransferEngine {
         requester_peer_id: &DeviceId,
         refresh_request_id: &RefreshRequestId,
         contract_id: &ContractId,
-        contract_revision: u64,
-        contract_digest: &ContentDigest,
         missing_items: &[RefreshItemDescriptor],
     ) -> Result<(PeerResponse, Vec<PreparedRefreshDelivery>), CoreError> {
-        // 1. Validate contract ownership, state, digest, and IncludeExisting gating (D5.1 / E14)
+        // 1. Validate contract ownership, state, and IncludeExisting gating (D5.1 / E14)
         let stored = self
             .store
-            .get_contract_revision(contract_id, contract_revision)
+            .get_contract(contract_id)
             .await?
             .ok_or_else(|| {
                 CoreError::new(
                     ErrorCode::ContractMismatch,
-                    format!("Contract {contract_id} revision {contract_revision} not found"),
+                    format!("Contract {contract_id} not found"),
                 )
             })?;
         if &stored.target_device_id != requester_peer_id {
@@ -101,32 +96,11 @@ impl TransferEngine {
                 ),
             ));
         }
-        if &stored.document_digest != contract_digest {
+        if stored.selection_start_mode != SelectionStartMode::IncludeExisting {
             return Err(CoreError::new(
-                ErrorCode::ContractMismatch,
-                "Refresh request contract digest does not match sender's active revision",
+                ErrorCode::UnsupportedCapability,
+                "Refresh is only permitted for 'Existing & new files' (include_existing) syncs",
             ));
-        }
-
-        let doc = ContractManager::parse_stored_document(&stored)?;
-        // Authoritatively reject if ANY targeted mapping is not IncludeExisting (E14)
-        for item in missing_items {
-            let mapping = doc
-                .source_mappings
-                .iter()
-                .find(|m| m.mapping_id == item.mapping_id)
-                .ok_or_else(|| {
-                    CoreError::new(
-                        ErrorCode::ContractMismatch,
-                        format!("Mapping {} not in contract {contract_id}", item.mapping_id),
-                    )
-                })?;
-            if mapping.selection_start_mode != SelectionStartMode::IncludeExisting {
-                return Err(CoreError::new(
-                    ErrorCode::UnsupportedCapability,
-                    "Refresh is only permitted for 'Existing & new files' (include_existing) syncs",
-                ));
-            }
         }
 
         let mut available_count = 0u64;
@@ -136,7 +110,7 @@ impl TransferEngine {
         let mut prepared = Vec::new();
 
         for item in missing_items {
-            // Verify original_delivery_id belongs to THIS exact (contract_id, revision, mapping_id)
+            // Verify original_delivery_id belongs to THIS exact contract
             let Some(orig_delivery) = self.store.get_delivery(&item.original_delivery_id).await?
             else {
                 plan_items.push(RefreshItemPlanStatus {
@@ -148,8 +122,6 @@ impl TransferEngine {
                 continue;
             };
             if orig_delivery.contract_id != *contract_id
-                || orig_delivery.contract_revision != contract_revision
-                || orig_delivery.mapping_id != item.mapping_id
                 || orig_delivery.content_digest != item.expected_content_digest
                 || orig_delivery.byte_len != item.expected_byte_len
             {
@@ -198,9 +170,6 @@ impl TransferEngine {
                         refresh_delivery_id,
                         replaces_archive_entry_id: item.archive_entry_id.clone(),
                         contract_id: contract_id.clone(),
-                        contract_revision,
-                        contract_digest: contract_digest.clone(),
-                        mapping_id: item.mapping_id.clone(),
                         source_device_id: stored.source_device_id.clone(),
                         version: ver,
                         source_relative_path: orig_delivery.source_relative_path,
@@ -366,9 +335,8 @@ impl TransferEngine {
             write_frame(
                 &mut tls_stream,
                 &PeerRequest::BeginIngestionSession {
+                    protocol_version: CURRENT_PROTOCOL_VERSION,
                     contract_id: first.contract_id.clone(),
-                    contract_revision: first.contract_revision,
-                    contract_digest: first.contract_digest.clone(),
                 },
             ),
             REMOTE_STREAM_IO_TIMEOUT,
@@ -404,9 +372,6 @@ impl TransferEngine {
                     captured_version_id: it.version.version_id.clone(),
                     source_device_id: it.source_device_id.clone(),
                     contract_id: it.contract_id.clone(),
-                    contract_revision: it.contract_revision,
-                    contract_digest: it.contract_digest.clone(),
-                    mapping_id: it.mapping_id.clone(),
                     source_relative_path: it.source_relative_path.clone(),
                     byte_len: it.byte_len,
                     content_digest: it.content_digest.clone(),
@@ -477,7 +442,6 @@ impl TransferEngine {
             Some(self.active_transfers.begin(
                 "uploading",
                 first.contract_id.clone(),
-                first.contract_revision,
                 target_peer_id.clone(),
                 total_files,
                 total_bytes,

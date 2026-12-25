@@ -1,11 +1,10 @@
 //! Core-owned batched sync runner with single-flight locking, zero-work short-circuiting,
 //! and RAII `PowerRequirementChanged` drop guards (ADR-0008 Phase 3).
 
-use crate::contracts::ContractManager;
 use crate::discovery::{is_wifi_direct_ipv4, ORCSYNC_DISCOVERY_PORT};
 use crate::domain::{
     CollectionId, ContractId, ContractState, CoreError, DeviceId, ErrorCode,
-    PeerReachabilityState, RenameHandlingPolicy, ScanOutcome, SyncRunPhase,
+    PeerReachabilityState, ScanOutcome, SyncRunPhase,
 };
 use crate::management::{CoreEventPayload, OrcsyncAgent};
 use crate::observation::ScanAndCaptureOptions;
@@ -36,15 +35,14 @@ pub struct SyncRunResult {
 #[derive(Debug, Clone)]
 pub struct SyncRunRequest {
     pub contract_id: ContractId,
-    pub revision: u64,
     pub is_background_auto_sync: bool,
     /// Optional targeted dirty paths supplied by OS filesystem watchers (Phase 4).
     pub dirty_paths: Option<Vec<String>>,
 }
 
 struct ContractSingleFlightGuard {
-    in_flight: Arc<StdMutex<HashSet<(ContractId, u64)>>>,
-    key: (ContractId, u64),
+    in_flight: Arc<StdMutex<HashSet<ContractId>>>,
+    key: ContractId,
 }
 
 impl Drop for ContractSingleFlightGuard {
@@ -89,8 +87,8 @@ impl Drop for HighPowerGuard {
 
 /// Manages single-flight contract sync execution and clean-contract caches.
 pub struct SyncRunner {
-    in_flight: Arc<StdMutex<HashSet<(ContractId, u64)>>>,
-    synced_clean: Arc<StdMutex<HashSet<(ContractId, u64)>>>,
+    in_flight: Arc<StdMutex<HashSet<ContractId>>>,
+    synced_clean: Arc<StdMutex<HashSet<ContractId>>>,
     active_high_power: Arc<AtomicUsize>,
 }
 
@@ -103,10 +101,10 @@ impl SyncRunner {
         }
     }
 
-    pub fn is_contract_syncing(&self, contract_id: &ContractId, revision: u64) -> bool {
+    pub fn is_contract_syncing(&self, contract_id: &ContractId) -> bool {
         self.in_flight
             .lock()
-            .map(|g| g.contains(&(contract_id.clone(), revision)))
+            .map(|g| g.contains(contract_id))
             .unwrap_or(false)
     }
 
@@ -118,9 +116,9 @@ impl SyncRunner {
         self.active_high_power.load(Ordering::SeqCst) > 0
     }
 
-    pub fn mark_contract_dirty(&self, contract_id: &ContractId, revision: u64) {
+    pub fn mark_contract_dirty(&self, contract_id: &ContractId) {
         if let Ok(mut g) = self.synced_clean.lock() {
-            g.remove(&(contract_id.clone(), revision));
+            g.remove(contract_id);
         }
     }
 
@@ -130,14 +128,10 @@ impl SyncRunner {
         }
     }
 
-    /// Attempts to acquire the single-flight slot for `(contract_id, revision)`.
-    /// Returns `None` if a sync for this exact contract revision is already running.
-    fn try_acquire_single_flight(
-        &self,
-        contract_id: &ContractId,
-        revision: u64,
-    ) -> Option<ContractSingleFlightGuard> {
-        let key = (contract_id.clone(), revision);
+    /// Attempts to acquire the single-flight slot for `contract_id`.
+    /// Returns `None` if a sync for this contract is already running.
+    fn try_acquire_single_flight(&self, contract_id: &ContractId) -> Option<ContractSingleFlightGuard> {
+        let key = contract_id.clone();
         let mut guard = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
         if !guard.insert(key.clone()) {
             return None;
@@ -157,8 +151,7 @@ impl SyncRunner {
         req: SyncRunRequest,
         cancel: &CancellationFlag,
     ) -> Result<Option<SyncRunResult>, CoreError> {
-        let Some(_flight_guard) = self.try_acquire_single_flight(&req.contract_id, req.revision)
-        else {
+        let Some(_flight_guard) = self.try_acquire_single_flight(&req.contract_id) else {
             return Ok(None);
         };
         agent.scheduler_state().emit_scheduler_status();
@@ -177,7 +170,6 @@ impl SyncRunner {
                     "contract_sync_completed",
                     CoreEventPayload::ContractSyncStateChanged {
                         contract_id: req.contract_id.clone(),
-                        revision: req.revision,
                         phase: SyncRunPhase::Completed,
                         status_text,
                         error: None,
@@ -195,7 +187,6 @@ impl SyncRunner {
                     "contract_sync_failed",
                     CoreEventPayload::ContractSyncStateChanged {
                         contract_id: req.contract_id.clone(),
-                        revision: req.revision,
                         phase,
                         status_text: err.message.clone(),
                         error: if err.code == ErrorCode::Cancelled {
@@ -222,15 +213,12 @@ impl SyncRunner {
         cancel.check()?;
         let stored = agent
             .store()
-            .get_contract_revision(&req.contract_id, req.revision)
+            .get_contract(&req.contract_id)
             .await?
             .ok_or_else(|| {
                 CoreError::new(
                     ErrorCode::NotFound,
-                    format!(
-                        "Contract {} revision {} not found",
-                        req.contract_id, req.revision
-                    ),
+                    format!("Contract {} not found", req.contract_id),
                 )
             })?;
 
@@ -249,30 +237,19 @@ impl SyncRunner {
             ));
         }
 
-        let doc = ContractManager::parse_stored_document(&stored)?;
-        let rename_policy = doc
-            .source_mappings
-            .first()
-            .map(|m| m.rename_policy)
-            .unwrap_or(RenameHandlingPolicy::RenameExisting);
-        let bindings = agent
+        let rename_policy = stored.rename_policy;
+        let col_id = agent
             .store()
-            .list_contract_local_bindings(&req.contract_id)
-            .await?;
-        let mut collections_to_scan: Vec<CollectionId> = Vec::new();
-        for (_, src_col, _) in bindings {
-            if let Some(cid) = src_col {
-                if !collections_to_scan.contains(&cid) {
-                    collections_to_scan.push(cid);
-                }
-            }
-        }
-        if collections_to_scan.is_empty() {
-            return Err(CoreError::new(
-                ErrorCode::NotFound,
-                format!("No local source folder bound for contract {}", req.contract_id),
-            ));
-        }
+            .get_contract_binding(&req.contract_id)
+            .await?
+            .and_then(|(src, _)| src)
+            .ok_or_else(|| {
+                CoreError::new(
+                    ErrorCode::NotFound,
+                    format!("No local source folder bound for contract {}", req.contract_id),
+                )
+            })?;
+        let collections_to_scan: Vec<CollectionId> = vec![col_id];
 
         let target_peer_id = stored.target_device_id.clone();
         let target_peer_name = agent
@@ -296,7 +273,7 @@ impl SyncRunner {
         let mut latest_committed = 0u64;
         let mut total_bytes_sent = 0u64;
         let mut performed_remote_transfer = false;
-        let contract_key = (req.contract_id.clone(), req.revision);
+        let contract_key = req.contract_id.clone();
 
         for batch_num in 1..=MAX_BATCHES_PER_RUN {
             cancel.check()?;
@@ -323,7 +300,6 @@ impl SyncRunner {
                 "contract_sync_scanning",
                 CoreEventPayload::ContractSyncStateChanged {
                     contract_id: req.contract_id.clone(),
-                    revision: req.revision,
                     phase: SyncRunPhase::Scanning,
                     status_text: scan_status,
                     error: None,
@@ -408,7 +384,7 @@ impl SyncRunner {
             if !has_pending_work {
                 match agent
                     .store()
-                    .compute_contract_progress(&req.contract_id, req.revision)
+                    .compute_contract_progress(&req.contract_id)
                     .await
                 {
                     Ok(prog) => {
@@ -462,7 +438,6 @@ impl SyncRunner {
                 "contract_sync_uploading",
                 CoreEventPayload::ContractSyncStateChanged {
                     contract_id: req.contract_id.clone(),
-                    revision: req.revision,
                     phase: SyncRunPhase::Uploading,
                     status_text: upload_status.clone(),
                     error: None,
@@ -483,7 +458,6 @@ impl SyncRunner {
                 .run_remote_ingestion_with_retry(
                     agent,
                     &req.contract_id,
-                    req.revision,
                     &target_peer_id,
                     &target_peer_name,
                     allow_discovery_retry,
@@ -530,7 +504,6 @@ impl SyncRunner {
         &self,
         agent: &Arc<OrcsyncAgent>,
         contract_id: &ContractId,
-        revision: u64,
         target_peer_id: &DeviceId,
         target_peer_name: &str,
         allow_discovery_retry: bool,
@@ -546,7 +519,7 @@ impl SyncRunner {
         loop {
             cancel.check()?;
             match agent
-                .run_remote_ingestion_internal("", contract_id, revision, cancel)
+                .run_remote_ingestion_internal("", contract_id, cancel)
                 .await
             {
                 Ok(res) => return Ok(res),
@@ -590,7 +563,6 @@ impl SyncRunner {
                         "contract_sync_retrying",
                         CoreEventPayload::ContractSyncStateChanged {
                             contract_id: contract_id.clone(),
-                            revision,
                             phase: SyncRunPhase::Retrying,
                             status_text: retry_msg,
                             error: None,

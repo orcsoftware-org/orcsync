@@ -1,10 +1,10 @@
 use crate::domain::{
     ArchiveEntryId, ArchiveEntryState, AvailabilityState, CollectionId, CollisionPolicy,
     ContentDigest, ContractId, ContractState, DeliveryId, DeliveryState, DeviceId,
-    ExtractedMetadata, FileId, MappingId, MigrationItemClassification, MigrationItemState,
-    MigrationJobId, MigrationJobStatus, ObservationEventType, PublicationState, RefreshItemState,
-    RefreshRequestId, RefreshRequestStatus, SpoolObjectId, SyncFeedActionState, SyncFeedDirection,
-    SyncFeedSeverity, VersionId,
+    ExtractedMetadata, FileId, MigrationItemClassification, MigrationItemState, MigrationJobId,
+    MigrationJobStatus, ObservationEventType, PublicationState, RefreshItemState,
+    RefreshRequestId, RefreshRequestStatus, RenameHandlingPolicy, SelectionStartMode,
+    SpoolObjectId, SyncFeedActionState, SyncFeedDirection, SyncFeedSeverity, VersionId,
 };
 use crate::routing::RoutingRule;
 use chrono::{DateTime, Utc};
@@ -29,12 +29,13 @@ pub struct OrganizationPresetRecord {
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 pub struct ContractLocalRoutingPolicyRecord {
     pub contract_id: ContractId,
-    pub mapping_id: MappingId,
     pub preset_id: Option<String>,
     pub routing_rule: RoutingRule,
     pub share_layout_preview_with_sender: bool,
     #[serde(default)]
     pub collision_policy: CollisionPolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_accepted_file_bytes: Option<u64>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -293,36 +294,76 @@ pub struct SpoolObjectRecord {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Flat Protocol v2 sync contract record (ADR-0009): 1 sync = 1 folder, sole PK `contract_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
-pub struct StoredContractRevision {
+pub struct ContractRecord {
     pub contract_id: ContractId,
-    pub revision: u64,
+    pub protocol_version: u32,
     pub source_device_id: DeviceId,
     pub target_device_id: DeviceId,
-    pub document_json: String,
-    pub document_digest: ContentDigest,
+    pub label: String,
+    pub selection_start_mode: SelectionStartMode,
+    pub rename_policy: RenameHandlingPolicy,
+    #[serde(default)]
+    pub include_extensions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_file_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
     pub state: ContractState,
     pub source_approved_at: Option<DateTime<Utc>>,
     pub target_approved_at: Option<DateTime<Utc>>,
-    pub source_confirmed_at: Option<DateTime<Utc>>,
     pub activated_at_seq_no: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_layout_preview: Option<String>,
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_alias: Option<String>,
 }
 
-/// Lightweight tombstone kept when a disabled (`revoked` or `rejected`) contract revision is
+impl ContractRecord {
+    pub fn matches_file(&self, relative_path: &str, byte_len: u64) -> bool {
+        if let Some(max_b) = self.max_file_bytes {
+            if byte_len > max_b {
+                return false;
+            }
+        }
+        if self.include_extensions.is_empty() {
+            return true;
+        }
+        let ext = relative_path
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        self.include_extensions
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(&ext))
+    }
+
+    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        self.state == ContractState::Proposed
+            && self.expires_at.is_some_and(|exp| now > exp)
+    }
+
+    pub fn effective_sync_name(&self) -> &str {
+        self.local_alias
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&self.label)
+    }
+}
+
+/// Lightweight tombstone kept when a disabled (`revoked`, `rejected`, or expired) contract is
 /// deleted locally so offline peers still learn the terminal state upon reconciliation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 pub struct ContractTombstoneRecord {
     pub contract_id: ContractId,
-    pub revision: u64,
     pub source_device_id: DeviceId,
     pub target_device_id: DeviceId,
     pub terminal_state: ContractState,
-    pub document_digest: ContentDigest,
     pub recorded_at: DateTime<Utc>,
 }
 
@@ -331,9 +372,6 @@ pub struct ContractTombstoneRecord {
 pub struct DeliveryRecord {
     pub delivery_id: DeliveryId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
-    pub mapping_id: MappingId,
     pub version_id: VersionId,
     pub source_relative_path: String,
     pub byte_len: u64,
@@ -356,7 +394,6 @@ pub struct DeliveryRecord {
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 pub struct ContractProgressSummary {
     pub contract_id: ContractId,
-    pub contract_revision: u64,
     /// Highest contiguous `journal_seq_no` where all deliveries up to and including that sequence are committed.
     pub contiguous_acknowledged_watermark_seq: i64,
     pub committed_count: u64,
@@ -372,9 +409,6 @@ pub struct TargetStagingRecord {
     pub delivery_id: DeliveryId,
     pub source_device_id: DeviceId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
-    pub mapping_id: MappingId,
     pub captured_version_id: VersionId,
     pub source_relative_path: String,
     pub routed_relative_path: String,
@@ -400,9 +434,6 @@ pub struct ArchiveEntryRecord {
     pub delivery_id: DeliveryId,
     pub source_device_id: DeviceId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
-    pub mapping_id: MappingId,
     pub source_relative_path: String,
     pub captured_version_id: VersionId,
     pub routed_relative_path: String,
@@ -434,7 +465,6 @@ pub struct ArchiveEntryRecord {
 pub struct StoragePolicyHistoryRecord {
     pub policy_seq: i64,
     pub contract_id: ContractId,
-    pub mapping_id: MappingId,
     pub destination_root: String,
     pub preset_id: Option<String>,
     pub routing_rule: RoutingRule,
@@ -508,7 +538,6 @@ pub struct MigratedEntryBatchCommit {
 pub struct ContractRefreshRequestRecord {
     pub refresh_request_id: RefreshRequestId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
     pub peer_device_id: DeviceId,
     pub direction: String,
     pub status: RefreshRequestStatus,
@@ -529,7 +558,6 @@ pub struct ContractRefreshItemRecord {
     pub refresh_request_id: RefreshRequestId,
     pub archive_entry_id: ArchiveEntryId,
     pub original_delivery_id: DeliveryId,
-    pub mapping_id: MappingId,
     pub expected_content_digest: ContentDigest,
     pub expected_byte_len: u64,
     pub refresh_delivery_id: Option<DeliveryId>,

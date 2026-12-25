@@ -5,8 +5,7 @@ use super::traits::{
 };
 use super::{validate_relative_logical_path, RESERVED_INTERNAL_NAMESPACE};
 use crate::domain::{
-    ContentDigest, CoreError, DurabilityGuarantee, ErrorCode, StreamingHasher, TargetNamingPolicy,
-    TargetPlatform,
+    ContentDigest, CoreError, ErrorCode, StreamingHasher, TargetNamingPolicy, TargetPlatform,
 };
 use crate::saf_bridge::SafTargetMoveOutcome;
 use async_trait::async_trait;
@@ -40,16 +39,9 @@ impl AndroidSafTargetAdapter {
     ) -> Self {
         let root_uri = root_uri.into();
         let root_hash = blake3::hash(root_uri.as_bytes()).to_hex()[..16].to_string();
-        let mut guarantees = BTreeSet::new();
-        guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-        if check.writable {
-            guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-        }
-        if check.supports_rename {
-            guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-        }
         let capabilities = TargetCapabilities {
-            guarantees,
+            supports_atomic_visibility: check.supports_rename,
+            supports_durable_sync: check.writable,
             naming_policy: TargetNamingPolicy::default(),
             supports_resumable_staging: true,
             platform: TargetPlatform::Android,
@@ -325,9 +317,8 @@ impl TargetAdapter for AndroidSafTargetAdapter {
         routed_relative_path: &str,
         expected_len: u64,
         expected_digest: &ContentDigest,
-        required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        durable: bool,
     ) -> Result<(), CoreError> {
-        self.verify_guarantees(required_guarantees)?;
         validate_relative_logical_path(routed_relative_path)?;
 
         // Check if target already exists in SAF (idempotent match vs conflict)
@@ -354,11 +345,8 @@ impl TargetAdapter for AndroidSafTargetAdapter {
         }
 
         let staging_path = self.staging_path(staging_id)?;
-        let atomic = self
-            .capabilities
-            .guarantees
-            .contains(&DurabilityGuarantee::AtomicVisibility);
-        let durable = required_guarantees.contains(&DurabilityGuarantee::PowerLossDurable);
+        let atomic = self.capabilities.supports_atomic_visibility;
+        let effective_durable = durable && self.capabilities.supports_durable_sync;
 
         let doc_uri = match self
             .bridge
@@ -369,7 +357,7 @@ impl TargetAdapter for AndroidSafTargetAdapter {
                 expected_len,
                 "application/octet-stream",
                 atomic,
-                durable,
+                effective_durable,
             )
             .await
         {
@@ -421,9 +409,8 @@ impl TargetAdapter for AndroidSafTargetAdapter {
         routed_relative_path: &str,
         expected_len: u64,
         expected_digest: &ContentDigest,
-        required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        durable: bool,
     ) -> Result<(), CoreError> {
-        self.verify_guarantees(required_guarantees)?;
         validate_relative_logical_path(routed_relative_path)?;
         if !self.capabilities.migration.supports_atomic_noreplace_rename {
             return Err(CoreError::new(
@@ -433,7 +420,7 @@ impl TargetAdapter for AndroidSafTargetAdapter {
         }
 
         let staging_path = self.staging_path(staging_id)?;
-        let durable = required_guarantees.contains(&DurabilityGuarantee::PowerLossDurable);
+        let effective_durable = durable && self.capabilities.supports_durable_sync;
         let doc_uri = self
             .bridge
             .target_write_replace_from_file(
@@ -442,7 +429,7 @@ impl TargetAdapter for AndroidSafTargetAdapter {
                 &staging_path,
                 expected_len,
                 "application/octet-stream",
-                durable,
+                effective_durable,
             )
             .await?;
 
@@ -503,16 +490,12 @@ impl TargetAdapter for AndroidSafTargetAdapter {
         routed_relative_path: &str,
         expected_len: u64,
         expected_digest: &ContentDigest,
-        required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        durable: bool,
     ) -> Result<bool, CoreError> {
-        self.verify_guarantees(required_guarantees)?;
         validate_relative_logical_path(routed_relative_path)?;
 
-        let atomic = self
-            .capabilities
-            .guarantees
-            .contains(&DurabilityGuarantee::AtomicVisibility);
-        let durable = required_guarantees.contains(&DurabilityGuarantee::PowerLossDurable);
+        let atomic = self.capabilities.supports_atomic_visibility;
+        let effective_durable = durable && self.capabilities.supports_durable_sync;
 
         // Stream directly from the already-verified local POSIX file to SAF without copying
         // into `staging_saf/` or issuing a redundant pre-stat HTTP round-trip (`/target/write`
@@ -526,7 +509,7 @@ impl TargetAdapter for AndroidSafTargetAdapter {
                 expected_len,
                 "application/octet-stream",
                 atomic,
-                durable,
+                effective_durable,
             )
             .await
         {

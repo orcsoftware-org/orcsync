@@ -1,6 +1,5 @@
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
@@ -70,7 +69,6 @@ define_id!(ScanRunId, "scn");
 define_id!(VersionId, "ver");
 define_id!(SpoolObjectId, "spl");
 define_id!(ContractId, "ctr");
-define_id!(MappingId, "map");
 define_id!(DeliveryId, "dlv");
 define_id!(ArchiveEntryId, "arc");
 define_id!(SessionId, "ses");
@@ -395,18 +393,6 @@ impl BackoffPolicy {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum DurabilityGuarantee {
-    /// No final path exposes partially received bytes.
-    AtomicVisibility,
-    /// Content and recovery records are fsynced/durable across power loss before commit ack.
-    PowerLossDurable,
-    /// Target supports post-write read-back verification before commit.
-    ReadBackVerified,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -570,42 +556,30 @@ impl PublicationState {
 #[serde(rename_all = "snake_case")]
 pub enum ContractState {
     Proposed,
-    TargetApproved,
-    NeedsConfirmation,
     Active,
-    Rejected,
-    Expired,
     Paused,
+    Rejected,
     Revoked,
-    SuspendedCapabilityLoss,
 }
 
 impl ContractState {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Proposed => "proposed",
-            Self::TargetApproved => "target_approved",
-            Self::NeedsConfirmation => "needs_confirmation",
             Self::Active => "active",
-            Self::Rejected => "rejected",
-            Self::Expired => "expired",
             Self::Paused => "paused",
+            Self::Rejected => "rejected",
             Self::Revoked => "revoked",
-            Self::SuspendedCapabilityLoss => "suspended_capability_loss",
         }
     }
 
     pub fn parse(s: &str) -> Result<Self, CoreError> {
         match s {
             "proposed" => Ok(Self::Proposed),
-            "target_approved" => Ok(Self::TargetApproved),
-            "needs_confirmation" => Ok(Self::NeedsConfirmation),
             "active" => Ok(Self::Active),
-            "rejected" => Ok(Self::Rejected),
-            "expired" => Ok(Self::Expired),
             "paused" => Ok(Self::Paused),
+            "rejected" => Ok(Self::Rejected),
             "revoked" => Ok(Self::Revoked),
-            "suspended_capability_loss" => Ok(Self::SuspendedCapabilityLoss),
             other => Err(CoreError::new(
                 ErrorCode::ValidationError,
                 format!("Unknown contract state: {other}"),
@@ -1215,90 +1189,4 @@ impl RefreshItemState {
             )),
         }
     }
-}
-
-/// RFC 8785 (JCS) Canonical JSON encoding for deterministic contract & manifest digests (Section 12).
-pub fn canonical_json_string<T: Serialize>(value: &T) -> Result<String, CoreError> {
-    let json_val = serde_json::to_value(value).map_err(|e| {
-        CoreError::new(
-            ErrorCode::ValidationError,
-            format!("Failed to convert value to JSON for canonicalization: {e}"),
-        )
-    })?;
-    let mut out = String::new();
-    write_canonical_value(&json_val, &mut out)?;
-    Ok(out)
-}
-
-pub fn canonical_json_digest<T: Serialize>(value: &T) -> Result<ContentDigest, CoreError> {
-    let canonical = canonical_json_string(value)?;
-    Ok(ContentDigest::blake3_from_bytes(canonical.as_bytes()))
-}
-
-fn write_canonical_value(value: &Value, out: &mut String) -> Result<(), CoreError> {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                out.push_str(&i.to_string());
-            } else if let Some(u) = n.as_u64() {
-                out.push_str(&u.to_string());
-            } else {
-                return Err(CoreError::new(
-                    ErrorCode::ValidationError,
-                    "Floating point numbers are not permitted in constrained canonical schema",
-                ));
-            }
-        }
-        Value::String(s) => {
-            write_canonical_string(s, out);
-        }
-        Value::Array(arr) => {
-            out.push('[');
-            for (idx, item) in arr.iter().enumerate() {
-                if idx > 0 {
-                    out.push(',');
-                }
-                write_canonical_value(item, out)?;
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            // RFC 8785 Section 3.2.3: Sort object properties lexicographically by UTF-16 code units.
-            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
-            out.push('{');
-            for (idx, (k, v)) in entries.iter().enumerate() {
-                if idx > 0 {
-                    out.push(',');
-                }
-                write_canonical_string(k, out);
-                out.push(':');
-                write_canonical_value(v, out)?;
-            }
-            out.push('}');
-        }
-    }
-    Ok(())
-}
-
-fn write_canonical_string(s: &str, out: &mut String) {
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{0009}' => out.push_str("\\t"),
-            '\u{000A}' => out.push_str("\\n"),
-            '\u{000C}' => out.push_str("\\f"),
-            '\u{000D}' => out.push_str("\\r"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
 }

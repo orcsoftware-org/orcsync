@@ -2,13 +2,14 @@ use super::collision::CollisionPathIndex;
 use super::{
     merge_provenance_hops, ArchiveManager, DeliveryManifestOffer, ManifestAdmissionOutcome,
 };
-use crate::contracts::{ContractManager, TargetMappingTerms};
 use crate::domain::{
-    ArchiveEntryId, CollisionPolicy, ContentDigest, ContractId, ContractState, CoreError,
-    DeliveryId, DeviceId, ErrorCode, MappingId, PublicationState, RefreshItemState,
-    RefreshRequestId, RefreshRequestStatus,
+    ArchiveEntryId, CollisionPolicy, ContractId, ContractState, CoreError, DeliveryId, DeviceId,
+    ErrorCode, PublicationState, RefreshItemState, RefreshRequestId, RefreshRequestStatus,
+    TargetNamingPolicy,
 };
-use crate::persistence::{ArchiveEntryRecord, FileTypeMappingRecord, TargetStagingRecord};
+use crate::persistence::{
+    ArchiveEntryRecord, ContractRecord, FileTypeMappingRecord, TargetStagingRecord,
+};
 use crate::routing::{
     allocate_timestamp_collision_path, evaluate_routing, resolve_routing_timestamp_utc,
     RoutingContext, RoutingDecision, RoutingInput,
@@ -101,8 +102,7 @@ impl ArchiveManager {
                             "Archive entry is not part of the authorized refresh request",
                         )
                     })?;
-                if item.mapping_id != offer.mapping_id
-                    || item.expected_content_digest != offer.content_digest
+                if item.expected_content_digest != offer.content_digest
                     || item.expected_byte_len != offer.byte_len
                 {
                     return Err(CoreError::new(
@@ -178,9 +178,6 @@ impl ArchiveManager {
         if let Some(ref st) = existing_staging {
             if st.source_device_id != offer.source_device_id
                 || st.contract_id != offer.contract_id
-                || st.contract_revision != offer.contract_revision
-                || st.contract_digest != offer.contract_digest
-                || st.mapping_id != offer.mapping_id
                 || st.captured_version_id != offer.captured_version_id
                 || st.source_relative_path != offer.source_relative_path
                 || st.byte_len != offer.byte_len
@@ -193,34 +190,36 @@ impl ArchiveManager {
             }
         }
 
-        // 3. Validate contract authorization and mapping terms
-        let (terms, peer_name, sync_name) = self
-            .validate_active_contract_and_mapping(
-                &offer.source_device_id,
-                &offer.contract_id,
-                offer.contract_revision,
-                &offer.contract_digest,
-                &offer.mapping_id,
-            )
+        // 3. Validate contract authorization and receiver-local file-size cap
+        let (contract, peer_name) = self
+            .validate_active_contract(&offer.source_device_id, &offer.contract_id)
+            .await?;
+        let sync_name = Some(contract.effective_sync_name().to_string());
+
+        let local_policy = self
+            .store
+            .get_contract_local_routing_policy(&offer.contract_id)
             .await?;
 
-        if let Some(max_accepted) = terms.max_accepted_file_bytes {
+        if let Some(max_accepted) = local_policy
+            .as_ref()
+            .and_then(|p| p.max_accepted_file_bytes)
+        {
             if offer.byte_len > max_accepted {
-                return Err(CoreError::new(
-                    ErrorCode::ValidationError,
-                    format!(
-                        "Delivery byte_len ({}) exceeds contract mapping max_accepted_file_bytes ({max_accepted})",
+                return Ok(ManifestAdmissionOutcome::Rejected {
+                    reason: format!(
+                        "Delivery byte_len ({}) exceeds receiver max_accepted_file_bytes ({max_accepted})",
                         offer.byte_len
                     ),
-                ));
+                });
             }
         }
 
-        // 4. Resolve per-contract private archive root adapter & verify required guarantees
+        // 4. Resolve per-contract private destination adapter
         let target_adapter = self
-            .resolve_target_adapter_for_mapping(&offer.contract_id, &offer.mapping_id)
+            .resolve_target_adapter_for_contract(&offer.contract_id)
             .await?;
-        target_adapter.verify_guarantees(&terms.required_guarantees)?;
+        let naming_policy = TargetNamingPolicy::default();
 
         // 5. Check capacity against min_free_bytes + remaining upload size
         if let Some(avail) = target_adapter.available_space_bytes().await? {
@@ -250,17 +249,12 @@ impl ArchiveManager {
         }
 
         // 7. Evaluate private target-local routing rule and collision policy (ADR-0006 D1)
-        let local_policy = self
-            .store
-            .get_contract_local_routing_policy(&offer.contract_id, &offer.mapping_id)
-            .await?;
         let collision_policy = local_policy
             .as_ref()
             .map(|p| p.collision_policy)
             .unwrap_or_default();
         let effective_routing_rule = local_policy
             .map(|p| p.routing_rule)
-            .or_else(|| terms.routing_rule.clone())
             .unwrap_or_default();
 
         let archive_entry_id = authorized_refresh
@@ -269,7 +263,7 @@ impl ArchiveManager {
             .unwrap_or_else(ArchiveEntryId::generate);
         let routing_decision = evaluate_routing(
             &effective_routing_rule,
-            &terms.naming_policy,
+            &naming_policy,
             &RoutingInput {
                 source_relative_path: &offer.source_relative_path,
                 content_digest: &offer.content_digest,
@@ -313,7 +307,7 @@ impl ArchiveManager {
                         prev_delivery_id,
                         &archive_entry_id,
                         &base_routed_path,
-                        &terms,
+                        &naming_policy,
                         target_adapter.as_ref(),
                         &concrete_storage_root,
                         collision_index,
@@ -330,7 +324,7 @@ impl ArchiveManager {
             &base_routed_path,
             &offer.delivery_id,
             &offer.content_digest,
-            &terms.naming_policy,
+            &naming_policy,
         );
         let disk_occupied_different = match target_adapter.stat_published(&base_routed_path).await {
             Ok(Some(_)) => !target_adapter
@@ -352,7 +346,7 @@ impl ArchiveManager {
                     &concrete_storage_root,
                     &offer.contract_id,
                     &base_routed_path,
-                    &terms.naming_policy,
+                    &naming_policy,
                     index_conflict,
                     disk_occupied_different,
                 )
@@ -369,13 +363,13 @@ impl ArchiveManager {
                     &effective_routing_rule.calendar_timezone,
                     &offer.content_digest,
                     archive_entry_id.as_str(),
-                    &terms.naming_policy,
+                    &naming_policy,
                     |candidate_path| {
                         collision_index.has_conflict(
                             candidate_path,
                             &offer.delivery_id,
                             &offer.content_digest,
-                            &terms.naming_policy,
+                            &naming_policy,
                         )
                     },
                 )?
@@ -396,7 +390,7 @@ impl ArchiveManager {
                     .unwrap_or_default();
                 let active_policy_seq = self
                     .store
-                    .get_latest_storage_policy_history(&offer.contract_id, &offer.mapping_id)
+                    .get_latest_storage_policy_history(&offer.contract_id)
                     .await?
                     .map(|h| h.policy_seq);
                 let rec_ref = format!(
@@ -431,9 +425,6 @@ impl ArchiveManager {
             delivery_id: offer.delivery_id.clone(),
             source_device_id: offer.source_device_id.clone(),
             contract_id: offer.contract_id.clone(),
-            contract_revision: offer.contract_revision,
-            contract_digest: offer.contract_digest.clone(),
-            mapping_id: offer.mapping_id.clone(),
             captured_version_id: offer.captured_version_id.clone(),
             source_relative_path: offer.source_relative_path.clone(),
             routed_relative_path: final_routed_path.clone(),
@@ -470,9 +461,6 @@ impl ArchiveManager {
     ) -> Result<(), CoreError> {
         if existing.source_device_id != offer.source_device_id
             || existing.contract_id != offer.contract_id
-            || existing.contract_revision != offer.contract_revision
-            || existing.contract_digest != offer.contract_digest
-            || existing.mapping_id != offer.mapping_id
             || existing.captured_version_id != offer.captured_version_id
             || existing.source_relative_path != offer.source_relative_path
             || existing.byte_len != offer.byte_len
@@ -486,15 +474,11 @@ impl ArchiveManager {
         Ok(())
     }
 
-    pub(super) async fn validate_active_contract_and_mapping(
+    pub(super) async fn validate_active_contract(
         &self,
         source_device_id: &DeviceId,
         contract_id: &ContractId,
-        contract_revision: u64,
-        contract_digest: &ContentDigest,
-        mapping_id: &MappingId,
-    ) -> Result<(TargetMappingTerms, Option<String>, Option<String>), CoreError> {
-        // Check peer trust if remote peer is in trusted_peers
+    ) -> Result<(ContractRecord, Option<String>), CoreError> {
         let mut peer_name: Option<String> = None;
         if let Some(peer) = self.store.get_trusted_peer(source_device_id).await? {
             if peer.revoked {
@@ -508,21 +492,15 @@ impl ArchiveManager {
 
         let stored = self
             .store
-            .get_contract_revision(contract_id, contract_revision)
+            .get_contract(contract_id)
             .await?
             .ok_or_else(|| {
                 CoreError::new(
                     ErrorCode::ContractMismatch,
-                    format!("Contract {contract_id} revision {contract_revision} not found"),
+                    format!("Contract {contract_id} not found"),
                 )
             })?;
 
-        if &stored.document_digest != contract_digest {
-            return Err(CoreError::new(
-                ErrorCode::ContractMismatch,
-                "Delivery contract digest does not match target's stored revision digest",
-            ));
-        }
         if stored.source_device_id != *source_device_id {
             return Err(CoreError::new(
                 ErrorCode::Unauthorized,
@@ -530,33 +508,15 @@ impl ArchiveManager {
             ));
         }
         match stored.state {
-            ContractState::Active => {}
-            ContractState::Revoked => {
-                return Err(CoreError::new(
-                    ErrorCode::Revoked,
-                    "Contract revision has been revoked",
-                ))
-            }
-            other => {
-                return Err(CoreError::new(
-                    ErrorCode::ContractMismatch,
-                    format!("Contract revision is not active (state={other:?})"),
-                ))
-            }
-        }
-
-        let doc = ContractManager::parse_stored_document(&stored)?;
-        let sync_name = doc
-            .source_mappings
-            .iter()
-            .find(|m| &m.mapping_id == mapping_id)
-            .map(|m| m.label.clone());
-        let terms = doc.target_terms.get(mapping_id).cloned().ok_or_else(|| {
-            CoreError::new(
+            ContractState::Active => Ok((stored, peer_name)),
+            ContractState::Revoked => Err(CoreError::new(
+                ErrorCode::Revoked,
+                "Contract has been revoked",
+            )),
+            other => Err(CoreError::new(
                 ErrorCode::ContractMismatch,
-                format!("Mapping {mapping_id} is not authorized in contract {contract_id}"),
-            )
-        })?;
-        Ok((terms, peer_name, sync_name))
+                format!("Contract is not active (state={other:?})"),
+            )),
+        }
     }
 }

@@ -17,7 +17,6 @@
     "evict_spool_object": "spool_evicted",
     "export_archive_entry": "archive_entry_exported",
     "export_database_backup": "database_backup_exported",
-    "fetch_peer_contract_revision": "peer_contract_revision",
     "get_active_transfers": "active_transfers",
     "get_contract_bindings": "contract_bindings",
     "get_contract_local_policy": "contract_local_policy",
@@ -49,12 +48,12 @@
     "list_trusted_peers": "trusted_peers",
     "notify_network_state": "scheduler_acknowledged",
     "notify_source_hint": "scheduler_acknowledged",
-    "pause_contract": "contract_revision",
+    "pause_contract": "contract",
+    "ping_peer": "peer_pong",
     "poll_outbound_pairing_v2": "outbound_pairing_status",
     "preview_routing": "routing_preview",
-    "propose_contract": "contract_revision",
+    "propose_contract": "contract",
     "query_audit_events": "audit_events",
-    "query_peer_capabilities": "peer_capabilities",
     "query_received_destination_summaries": "received_destination_summaries",
     "query_sync_feed": "sync_feed_page",
     "reconcile_peer_contracts": "contracts_reconciled",
@@ -64,8 +63,8 @@
     "resolve_saf_subfolder": "saf_subfolder_resolved",
     "restore_default_file_type_mappings": "file_type_mappings",
     "restore_default_organization_presets": "organization_presets",
-    "resume_contract": "contract_revision",
-    "revoke_contract": "contract_revision",
+    "resume_contract": "contract",
+    "revoke_contract": "contract",
     "revoke_management_token": "token_revoked",
     "revoke_peer_trust": "peer_revoked",
     "rotate_device_credentials": "credentials_rotated",
@@ -81,14 +80,11 @@
     "set_lan_discovery_responder": "lan_discovery_responder_state",
     "set_peer_alias": "peer_alias_updated",
     "shutdown_daemon": "daemon_shutting_down",
-    "source_confirm_contract": "contract_revision",
     "start_pairing_session_v2": "pairing_offer_v2",
-    "submit_proposal_to_peer": "contract_revision",
+    "submit_proposal_to_peer": "contract",
     "subscribe_events": "event_subscription_started",
-    "sync_and_confirm_contract_with_peer": "contract_revision",
-    "target_activate_confirmed_contract": "contract_revision",
-    "target_approve_contract": "contract_revision",
-    "target_reject_contract": "contract_revision",
+    "target_approve_contract": "contract",
+    "target_reject_contract": "contract",
     "trigger_sync_all": "sync_all_triggered",
     "trigger_sync_now": "sync_triggered",
     "update_contract_local_policy": "contract_local_policy",
@@ -113,7 +109,6 @@
             "batch_files_total": 5,
             "bytes_per_sec": 2500000,
             "contract_id": "ctr_sample_1",
-            "contract_revision": 1,
             "current_file_byte_len": 2000000,
             "current_file_bytes_transferred": 500000,
             "current_file_name": "IMG_0001.jpg",
@@ -135,7 +130,6 @@
       "payload": {
         "contract_id": "ctr_sample_1",
         "phase": "uploading",
-        "revision": 1,
         "status_text": "Uploading batch 1…",
         "type": "contract_sync_state_changed"
       },
@@ -389,7 +383,7 @@
       "collection_id": "col_1"
     },
     {
-      "cmd": "query_peer_capabilities",
+      "cmd": "ping_peer",
       "peer_device_id": "dev_peer_1"
     },
     {
@@ -397,13 +391,7 @@
     },
     {
       "cmd": "submit_proposal_to_peer",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
-    },
-    {
-      "cmd": "sync_and_confirm_contract_with_peer",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "preview_routing",
@@ -433,14 +421,6 @@
             }
           }
         }
-      },
-      "naming_policy": {
-        "case_sensitivity": "case_insensitive_preserving",
-        "max_component_bytes": 200,
-        "max_relative_path_bytes": 1024,
-        "reject_trailing_dots_and_spaces": true,
-        "reject_windows_reserved_names": true,
-        "unicode_normalization": "nfc"
       },
       "peer_id": "dev_source_1",
       "peer_name": "Pixel 6",
@@ -537,10 +517,12 @@
       "contract_id": "ctr_sample_1"
     },
     {
+      "clear_max_accepted_file_bytes": false,
       "cmd": "update_contract_local_policy",
       "collision_policy": "rename_and_replace",
       "contract_id": "ctr_sample_1",
       "destination_root": "/home/user/Pictures",
+      "max_accepted_file_bytes": 524288000,
       "preset_id": "preset_type_date",
       "routing_rule": {
         "calendar_timezone": "UTC",
@@ -566,269 +548,68 @@
     },
     {
       "cmd": "propose_contract",
-      "local_source_bindings": {
-        "map_1": "col_1"
-      },
-      "proposal": {
-        "contract_id": "ctr_sample_1",
-        "expires_at": "2026-12-01T12:00:00Z",
-        "protocol_version": 1,
-        "revision": 1,
-        "schema_version": 2,
-        "source_device_id": "dev_source_1",
-        "source_mappings": [
-          {
-            "include_extensions": [
-              "jpg",
-              "mp4"
-            ],
-            "label": "Camera",
-            "mapping_id": "map_1",
-            "max_file_bytes": 524288000,
-            "offered_metadata_fields": [
-              "exif.capture_time",
-              "fs.mtime"
-            ],
-            "rename_policy": "create_new_entry",
-            "selection_start_mode": "include_existing"
-          }
-        ],
-        "target_device_id": "dev_target_1",
-        "target_terms": {
-          "map_1": {
-            "mapping_id": "map_1",
-            "max_accepted_file_bytes": 524288000,
-            "naming_policy": {
-              "case_sensitivity": "case_insensitive_preserving",
-              "max_component_bytes": 200,
-              "max_relative_path_bytes": 1024,
-              "reject_trailing_dots_and_spaces": true,
-              "reject_windows_reserved_names": true,
-              "unicode_normalization": "nfc"
-            },
-            "required_guarantees": [
-              "atomic_visibility"
-            ]
-          }
-        }
-      }
+      "contract_id": "ctr_sample_1",
+      "expires_at": "2026-12-01T12:00:00Z",
+      "include_extensions": [
+        "jpg",
+        "mp4"
+      ],
+      "label": "Camera",
+      "max_file_bytes": 524288000,
+      "rename_policy": "create_new_entry",
+      "selection_start_mode": "include_existing",
+      "source_collection_id": "col_1",
+      "target_device_id": "dev_peer_1"
     },
     {
       "cmd": "target_approve_contract",
       "collision_policy": "add_timestamp",
-      "local_routing_rules": {
-        "map_1": {
-          "calendar_timezone": "UTC",
-          "category_overrides": {
-            "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
-          },
-          "fallback_timestamp_fields": [
-            "fs.mtime",
-            "fs.created"
-          ],
-          "missing_metadata_policy": {
-            "policy": "route_to_fallback_dir",
-            "value": "{category}/UNSORTED/{filename}"
-          },
-          "naive_timestamp_policy": {
-            "policy": "assume_utc"
-          },
-          "primary_timestamp_field": "exif.capture_time",
-          "template": "{category}/{yyyy}-{mm}/{filename}",
-          "template_version": 2
-        }
-      },
-      "local_target_endpoints": {
-        "map_1": "/home/user/Pictures"
-      },
+      "contract_id": "ctr_sample_1",
+      "destination_root": "/home/user/Pictures",
+      "max_accepted_file_bytes": 524288000,
       "preset_id": "preset_type_date",
-      "proposal": {
-        "contract_id": "ctr_sample_1",
-        "expires_at": "2026-12-01T12:00:00Z",
-        "protocol_version": 1,
-        "revision": 1,
-        "schema_version": 2,
-        "source_device_id": "dev_source_1",
-        "source_mappings": [
-          {
-            "include_extensions": [
-              "jpg",
-              "mp4"
-            ],
-            "label": "Camera",
-            "mapping_id": "map_1",
-            "max_file_bytes": 524288000,
-            "offered_metadata_fields": [
-              "exif.capture_time",
-              "fs.mtime"
-            ],
-            "rename_policy": "create_new_entry",
-            "selection_start_mode": "include_existing"
-          }
+      "routing_rule": {
+        "calendar_timezone": "UTC",
+        "category_overrides": {
+          "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
+        },
+        "fallback_timestamp_fields": [
+          "fs.mtime",
+          "fs.created"
         ],
-        "target_device_id": "dev_target_1",
-        "target_terms": {
-          "map_1": {
-            "mapping_id": "map_1",
-            "max_accepted_file_bytes": 524288000,
-            "naming_policy": {
-              "case_sensitivity": "case_insensitive_preserving",
-              "max_component_bytes": 200,
-              "max_relative_path_bytes": 1024,
-              "reject_trailing_dots_and_spaces": true,
-              "reject_windows_reserved_names": true,
-              "unicode_normalization": "nfc"
-            },
-            "required_guarantees": [
-              "atomic_visibility"
-            ]
-          }
-        }
+        "missing_metadata_policy": {
+          "policy": "route_to_fallback_dir",
+          "value": "{category}/UNSORTED/{filename}"
+        },
+        "naive_timestamp_policy": {
+          "policy": "assume_utc"
+        },
+        "primary_timestamp_field": "exif.capture_time",
+        "template": "{category}/{yyyy}-{mm}/{filename}",
+        "template_version": 2
       },
-      "share_layout_preview_with_sender": true,
-      "target_terms": {
-        "map_1": {
-          "mapping_id": "map_1",
-          "max_accepted_file_bytes": 524288000,
-          "naming_policy": {
-            "case_sensitivity": "case_insensitive_preserving",
-            "max_component_bytes": 200,
-            "max_relative_path_bytes": 1024,
-            "reject_trailing_dots_and_spaces": true,
-            "reject_windows_reserved_names": true,
-            "unicode_normalization": "nfc"
-          },
-          "required_guarantees": [
-            "atomic_visibility"
-          ]
-        }
-      }
+      "share_layout_preview_with_sender": true
     },
     {
       "cmd": "target_reject_contract",
-      "proposal": {
-        "contract_id": "ctr_sample_1",
-        "expires_at": "2026-12-01T12:00:00Z",
-        "protocol_version": 1,
-        "revision": 1,
-        "schema_version": 2,
-        "source_device_id": "dev_source_1",
-        "source_mappings": [
-          {
-            "include_extensions": [
-              "jpg",
-              "mp4"
-            ],
-            "label": "Camera",
-            "mapping_id": "map_1",
-            "max_file_bytes": 524288000,
-            "offered_metadata_fields": [
-              "exif.capture_time",
-              "fs.mtime"
-            ],
-            "rename_policy": "create_new_entry",
-            "selection_start_mode": "include_existing"
-          }
-        ],
-        "target_device_id": "dev_target_1",
-        "target_terms": {
-          "map_1": {
-            "mapping_id": "map_1",
-            "max_accepted_file_bytes": 524288000,
-            "naming_policy": {
-              "case_sensitivity": "case_insensitive_preserving",
-              "max_component_bytes": 200,
-              "max_relative_path_bytes": 1024,
-              "reject_trailing_dots_and_spaces": true,
-              "reject_windows_reserved_names": true,
-              "unicode_normalization": "nfc"
-            },
-            "required_guarantees": [
-              "atomic_visibility"
-            ]
-          }
-        }
-      },
+      "contract_id": "ctr_sample_1",
       "reason": "Not needed"
     },
     {
-      "cmd": "source_confirm_contract",
-      "completed_doc": {
-        "contract_id": "ctr_sample_1",
-        "expires_at": "2026-12-01T12:00:00Z",
-        "protocol_version": 1,
-        "revision": 1,
-        "schema_version": 2,
-        "source_device_id": "dev_source_1",
-        "source_mappings": [
-          {
-            "include_extensions": [
-              "jpg",
-              "mp4"
-            ],
-            "label": "Camera",
-            "mapping_id": "map_1",
-            "max_file_bytes": 524288000,
-            "offered_metadata_fields": [
-              "exif.capture_time",
-              "fs.mtime"
-            ],
-            "rename_policy": "create_new_entry",
-            "selection_start_mode": "include_existing"
-          }
-        ],
-        "target_device_id": "dev_target_1",
-        "target_terms": {
-          "map_1": {
-            "mapping_id": "map_1",
-            "max_accepted_file_bytes": 524288000,
-            "naming_policy": {
-              "case_sensitivity": "case_insensitive_preserving",
-              "max_component_bytes": 200,
-              "max_relative_path_bytes": 1024,
-              "reject_trailing_dots_and_spaces": true,
-              "reject_windows_reserved_names": true,
-              "unicode_normalization": "nfc"
-            },
-            "required_guarantees": [
-              "atomic_visibility"
-            ]
-          }
-        }
-      },
-      "expected_target_digest": {
-        "algorithm": "blake3",
-        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-      }
-    },
-    {
-      "cmd": "target_activate_confirmed_contract",
-      "confirmed_digest": {
-        "algorithm": "blake3",
-        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-      },
-      "contract_id": "ctr_sample_1",
-      "revision": 1
-    },
-    {
       "cmd": "pause_contract",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "resume_contract",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "revoke_contract",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "delete_contract",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "reconcile_peer_contracts",
@@ -870,24 +651,20 @@
     },
     {
       "cmd": "run_local_ingestion",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "run_remote_ingestion",
       "contract_id": "ctr_sample_1",
-      "revision": 1,
       "target_addr": "192.168.1.10:49210"
     },
     {
       "cmd": "get_contract_progress",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "list_deliveries",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "list_archive_catalog"
@@ -938,11 +715,6 @@
       ],
       "cmd": "acknowledge_missing_entries",
       "contract_id": "ctr_sample_1"
-    },
-    {
-      "cmd": "fetch_peer_contract_revision",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
     },
     {
       "cmd": "get_contract_bindings",
@@ -1073,8 +845,7 @@
     {
       "await_completion": false,
       "cmd": "trigger_sync_now",
-      "contract_id": "ctr_sample_1",
-      "revision": 1
+      "contract_id": "ctr_sample_1"
     },
     {
       "cmd": "trigger_sync_all"
@@ -1312,55 +1083,29 @@
       "status": "indexed_files"
     },
     {
-      "manifest": {
-        "available_guarantees": [
-          "atomic_visibility"
-        ],
-        "generation": 1,
-        "max_concurrent_transfers": 4,
-        "max_transfer_bytes": 10737418240,
-        "naming_policy": {
-          "case_sensitivity": "case_insensitive_preserving",
-          "max_component_bytes": 200,
-          "max_relative_path_bytes": 1024,
-          "reject_trailing_dots_and_spaces": true,
-          "reject_windows_reserved_names": true,
-          "unicode_normalization": "nfc"
-        },
-        "schema_version": 1,
-        "supported_metadata_fields": [
-          "exif.capture_time"
-        ],
-        "supported_protocol_versions": [
-          1
-        ],
-        "supported_routing_template_versions": [
-          1,
-          2
-        ],
-        "supports_resumable_staging": true
-      },
-      "operational_status": {
-        "available_capacity_bytes": 10737418240,
-        "temporarily_paused_background": false
-      },
-      "status": "peer_capabilities",
-      "target_device_id": "dev_peer_1"
+      "available_capacity_bytes": 10737418240,
+      "peer_device_id": "dev_peer_1",
+      "protocol_version": 2,
+      "status": "peer_pong"
     },
     {
       "items": [
         {
           "activated_at_seq_no": 42,
           "contract_id": "ctr_sample_1",
-          "document_digest": {
-            "algorithm": "blake3",
-            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-          },
-          "document_json": "{\"schema_version\":2,\"protocol_version\":1,\"contract_id\":\"ctr_sample_1\",\"revision\":1,\"source_device_id\":\"dev_source_1\",\"target_device_id\":\"dev_target_1\",\"expires_at\":\"2026-12-01T12:00:00Z\",\"source_mappings\":[{\"mapping_id\":\"map_1\",\"label\":\"Camera\",\"selection_start_mode\":\"include_existing\",\"rename_policy\":\"create_new_entry\",\"include_extensions\":[\"jpg\",\"mp4\"],\"max_file_bytes\":524288000,\"offered_metadata_fields\":[\"exif.capture_time\",\"fs.mtime\"]}],\"target_terms\":{\"map_1\":{\"mapping_id\":\"map_1\",\"naming_policy\":{\"case_sensitivity\":\"case_insensitive_preserving\",\"unicode_normalization\":\"nfc\",\"max_component_bytes\":200,\"max_relative_path_bytes\":1024,\"reject_windows_reserved_names\":true,\"reject_trailing_dots_and_spaces\":true},\"required_guarantees\":[\"atomic_visibility\"],\"max_accepted_file_bytes\":524288000}}}",
+          "expires_at": "2026-12-01T12:00:00Z",
+          "include_extensions": [
+            "jpg",
+            "mp4"
+          ],
+          "label": "Camera",
           "local_alias": "Camera Backup",
-          "revision": 1,
+          "max_file_bytes": 524288000,
+          "protocol_version": 2,
+          "rename_policy": "create_new_entry",
+          "selection_start_mode": "include_existing",
+          "shared_layout_preview": "PHOTO/2026-12/IMG_0001.jpg",
           "source_approved_at": "2026-12-01T12:00:00Z",
-          "source_confirmed_at": "2026-12-01T12:00:00Z",
           "source_device_id": "dev_source_1",
           "state": "active",
           "target_approved_at": "2026-12-01T12:00:00Z",
@@ -1516,53 +1261,55 @@
         },
         "sync_state": "migrating"
       },
-      "policies": [
-        {
-          "collision_policy": "add_timestamp",
-          "contract_id": "ctr_sample_1",
-          "mapping_id": "map_1",
-          "preset_id": "preset_type_date",
-          "routing_rule": {
-            "calendar_timezone": "UTC",
-            "category_overrides": {
-              "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
-            },
-            "fallback_timestamp_fields": [
-              "fs.mtime",
-              "fs.created"
-            ],
-            "missing_metadata_policy": {
-              "policy": "route_to_fallback_dir",
-              "value": "{category}/UNSORTED/{filename}"
-            },
-            "naive_timestamp_policy": {
-              "policy": "assume_utc"
-            },
-            "primary_timestamp_field": "exif.capture_time",
-            "template": "{category}/{yyyy}-{mm}/{filename}",
-            "template_version": 2
+      "policy": {
+        "collision_policy": "add_timestamp",
+        "contract_id": "ctr_sample_1",
+        "max_accepted_file_bytes": 524288000,
+        "preset_id": "preset_type_date",
+        "routing_rule": {
+          "calendar_timezone": "UTC",
+          "category_overrides": {
+            "PHOTO": "Photos/{yyyy}/{mm}/{filename}"
           },
-          "share_layout_preview_with_sender": true,
-          "updated_at": "2026-12-01T12:00:00Z"
-        }
-      ],
+          "fallback_timestamp_fields": [
+            "fs.mtime",
+            "fs.created"
+          ],
+          "missing_metadata_policy": {
+            "policy": "route_to_fallback_dir",
+            "value": "{category}/UNSORTED/{filename}"
+          },
+          "naive_timestamp_policy": {
+            "policy": "assume_utc"
+          },
+          "primary_timestamp_field": "exif.capture_time",
+          "template": "{category}/{yyyy}-{mm}/{filename}",
+          "template_version": 2
+        },
+        "share_layout_preview_with_sender": true,
+        "updated_at": "2026-12-01T12:00:00Z"
+      },
       "status": "contract_local_policy"
     },
     {
       "activated_at_seq_no": 42,
       "contract_id": "ctr_sample_1",
-      "document_digest": {
-        "algorithm": "blake3",
-        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-      },
-      "document_json": "{\"schema_version\":2,\"protocol_version\":1,\"contract_id\":\"ctr_sample_1\",\"revision\":1,\"source_device_id\":\"dev_source_1\",\"target_device_id\":\"dev_target_1\",\"expires_at\":\"2026-12-01T12:00:00Z\",\"source_mappings\":[{\"mapping_id\":\"map_1\",\"label\":\"Camera\",\"selection_start_mode\":\"include_existing\",\"rename_policy\":\"create_new_entry\",\"include_extensions\":[\"jpg\",\"mp4\"],\"max_file_bytes\":524288000,\"offered_metadata_fields\":[\"exif.capture_time\",\"fs.mtime\"]}],\"target_terms\":{\"map_1\":{\"mapping_id\":\"map_1\",\"naming_policy\":{\"case_sensitivity\":\"case_insensitive_preserving\",\"unicode_normalization\":\"nfc\",\"max_component_bytes\":200,\"max_relative_path_bytes\":1024,\"reject_windows_reserved_names\":true,\"reject_trailing_dots_and_spaces\":true},\"required_guarantees\":[\"atomic_visibility\"],\"max_accepted_file_bytes\":524288000}}}",
+      "expires_at": "2026-12-01T12:00:00Z",
+      "include_extensions": [
+        "jpg",
+        "mp4"
+      ],
+      "label": "Camera",
       "local_alias": "Camera Backup",
-      "revision": 1,
+      "max_file_bytes": 524288000,
+      "protocol_version": 2,
+      "rename_policy": "create_new_entry",
+      "selection_start_mode": "include_existing",
+      "shared_layout_preview": "PHOTO/2026-12/IMG_0001.jpg",
       "source_approved_at": "2026-12-01T12:00:00Z",
-      "source_confirmed_at": "2026-12-01T12:00:00Z",
       "source_device_id": "dev_source_1",
       "state": "active",
-      "status": "contract_revision",
+      "status": "contract",
       "target_approved_at": "2026-12-01T12:00:00Z",
       "target_device_id": "dev_target_1",
       "updated_at": "2026-12-01T12:00:00Z"
@@ -1586,7 +1333,6 @@
     {
       "bytes_sent_in_session": 12288,
       "contract_id": "ctr_sample_1",
-      "contract_revision": 1,
       "deliveries_committed": 3,
       "deliveries_deferred": 0,
       "deliveries_planned": 3,
@@ -1597,7 +1343,6 @@
       "committed_count": 42,
       "contiguous_acknowledged_watermark_seq": 42,
       "contract_id": "ctr_sample_1",
-      "contract_revision": 1,
       "failed_terminal_count": 0,
       "in_flight_count": 0,
       "pending_count": 0,
@@ -1615,18 +1360,12 @@
             "algorithm": "blake3",
             "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
           },
-          "contract_digest": {
-            "algorithm": "blake3",
-            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-          },
           "contract_id": "ctr_sample_1",
-          "contract_revision": 1,
           "created_at": "2026-12-01T12:00:00Z",
           "delivery_id": "dlv_1",
           "journal_seq_no": 42,
           "last_error_code": null,
           "last_error_message": null,
-          "mapping_id": "map_1",
           "metadata": {
             "container_format": "jpeg",
             "detected_mime": "image/jpeg",
@@ -1672,15 +1411,9 @@
             "algorithm": "blake3",
             "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
           },
-          "contract_digest": {
-            "algorithm": "blake3",
-            "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-          },
           "contract_id": "ctr_sample_1",
-          "contract_revision": 1,
           "delivery_id": "dlv_1",
           "entry_state": "active",
-          "mapping_id": "map_1",
           "metadata": {
             "container_format": "jpeg",
             "detected_mime": "image/jpeg",
@@ -1721,7 +1454,6 @@
       "items": [
         {
           "contract_id": "ctr_sample_1",
-          "contract_revision": 1,
           "contract_state": "active",
           "destination_root": "/home/user/Pictures",
           "last_sync_added_files": 3,
@@ -1770,15 +1502,9 @@
         "algorithm": "blake3",
         "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
       },
-      "contract_digest": {
-        "algorithm": "blake3",
-        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-      },
       "contract_id": "ctr_sample_1",
-      "contract_revision": 1,
       "delivery_id": "dlv_1",
       "entry_state": "active",
-      "mapping_id": "map_1",
       "metadata": {
         "container_format": "jpeg",
         "detected_mime": "image/jpeg",
@@ -1885,67 +1611,9 @@
     },
     {
       "contract_id": "ctr_sample_1",
-      "digest": {
-        "algorithm": "blake3",
-        "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
-      },
-      "document": {
-        "contract_id": "ctr_sample_1",
-        "expires_at": "2026-12-01T12:00:00Z",
-        "protocol_version": 1,
-        "revision": 1,
-        "schema_version": 2,
-        "source_device_id": "dev_source_1",
-        "source_mappings": [
-          {
-            "include_extensions": [
-              "jpg",
-              "mp4"
-            ],
-            "label": "Camera",
-            "mapping_id": "map_1",
-            "max_file_bytes": 524288000,
-            "offered_metadata_fields": [
-              "exif.capture_time",
-              "fs.mtime"
-            ],
-            "rename_policy": "create_new_entry",
-            "selection_start_mode": "include_existing"
-          }
-        ],
-        "target_device_id": "dev_target_1",
-        "target_terms": {
-          "map_1": {
-            "mapping_id": "map_1",
-            "max_accepted_file_bytes": 524288000,
-            "naming_policy": {
-              "case_sensitivity": "case_insensitive_preserving",
-              "max_component_bytes": 200,
-              "max_relative_path_bytes": 1024,
-              "reject_trailing_dots_and_spaces": true,
-              "reject_windows_reserved_names": true,
-              "unicode_normalization": "nfc"
-            },
-            "required_guarantees": [
-              "atomic_visibility"
-            ]
-          }
-        }
-      },
-      "revision": 1,
-      "shared_layout_preview": "PHOTO/2026-12/IMG_0001.jpg",
-      "state": "active",
-      "status": "peer_contract_revision"
-    },
-    {
-      "contract_id": "ctr_sample_1",
-      "source_bindings": {
-        "map_1": "col_1"
-      },
+      "source_collection_id": "col_1",
       "status": "contract_bindings",
-      "target_endpoints": {
-        "map_1": "/home/user/Pictures"
-      }
+      "target_endpoint": "/home/user/Pictures"
     },
     {
       "archive_root": "/home/user/Pictures",
@@ -2066,7 +1734,6 @@
             "algorithm": "blake3",
             "value": "3b94d0b962b7e8d448d7c4ad1dd71ffe27de6d75ed475b16429053de2b163460"
           },
-          "mapping_id": "map_1",
           "original_delivery_id": "dlv_1",
           "refresh_delivery_id": "dlv_rfr_1",
           "refresh_request_id": "rfr_1",
@@ -2079,7 +1746,6 @@
         "available_on_sender": 1,
         "completed_at": null,
         "contract_id": "ctr_sample_1",
-        "contract_revision": 1,
         "created_at": "2026-12-01T12:00:00Z",
         "direction": "receiver_requested",
         "last_error": null,
@@ -2109,7 +1775,6 @@
     },
     {
       "contract_id": "ctr_sample_1",
-      "revision": 1,
       "status": "contract_deleted"
     },
     {
@@ -2126,7 +1791,7 @@
           "display_name": "Ubuntu Desktop",
           "endpoint_addr": "192.168.1.10:49210",
           "observed_at": "2026-12-01T12:00:00Z",
-          "protocol_version": 1
+          "protocol_version": 2
         }
       ],
       "status": "lan_peers_discovered",
@@ -2144,7 +1809,7 @@
           "display_name": "Ubuntu Desktop",
           "endpoint_addr": "192.168.1.10:49210",
           "observed_at": "2026-12-01T12:00:00Z",
-          "protocol_version": 1
+          "protocol_version": 2
         }
       ],
       "status": "discovered_peers"
@@ -2158,7 +1823,6 @@
           "batch_files_total": 10,
           "bytes_per_sec": 1048576,
           "contract_id": "ctr_sample_1",
-          "contract_revision": 1,
           "current_file_byte_len": 4096,
           "current_file_bytes_transferred": 2048,
           "current_file_name": "IMG_0001.jpg",
@@ -2312,7 +1976,6 @@
     {
       "already_running": false,
       "contract_id": "ctr_sample_1",
-      "revision": 1,
       "status": "sync_triggered"
     },
     {

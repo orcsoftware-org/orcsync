@@ -25,7 +25,6 @@ pub use types::{
 };
 
 use crate::archive::ArchiveManager;
-use crate::contracts::ReceivingCapabilityManifest;
 use crate::discovery::{EphemeralPeerEndpoints, LocalDiscoveryInfo};
 use crate::domain::{
     CollectionId, ContentDigest, CoreError, DeviceId, ErrorCode, SchedulePolicy, SchedulerConfig,
@@ -122,7 +121,6 @@ pub struct OrcsyncAgent {
     peer_bound_addr: RwLock<Option<SocketAddr>>,
     discovery_responder_cancel: RwLock<Option<CancellationFlag>>,
     shutdown_cancel: RwLock<Option<CancellationFlag>>,
-    capabilities: RwLock<ReceivingCapabilityManifest>,
     schedule_policy: RwLock<SchedulePolicy>,
     log_buffer: Arc<RuntimeLogBuffer>,
     event_hub: Arc<EventHub>,
@@ -230,12 +228,6 @@ impl OrcsyncAgent {
             .backfill_open_sync_feed_items(&identity.metadata.device_id)
             .await;
 
-        let mut caps = ReceivingCapabilityManifest::default();
-        let target_caps = target_adapter.capabilities();
-        caps.available_guarantees = target_caps.guarantees;
-        caps.naming_policy = target_caps.naming_policy;
-        caps.supports_resumable_staging = target_caps.supports_resumable_staging;
-
         // Reload any persisted local source collection paths
         let persisted_paths: BTreeMap<CollectionId, String> = store
             .get_node_setting(SETTING_KEY_LOCAL_SOURCE_PATHS)
@@ -298,7 +290,6 @@ impl OrcsyncAgent {
             peer_bound_addr: RwLock::new(None),
             discovery_responder_cancel: RwLock::new(None),
             shutdown_cancel: RwLock::new(None),
-            capabilities: RwLock::new(caps),
             schedule_policy: RwLock::new(SchedulePolicy::default()),
             log_buffer,
             event_hub,
@@ -444,12 +435,7 @@ impl OrcsyncAgent {
             if trimmed.starts_with("content://") {
                 match self.archive.adapter_for_root(trimmed).await {
                     Ok(saf_adapter) => {
-                        let target_caps = saf_adapter.capabilities();
                         self.archive.set_default_target_adapter(saf_adapter);
-                        let mut caps = self.capabilities.write().await;
-                        caps.available_guarantees = target_caps.guarantees;
-                        caps.naming_policy = target_caps.naming_policy;
-                        caps.supports_resumable_staging = target_caps.supports_resumable_staging;
                     }
                     Err(e) => {
                         self.log_buffer.push(
@@ -787,23 +773,19 @@ impl OrcsyncAgent {
             | ManagementRequest::GetRecentLogs { .. }) => {
                 self.dispatch_catalog(r).await
             }
-            r @ (ManagementRequest::QueryPeerCapabilities { .. }
+            r @ (ManagementRequest::PingPeer { .. }
             | ManagementRequest::ListContracts
             | ManagementRequest::SubmitProposalToPeer { .. }
-            | ManagementRequest::SyncAndConfirmContractWithPeer { .. }
             | ManagementRequest::GetContractLocalPolicy { .. }
             | ManagementRequest::UpdateContractLocalPolicy { .. }
             | ManagementRequest::ProposeContract { .. }
             | ManagementRequest::TargetApproveContract { .. }
             | ManagementRequest::TargetRejectContract { .. }
-            | ManagementRequest::SourceConfirmContract { .. }
-            | ManagementRequest::TargetActivateConfirmedContract { .. }
             | ManagementRequest::PauseContract { .. }
             | ManagementRequest::ResumeContract { .. }
             | ManagementRequest::RevokeContract { .. }
             | ManagementRequest::DeleteContract { .. }
             | ManagementRequest::ReconcilePeerContracts { .. }
-            | ManagementRequest::FetchPeerContractRevision { .. }
             | ManagementRequest::GetContractBindings { .. }
             | ManagementRequest::SetContractAlias { .. }) => {
                 self.dispatch_contracts(r, &actor, cancel).await

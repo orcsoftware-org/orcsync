@@ -5,10 +5,10 @@ use super::{
     REMOTE_STREAM_IO_TIMEOUT,
 };
 use crate::archive::{ArchiveManager, DeliveryManifestOffer, ManifestAdmissionOutcome};
-use crate::contracts::ContractManager;
+use crate::contracts::{ContractManager, CURRENT_PROTOCOL_VERSION};
 use crate::domain::{
     AvailabilityState, ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId,
-    ErrorCode, MappingId, RenameHandlingPolicy,
+    ErrorCode, RenameHandlingPolicy,
 };
 use crate::identity::{
     extract_peer_cert_fingerprint, extract_peer_cert_pem, DeviceIdentity, IdentityManager,
@@ -60,7 +60,6 @@ impl TransferEngine {
             .store
             .find_latest_committed_delivery_for_file(
                 &delivery.contract_id,
-                &delivery.mapping_id,
                 &file_id,
                 &delivery.content_digest,
                 &delivery.delivery_id,
@@ -78,25 +77,17 @@ impl TransferEngine {
     pub async fn run_local_ingestion(
         &self,
         contract_id: &ContractId,
-        revision: u64,
         archive: &ArchiveManager,
         min_free_bytes: u64,
         cancel: &CancellationFlag,
     ) -> Result<TransferRunSummary, CoreError> {
         let stored = self
             .store
-            .get_contract_revision(contract_id, revision)
+            .get_contract(contract_id)
             .await?
-            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract revision not found"))?;
-        let doc = ContractManager::parse_stored_document(&stored)?;
-        let rename_policy_by_mapping: BTreeMap<MappingId, RenameHandlingPolicy> = doc
-            .source_mappings
-            .iter()
-            .map(|m| (m.mapping_id.clone(), m.rename_policy))
-            .collect();
-        let planned = self
-            .plan_deliveries_for_contract(contract_id, revision)
-            .await?;
+            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
+        let rename_policy = stored.rename_policy;
+        let planned = self.plan_deliveries_for_contract(contract_id).await?;
 
         let mut committed = 0u64;
         let mut deferred = 0u64;
@@ -117,10 +108,6 @@ impl TransferEngine {
                 .ok_or_else(|| {
                     CoreError::new(ErrorCode::NotFound, "Captured version missing")
                 })?;
-            let rename_policy = rename_policy_by_mapping
-                .get(&d.mapping_id)
-                .copied()
-                .unwrap_or_default();
             let rename_from_delivery_id = self
                 .resolve_rename_from_delivery_id(rename_policy, d, Some(&ver.file_id))
                 .await?;
@@ -130,9 +117,6 @@ impl TransferEngine {
                 captured_version_id: d.version_id.clone(),
                 source_device_id: stored.source_device_id.clone(),
                 contract_id: d.contract_id.clone(),
-                contract_revision: d.contract_revision,
-                contract_digest: d.contract_digest.clone(),
-                mapping_id: d.mapping_id.clone(),
                 source_relative_path: d.source_relative_path.clone(),
                 byte_len: d.byte_len,
                 content_digest: d.content_digest.clone(),
@@ -277,7 +261,6 @@ impl TransferEngine {
 
         Ok(TransferRunSummary {
             contract_id: contract_id.clone(),
-            contract_revision: revision,
             deliveries_planned: planned.len() as u64,
             deliveries_committed: committed,
             deliveries_deferred: deferred,
@@ -293,15 +276,14 @@ impl TransferEngine {
         local_identity: &DeviceIdentity,
         target_addr: SocketAddr,
         contract_id: &ContractId,
-        revision: u64,
         cancel: &CancellationFlag,
     ) -> Result<TransferRunSummary, CoreError> {
         cancel.check()?;
         let stored = self
             .store
-            .get_contract_revision(contract_id, revision)
+            .get_contract(contract_id)
             .await?
-            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract revision not found"))?;
+            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
         if stored.state != ContractState::Active {
             return Err(CoreError::new(
                 ErrorCode::ContractMismatch,
@@ -309,9 +291,7 @@ impl TransferEngine {
             ));
         }
 
-        let planned = self
-            .plan_deliveries_for_contract(contract_id, revision)
-            .await?;
+        let planned = self.plan_deliveries_for_contract(contract_id).await?;
         let pending_deliveries: Vec<DeliveryRecord> = planned
             .iter()
             .filter(|d| {
@@ -334,7 +314,6 @@ impl TransferEngine {
                 .count() as u64;
             return Ok(TransferRunSummary {
                 contract_id: contract_id.clone(),
-                contract_revision: revision,
                 deliveries_planned: planned.len() as u64,
                 deliveries_committed: committed_already,
                 deliveries_deferred: 0,
@@ -375,9 +354,8 @@ impl TransferEngine {
             write_frame(
                 &mut tls_stream,
                 &PeerRequest::BeginIngestionSession {
+                    protocol_version: CURRENT_PROTOCOL_VERSION,
                     contract_id: contract_id.clone(),
-                    contract_revision: revision,
-                    contract_digest: stored.document_digest.clone(),
                 },
             ),
             REMOTE_STREAM_IO_TIMEOUT,
@@ -402,7 +380,6 @@ impl TransferEngine {
                     let _ = cm
                         .apply_remote_terminal_state(
                             contract_id,
-                            revision,
                             &stored.target_device_id,
                             ContractState::Revoked,
                             "remote_session_revoked",
@@ -421,20 +398,11 @@ impl TransferEngine {
 
         // Step 2: Offer immutable delivery manifests in bounded batches (<= 100 per frame)
         // so large collections never exceed `MAX_PROTOCOL_FRAME_BYTES`.
-        let doc = ContractManager::parse_stored_document(&stored)?;
-        let rename_policy_by_mapping: BTreeMap<MappingId, RenameHandlingPolicy> = doc
-            .source_mappings
-            .iter()
-            .map(|m| (m.mapping_id.clone(), m.rename_policy))
-            .collect();
+        let rename_policy = stored.rename_policy;
         let mut outcome_map: BTreeMap<DeliveryId, ManifestAdmissionOutcome> = BTreeMap::new();
         for batch in pending_deliveries.chunks(100) {
             let mut manifests = Vec::with_capacity(batch.len());
             for d in batch {
-                let rename_policy = rename_policy_by_mapping
-                    .get(&d.mapping_id)
-                    .copied()
-                    .unwrap_or_default();
                 let rename_from_delivery_id = self
                     .resolve_rename_from_delivery_id(rename_policy, d, None)
                     .await?;
@@ -443,9 +411,6 @@ impl TransferEngine {
                     captured_version_id: d.version_id.clone(),
                     source_device_id: stored.source_device_id.clone(),
                     contract_id: d.contract_id.clone(),
-                    contract_revision: d.contract_revision,
-                    contract_digest: d.contract_digest.clone(),
-                    mapping_id: d.mapping_id.clone(),
                     source_relative_path: d.source_relative_path.clone(),
                     byte_len: d.byte_len,
                     content_digest: d.content_digest.clone(),
@@ -509,7 +474,6 @@ impl TransferEngine {
             Some(self.active_transfers.begin(
                 "uploading",
                 contract_id.clone(),
-                revision,
                 stored.target_device_id.clone(),
                 batch_files_total,
                 batch_bytes_total,
@@ -821,7 +785,6 @@ impl TransferEngine {
 
         Ok(TransferRunSummary {
             contract_id: contract_id.clone(),
-            contract_revision: revision,
             deliveries_planned: planned.len() as u64,
             deliveries_committed: committed_count,
             deliveries_deferred: deferred_count,

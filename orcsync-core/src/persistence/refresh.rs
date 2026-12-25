@@ -2,8 +2,8 @@ use super::{
     parse_dt, ContractRefreshItemRecord, ContractRefreshRequestRecord, PersistenceStore,
 };
 use crate::domain::{
-    ArchiveEntryId, ContentDigest, ContractId, CoreError, DeliveryId, DeviceId, MappingId,
-    RefreshItemState, RefreshRequestId, RefreshRequestStatus,
+    ArchiveEntryId, ContentDigest, ContractId, CoreError, DeliveryId, DeviceId, RefreshItemState,
+    RefreshRequestId, RefreshRequestStatus,
 };
 use chrono::{DateTime, Utc};
 use sqlx::Row;
@@ -22,11 +22,10 @@ impl PersistenceStore {
                 direction, status, total_requested, available_on_sender, refreshed_count,
                 unavailable_on_sender, modified_on_sender, last_error,
                 created_at, updated_at, completed_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(req.refresh_request_id.as_str())
         .bind(req.contract_id.as_str())
-        .bind(req.contract_revision as i64)
         .bind(req.peer_device_id.as_str())
         .bind(&req.direction)
         .bind(req.status.as_str())
@@ -48,12 +47,11 @@ impl PersistenceStore {
                     refresh_request_id, archive_entry_id, original_delivery_id, mapping_id,
                     expected_content_digest, expected_byte_len, refresh_delivery_id,
                     state, error_message, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 ) VALUES (?, ?, ?, 'default', ?, ?, ?, ?, ?, ?)",
             )
             .bind(item.refresh_request_id.as_str())
             .bind(item.archive_entry_id.as_str())
             .bind(item.original_delivery_id.as_str())
-            .bind(item.mapping_id.as_str())
             .bind(item.expected_content_digest.to_prefixed_string())
             .bind(item.expected_byte_len as i64)
             .bind(item.refresh_delivery_id.as_ref().map(DeliveryId::as_str))
@@ -385,7 +383,6 @@ fn parse_refresh_request_row(
     Ok(ContractRefreshRequestRecord {
         refresh_request_id: RefreshRequestId::new(r.get::<String, _>("refresh_request_id"))?,
         contract_id: ContractId::new(r.get::<String, _>("contract_id"))?,
-        contract_revision: r.get::<i64, _>("contract_revision") as u64,
         peer_device_id: DeviceId::new(r.get::<String, _>("peer_device_id"))?,
         direction: r.get("direction"),
         status: RefreshRequestStatus::parse(&r.get::<String, _>("status"))?,
@@ -411,7 +408,6 @@ fn parse_refresh_item_row(
         refresh_request_id: RefreshRequestId::new(r.get::<String, _>("refresh_request_id"))?,
         archive_entry_id: ArchiveEntryId::new(r.get::<String, _>("archive_entry_id"))?,
         original_delivery_id: DeliveryId::new(r.get::<String, _>("original_delivery_id"))?,
-        mapping_id: MappingId::new(r.get::<String, _>("mapping_id"))?,
         expected_content_digest: ContentDigest::parse_prefixed(
             &r.get::<String, _>("expected_content_digest"),
         )?,

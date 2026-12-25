@@ -1,8 +1,8 @@
 use crate::archive::{CommitAcknowledgement, DeliveryManifestOffer, ManifestAdmissionOutcome};
-use crate::contracts::{ContractDocument, ReceivingCapabilityManifest, TargetOperationalStatus};
+use crate::contracts::ContractProposal;
 use crate::domain::{
     ArchiveEntryId, ContentDigest, ContractId, ContractState, CoreError, DeliveryId, DeviceId,
-    ErrorCode, MappingId, RefreshRequestId, SessionId,
+    ErrorCode, RefreshRequestId, SessionId,
 };
 use crate::identity::PendingPairingStatus;
 use serde::{Deserialize, Serialize};
@@ -15,16 +15,15 @@ pub const STREAM_IO_BUFFER_BYTES: usize = 256 * 1024; // 256 KiB raw binary stre
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContractStateSummary {
     pub contract_id: ContractId,
-    pub revision: u64,
     pub state: ContractState,
-    pub document_digest: ContentDigest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_layout_preview: Option<String>,
 }
 
 /// Identifies a previously committed delivery whose local copy is missing on the receiver (ADR-0002 D5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefreshItemDescriptor {
     pub original_delivery_id: DeliveryId,
-    pub mapping_id: MappingId,
     pub archive_entry_id: ArchiveEntryId,
     pub expected_content_digest: ContentDigest,
     pub expected_byte_len: u64,
@@ -47,8 +46,6 @@ pub struct RefreshItemPlanStatus {
 pub struct PendingRefreshNotice {
     pub refresh_request_id: RefreshRequestId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
     pub missing_items: Vec<RefreshItemDescriptor>,
 }
 
@@ -63,37 +60,30 @@ pub struct DirectLinkCredentialPair {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PeerRequest {
-    GetCapabilities,
+    /// Lightweight mTLS liveness + protocol version + free-space probe (ADR-0009 D1).
+    Ping,
+    /// Step 1 of Protocol v2 handshake: source submits a flat sync proposal to target.
     SubmitContractProposal {
-        proposal: ContractDocument,
+        proposal: ContractProposal,
     },
-    FetchContractRevision {
+    /// Step 2 of Protocol v2 handshake: target accepts a proposal and notifies source directly
+    /// (single-RT activation, ADR-0009 D2).
+    AcceptContract {
+        protocol_version: u32,
         contract_id: ContractId,
-        revision: u64,
-    },
-    ConfirmContractRevision {
-        contract_id: ContractId,
-        revision: u64,
-        confirmed_digest: ContentDigest,
-    },
-    /// Target pushes its completed approval directly back to the source for automatic
-    /// single-step validation and machine-to-machine `ActivateAck` (ADR-0001 D3).
-    PushTargetApproval {
-        completed_document: ContractDocument,
-        target_digest: ContentDigest,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shared_layout_preview: Option<String>,
     },
-    /// Pushes an authoritative terminal contract state change (e.g., `revoked` or `rejected`) to the peer.
+    /// Pushes an authoritative terminal contract state change (`revoked` or `rejected`) to the peer.
     NotifyContractState {
         contract_id: ContractId,
-        revision: u64,
         state: ContractState,
     },
     /// Bilaterally reconciles contract states (including tombstones of deleted disabled contracts)
     /// between two paired peers in a single round trip, and optionally advertises the sender's
     /// live listening TCP port for passive mTLS address learning.
     ReconcileContracts {
+        protocol_version: u32,
         contracts: Vec<ContractStateSummary>,
         #[serde(default)]
         sender_peer_port: Option<u16>,
@@ -101,9 +91,8 @@ pub enum PeerRequest {
         direct_link_credentials: Option<DirectLinkCredentialPair>,
     },
     BeginIngestionSession {
+        protocol_version: u32,
         contract_id: ContractId,
-        contract_revision: u64,
-        contract_digest: ContentDigest,
     },
     OfferManifests {
         session_id: SessionId,
@@ -152,10 +141,9 @@ pub enum PeerRequest {
     /// Receiver requests targeted re-transfer of previously committed files missing locally (ADR-0002 D5).
     /// Strictly gated on `SelectionStartMode::IncludeExisting` and sender-verified delivery ownership.
     RequestContractRefresh {
+        protocol_version: u32,
         refresh_request_id: RefreshRequestId,
         contract_id: ContractId,
-        contract_revision: u64,
-        contract_digest: ContentDigest,
         missing_items: Vec<RefreshItemDescriptor>,
     },
 }
@@ -163,42 +151,21 @@ pub enum PeerRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PeerResponse {
-    Capabilities {
-        target_device_id: DeviceId,
-        manifest: ReceivingCapabilityManifest,
-        operational_status: TargetOperationalStatus,
+    Pong {
+        device_id: DeviceId,
+        protocol_version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        available_capacity_bytes: Option<u64>,
     },
     ContractProposalRecorded {
         contract_id: ContractId,
-        revision: u64,
-        digest: ContentDigest,
     },
-    ContractRevisionState {
+    ContractAccepted {
         contract_id: ContractId,
-        revision: u64,
-        state: ContractState,
-        document: ContractDocument,
-        digest: ContentDigest,
-        /// Optional non-binding preview string shared ONLY if receiver explicitly opted in (default None).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        shared_layout_preview: Option<String>,
-    },
-    ContractRevisionActivated {
-        contract_id: ContractId,
-        revision: u64,
-        digest: ContentDigest,
-    },
-    TargetApprovalOutcome {
-        contract_id: ContractId,
-        revision: u64,
-        activated: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        confirmed_digest: Option<ContentDigest>,
         state: ContractState,
     },
     ContractStateAcknowledged {
         contract_id: ContractId,
-        revision: u64,
         state: ContractState,
     },
     ReconcileContractsResult {

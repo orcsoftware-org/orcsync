@@ -13,7 +13,6 @@ const PROGRESS_EVENT_THROTTLE: Duration = Duration::from_millis(250);
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 pub struct ActiveTransferSnapshot {
     pub contract_id: ContractId,
-    pub contract_revision: u64,
     pub peer_device_id: DeviceId,
     /// `"uploading"` (source sending) or `"downloading"` (target receiving).
     pub direction: String,
@@ -91,17 +90,15 @@ impl ActiveTransferTracker {
         self: &Arc<Self>,
         direction: &str,
         contract_id: ContractId,
-        contract_revision: u64,
         peer_device_id: DeviceId,
         batch_files_total: u64,
         batch_bytes_total: u64,
     ) -> ActiveTransferGuard {
-        let key = format!("{direction}:{contract_id}:{contract_revision}");
+        let key = format!("{direction}:{contract_id}");
         let now = Utc::now();
         let entry = ActiveTransferEntry {
             snapshot: ActiveTransferSnapshot {
                 contract_id,
-                contract_revision,
                 peer_device_id,
                 direction: direction.to_string(),
                 phase: "offering".to_string(),

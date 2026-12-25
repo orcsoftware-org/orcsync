@@ -5,7 +5,6 @@ use super::{
     DEFAULT_INCOMING_DRAIN_TIMEOUT, MIGRATION_CANCEL_CHECK_INTERVAL_BYTES,
     MIGRATION_COPY_BUFFER_BYTES,
 };
-use crate::contracts::ContractManager;
 use crate::domain::{
     ContentDigest, ContractId, CoreError, ErrorCode, MigrationItemClassification,
     MigrationItemState, MigrationJobId, MigrationJobStatus, StreamingHasher, TargetNamingPolicy,
@@ -137,9 +136,9 @@ impl MigrationEngine {
             .await;
 
         let items = self.store.list_migration_items(job_id).await?;
-        let stored_contract = self
+        let _stored_contract = self
             .store
-            .get_latest_contract_revision(&job.contract_id)
+            .get_contract(&job.contract_id)
             .await?
             .ok_or_else(|| {
                 CoreError::new(
@@ -147,7 +146,6 @@ impl MigrationEngine {
                     format!("Contract {} not found", job.contract_id),
                 )
             })?;
-        let doc = ContractManager::parse_stored_document(&stored_contract)?;
 
         // Pre-flight real disk space check for pending items that require copy/staging.
         let mut copy_bytes_by_root: BTreeMap<String, (u64, u64)> = BTreeMap::new(); // root -> (max_single, total_keep)
@@ -229,7 +227,6 @@ impl MigrationEngine {
                 .execute_saf_items_parallel_batched(
                     &mut job,
                     &items,
-                    &doc,
                     &cancel,
                     &mut removed_rel_paths_by_source_root,
                     &mut adapter_cache,
@@ -287,11 +284,7 @@ impl MigrationEngine {
                     continue;
                 };
 
-                let naming_policy = doc
-                    .target_terms
-                    .get(&entry.mapping_id)
-                    .map(|t| t.naming_policy.clone())
-                    .unwrap_or_default();
+                let naming_policy = TargetNamingPolicy::default();
 
                 match self
                     .execute_single_item(

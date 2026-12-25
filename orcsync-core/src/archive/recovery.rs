@@ -155,7 +155,7 @@ impl ArchiveManager {
         for mut st in incomplete {
             if st.publication_state == PublicationState::Receiving && st.updated_at < cutoff {
                 let adapter = self
-                    .resolve_target_adapter_for_mapping(&st.contract_id, &st.mapping_id)
+                    .resolve_target_adapter_for_contract(&st.contract_id)
                     .await?;
                 adapter.remove_staging(&st.staging_id).await?;
                 st.bytes_received = 0;
@@ -189,7 +189,7 @@ impl ArchiveManager {
         {
             self.adapter_for_root(entry.storage_root.trim()).await?
         } else {
-            self.resolve_target_adapter_for_mapping(&entry.contract_id, &entry.mapping_id)
+            self.resolve_target_adapter_for_contract(&entry.contract_id)
                 .await?
         };
         let bytes = adapter

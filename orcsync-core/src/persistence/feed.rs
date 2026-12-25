@@ -297,30 +297,24 @@ impl PersistenceStore {
         local_device_id: &DeviceId,
     ) -> Result<u64, CoreError> {
         let mut created = 0u64;
-        let all_revs = self.list_all_contract_revisions().await?;
-        let mut latest_by_contract: std::collections::BTreeMap<
-            ContractId,
-            super::StoredContractRevision,
-        > = std::collections::BTreeMap::new();
-        for rev in all_revs {
-            let replace = latest_by_contract
-                .get(&rev.contract_id)
-                .map(|cur| rev.revision > cur.revision)
-                .unwrap_or(true);
-            if replace {
-                latest_by_contract.insert(rev.contract_id.clone(), rev);
-            }
-        }
+        let now = Utc::now();
+        let all_contracts = self.list_all_contracts().await?;
 
-        for (cid, rev) in latest_by_contract {
-            let mapping_label = crate::contracts::ContractManager::parse_stored_document(&rev)
-                .ok()
-                .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
-            if rev.state == ContractState::Proposed && rev.target_device_id == *local_device_id {
+        for contract in all_contracts {
+            let cid = &contract.contract_id;
+            let mapping_label = Some(contract.label.clone());
+            if contract.state == ContractState::Proposed
+                && !contract.is_expired(now)
+                && contract.target_device_id == *local_device_id
+            {
                 let dedup = format!("proposal:{}", cid.as_str());
                 let title = format!(
                     "Invited to receive \"{}\"",
-                    mapping_label.as_deref().unwrap_or("Folder")
+                    if contract.label.is_empty() {
+                        "Folder"
+                    } else {
+                        contract.label.as_str()
+                    }
                 );
                 let _ = self
                     .record_sync_feed_event(&NewSyncFeedEvent {
@@ -329,44 +323,13 @@ impl PersistenceStore {
                         severity: SyncFeedSeverity::Warning,
                         action_state: SyncFeedActionState::Open,
                         dedup_key: Some(dedup),
-                        peer_device_id: Some(rev.source_device_id.clone()),
+                        peer_device_id: Some(contract.source_device_id.clone()),
                         contract_id: Some(cid.clone()),
                         mapping_label: mapping_label.clone(),
                         title,
                         detail: Some("Pick a destination folder to start receiving.".to_string()),
                         payload_json: serde_json::json!({
                             "contract_id": cid.as_str(),
-                            "revision": rev.revision,
-                        })
-                        .to_string(),
-                    })
-                    .await?;
-                created += 1;
-            } else if rev.state == ContractState::NeedsConfirmation
-                && rev.source_device_id == *local_device_id
-            {
-                let dedup = format!("counter_proposal:{}", cid.as_str());
-                let title = format!(
-                    "\"{}\" needs confirmation",
-                    mapping_label.as_deref().unwrap_or("Folder")
-                );
-                let _ = self
-                    .record_sync_feed_event(&NewSyncFeedEvent {
-                        event_kind: "proposal_countered".to_string(),
-                        direction: SyncFeedDirection::Outgoing,
-                        severity: SyncFeedSeverity::Warning,
-                        action_state: SyncFeedActionState::Open,
-                        dedup_key: Some(dedup),
-                        peer_device_id: Some(rev.target_device_id.clone()),
-                        contract_id: Some(cid.clone()),
-                        mapping_label: mapping_label.clone(),
-                        title,
-                        detail: Some(
-                            "The receiving device accepted with narrower limits.".to_string(),
-                        ),
-                        payload_json: serde_json::json!({
-                            "contract_id": cid.as_str(),
-                            "revision": rev.revision,
                         })
                         .to_string(),
                     })
@@ -425,16 +388,13 @@ impl PersistenceStore {
             return Ok(None);
         }
 
-        let rev = self.get_latest_contract_revision(contract_id).await?;
-        let peer_device_id = rev.as_ref().map(|r| r.target_device_id.clone());
-        let mapping_label = rev
-            .as_ref()
-            .and_then(|r| crate::contracts::ContractManager::parse_stored_document(r).ok())
-            .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
+        let contract = self.get_contract(contract_id).await?;
+        let peer_device_id = contract.as_ref().map(|c| c.target_device_id.clone());
+        let mapping_label = contract.as_ref().map(|c| c.label.clone());
 
         let collection_label: Option<String> = sqlx::query(
             "SELECT sc.label
-             FROM contract_local_bindings b
+             FROM contract_bindings b
              JOIN source_collections sc ON sc.collection_id = b.source_collection_id
              WHERE b.contract_id = ? AND b.source_collection_id IS NOT NULL
              LIMIT 1",

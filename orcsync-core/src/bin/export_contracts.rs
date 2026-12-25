@@ -6,22 +6,19 @@
 //!   cargo run --features contract-schema --bin export_contracts -- --check
 
 use chrono::{DateTime, TimeZone, Utc};
-use orcsync_core::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, SourceMappingOffer, TargetMappingTerms,
-    TargetOperationalStatus, CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
-};
+use orcsync_core::contracts::CURRENT_PROTOCOL_VERSION;
 use orcsync_core::discovery::DiscoveryRunSummary;
 use orcsync_core::domain::{
     ArchiveEntryId, ArchiveEntryState, AvailabilityState, CollectionId, CollisionPolicy,
     ContentDigest, ContractId, ContractState, CoreError, DeliveryId, DeliveryState, DeviceId,
-    DurabilityGuarantee, ErrorCode, ExtractedMetadata, FileId, MappingId, MetadataFieldValue,
-    MetadataProvenance, MigrationItemClassification, MigrationItemState, MigrationJobId,
-    MigrationJobStatus, MissingMetadataPolicy, NaiveTimestampPolicy, NetworkTransportKind,
-    PeerReachabilityState, PreservedTimestamp, RefreshItemState, RefreshRequestId,
-    RefreshRequestStatus, RenameHandlingPolicy, ScanOutcome, ScanRunId, SchedulePolicy,
-    SchedulerConfig, SchedulerStatusSummary, SelectionStartMode, SpoolObjectId,
-    SyncFeedActionState, SyncFeedDirection, SyncFeedFilter, SyncFeedSeverity, SyncRunPhase,
-    TargetNamingPolicy, TargetPlatform, TokenId, VersionId,
+    ErrorCode, ExtractedMetadata, FileId, MetadataFieldValue, MetadataProvenance,
+    MigrationItemClassification, MigrationItemState, MigrationJobId, MigrationJobStatus,
+    MissingMetadataPolicy, NaiveTimestampPolicy, NetworkTransportKind, PeerReachabilityState,
+    PreservedTimestamp, RefreshItemState, RefreshRequestId, RefreshRequestStatus,
+    RenameHandlingPolicy, ScanOutcome, ScanRunId, SchedulePolicy, SchedulerConfig,
+    SchedulerStatusSummary, SelectionStartMode, SpoolObjectId, SyncFeedActionState,
+    SyncFeedDirection, SyncFeedFilter, SyncFeedSeverity, SyncRunPhase, TargetPlatform, TokenId,
+    VersionId,
 };
 use orcsync_core::identity::{
     PairingOffer, PairingOfferV2, PendingPairingMode, PendingPairingRequest, PendingPairingStatus,
@@ -39,9 +36,9 @@ use orcsync_core::migration::{
 use orcsync_core::observation::{ScanAndCaptureOptions, ScanSummary};
 use orcsync_core::persistence::{
     ArchiveEntryRecord, AuditEventRecord, ContractLocalRoutingPolicyRecord,
-    ContractProgressSummary, ContractRefreshItemRecord, ContractRefreshRequestRecord,
-    DeliveryRecord, FileTypeMappingRecord, IndexedFileRecord, OrganizationPresetRecord,
-    StoredContractRevision, SyncFeedEventRecord, TrustedPeerRecord,
+    ContractProgressSummary, ContractRecord, ContractRefreshItemRecord,
+    ContractRefreshRequestRecord, DeliveryRecord, FileTypeMappingRecord, IndexedFileRecord,
+    OrganizationPresetRecord, SyncFeedEventRecord, TrustedPeerRecord,
 };
 use orcsync_core::platform::PeerDiscoveryBeacon;
 use orcsync_core::routing::{RoutingDecision, RoutingRule, CURRENT_ROUTING_TEMPLATE_VERSION};
@@ -129,59 +126,23 @@ fn sample_metadata() -> ExtractedMetadata {
     }
 }
 
-fn sample_contract_doc() -> ContractDocument {
-    let cid = ContractId::new("ctr_sample_1").unwrap();
-    let map_id = MappingId::new("map_1").unwrap();
-    let mut target_terms = BTreeMap::new();
-    target_terms.insert(
-        map_id.clone(),
-        TargetMappingTerms {
-            mapping_id: map_id.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-            max_accepted_file_bytes: Some(500 * 1024 * 1024),
-        },
-    );
-    ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
+fn sample_contract() -> ContractRecord {
+    ContractRecord {
+        contract_id: ContractId::new("ctr_sample_1").unwrap(),
         protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid,
-        revision: 1,
         source_device_id: DeviceId::new("dev_source_1").unwrap(),
         target_device_id: DeviceId::new("dev_target_1").unwrap(),
+        label: "Camera".to_string(),
+        selection_start_mode: SelectionStartMode::IncludeExisting,
+        rename_policy: RenameHandlingPolicy::CreateNewEntry,
+        include_extensions: vec!["jpg".to_string(), "mp4".to_string()],
+        max_file_bytes: Some(500 * 1024 * 1024),
         expires_at: Some(fixed_dt()),
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: map_id,
-            label: "Camera".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec!["jpg".to_string(), "mp4".to_string()],
-            max_file_bytes: Some(500 * 1024 * 1024),
-            offered_metadata_fields: vec![
-                "exif.capture_time".to_string(),
-                "fs.mtime".to_string(),
-            ],
-        }],
-        target_terms,
-    }
-}
-
-fn sample_stored_contract() -> StoredContractRevision {
-    let doc = sample_contract_doc();
-    let doc_json = serde_json::to_string(&doc).unwrap();
-    StoredContractRevision {
-        contract_id: doc.contract_id.clone(),
-        revision: doc.revision,
-        source_device_id: doc.source_device_id.clone(),
-        target_device_id: doc.target_device_id.clone(),
-        document_json: doc_json,
-        document_digest: sample_digest(),
         state: ContractState::Active,
         source_approved_at: Some(fixed_dt()),
         target_approved_at: Some(fixed_dt()),
-        source_confirmed_at: Some(fixed_dt()),
         activated_at_seq_no: 42,
+        shared_layout_preview: Some("PHOTO/2026-12/IMG_0001.jpg".to_string()),
         updated_at: fixed_dt(),
         local_alias: Some("Camera Backup".to_string()),
     }
@@ -242,9 +203,6 @@ fn sample_archive_entry() -> ArchiveEntryRecord {
         delivery_id: DeliveryId::new("dlv_1").unwrap(),
         source_device_id: DeviceId::new("dev_source_1").unwrap(),
         contract_id: ContractId::new("ctr_sample_1").unwrap(),
-        contract_revision: 1,
-        contract_digest: sample_digest(),
-        mapping_id: MappingId::new("map_1").unwrap(),
         source_relative_path: "DCIM/IMG_0001.jpg".to_string(),
         captured_version_id: VersionId::new("ver_1").unwrap(),
         routed_relative_path: "PHOTO/2026-12/IMG_0001.jpg".to_string(),
@@ -288,7 +246,6 @@ fn sample_refresh_request() -> ContractRefreshRequestRecord {
     ContractRefreshRequestRecord {
         refresh_request_id: RefreshRequestId::new("rfr_1").unwrap(),
         contract_id: ContractId::new("ctr_sample_1").unwrap(),
-        contract_revision: 1,
         peer_device_id: DeviceId::new("dev_source_1").unwrap(),
         direction: "receiver_requested".to_string(),
         status: RefreshRequestStatus::InProgress,
@@ -309,7 +266,6 @@ fn sample_refresh_item() -> ContractRefreshItemRecord {
         refresh_request_id: RefreshRequestId::new("rfr_1").unwrap(),
         archive_entry_id: ArchiveEntryId::new("arc_1").unwrap(),
         original_delivery_id: DeliveryId::new("dlv_1").unwrap(),
-        mapping_id: MappingId::new("map_1").unwrap(),
         expected_content_digest: sample_digest(),
         expected_byte_len: 4096,
         refresh_delivery_id: Some(DeliveryId::new("dlv_rfr_1").unwrap()),
@@ -342,10 +298,9 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::RegisterLocalSourceCollection { .. } => "source_collection_registered",
         ManagementRequest::ListSourceCollections => "source_collections",
         ManagementRequest::ListIndexedFiles { .. } => "indexed_files",
-        ManagementRequest::QueryPeerCapabilities { .. } => "peer_capabilities",
+        ManagementRequest::PingPeer { .. } => "peer_pong",
         ManagementRequest::ListContracts => "contracts",
-        ManagementRequest::SubmitProposalToPeer { .. } => "contract_revision",
-        ManagementRequest::SyncAndConfirmContractWithPeer { .. } => "contract_revision",
+        ManagementRequest::SubmitProposalToPeer { .. } => "contract",
         ManagementRequest::PreviewRouting { .. } => "routing_preview",
         ManagementRequest::ListFileTypeMappings => "file_type_mappings",
         ManagementRequest::UpsertFileTypeMapping { .. } => "file_type_mapping",
@@ -357,14 +312,12 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::RestoreDefaultOrganizationPresets => "organization_presets",
         ManagementRequest::GetContractLocalPolicy { .. } => "contract_local_policy",
         ManagementRequest::UpdateContractLocalPolicy { .. } => "contract_local_policy",
-        ManagementRequest::ProposeContract { .. } => "contract_revision",
-        ManagementRequest::TargetApproveContract { .. } => "contract_revision",
-        ManagementRequest::TargetRejectContract { .. } => "contract_revision",
-        ManagementRequest::SourceConfirmContract { .. } => "contract_revision",
-        ManagementRequest::TargetActivateConfirmedContract { .. } => "contract_revision",
-        ManagementRequest::PauseContract { .. } => "contract_revision",
-        ManagementRequest::ResumeContract { .. } => "contract_revision",
-        ManagementRequest::RevokeContract { .. } => "contract_revision",
+        ManagementRequest::ProposeContract { .. } => "contract",
+        ManagementRequest::TargetApproveContract { .. } => "contract",
+        ManagementRequest::TargetRejectContract { .. } => "contract",
+        ManagementRequest::PauseContract { .. } => "contract",
+        ManagementRequest::ResumeContract { .. } => "contract",
+        ManagementRequest::RevokeContract { .. } => "contract",
         ManagementRequest::DeleteContract { .. } => "contract_deleted",
         ManagementRequest::ReconcilePeerContracts { .. } => "contracts_reconciled",
         ManagementRequest::DiscoverLanPeers { .. } => "lan_peers_discovered",
@@ -388,7 +341,6 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::SetPeerAlias { .. } => "peer_alias_updated",
         ManagementRequest::SetContractAlias { .. } => "contract_alias_updated",
         ManagementRequest::AcknowledgeMissingEntries { .. } => "migration_status",
-        ManagementRequest::FetchPeerContractRevision { .. } => "peer_contract_revision",
         ManagementRequest::GetContractBindings { .. } => "contract_bindings",
         ManagementRequest::UpdateContractTargetRoot { .. } => "contract_target_root_updated",
         ManagementRequest::ValidateContractDestination { .. } => "migration_status",
@@ -445,7 +397,7 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::SourceCollectionRegistered(_) => "source_collection_registered",
         ManagementResponse::SourceCollections { .. } => "source_collections",
         ManagementResponse::IndexedFiles { .. } => "indexed_files",
-        ManagementResponse::PeerCapabilities { .. } => "peer_capabilities",
+        ManagementResponse::PeerPong { .. } => "peer_pong",
         ManagementResponse::Contracts { .. } => "contracts",
         ManagementResponse::RoutingPreview(_) => "routing_preview",
         ManagementResponse::FileTypeMappings { .. } => "file_type_mappings",
@@ -455,7 +407,7 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::OrganizationPreset(_) => "organization_preset",
         ManagementResponse::OrganizationPresetDeleted { .. } => "organization_preset_deleted",
         ManagementResponse::ContractLocalPolicy { .. } => "contract_local_policy",
-        ManagementResponse::ContractRevision(_) => "contract_revision",
+        ManagementResponse::Contract(_) => "contract",
         ManagementResponse::ScanCompleted(_) => "scan_completed",
         ManagementResponse::TransferCompleted(_) => "transfer_completed",
         ManagementResponse::ContractProgress(_) => "contract_progress",
@@ -472,7 +424,6 @@ fn response_variant_name(resp: &ManagementResponse) -> &'static str {
         ManagementResponse::PeerEndpointUpdated(_) => "peer_endpoint_updated",
         ManagementResponse::PeerAliasUpdated { .. } => "peer_alias_updated",
         ManagementResponse::ContractAliasUpdated { .. } => "contract_alias_updated",
-        ManagementResponse::PeerContractRevision { .. } => "peer_contract_revision",
         ManagementResponse::ContractBindings { .. } => "contract_bindings",
         ManagementResponse::ContractTargetRootUpdated { .. } => "contract_target_root_updated",
         ManagementResponse::MigrationStatus { .. } => "migration_status",
@@ -517,11 +468,9 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
     let cid = ContractId::new("ctr_sample_1").unwrap();
     let col_id = CollectionId::new("col_1").unwrap();
     let dev_id = DeviceId::new("dev_peer_1").unwrap();
-    let map_id = MappingId::new("map_1").unwrap();
     let arc_id = ArchiveEntryId::new("arc_1").unwrap();
     let spool_id = SpoolObjectId::new("spl_1").unwrap();
     let tok_id = TokenId::new("tok_1").unwrap();
-    let doc = sample_contract_doc();
     let rule = sample_routing_rule();
 
     vec![
@@ -593,21 +542,15 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
         ManagementRequest::ListIndexedFiles {
             collection_id: col_id.clone(),
         },
-        ManagementRequest::QueryPeerCapabilities {
+        ManagementRequest::PingPeer {
             peer_device_id: dev_id.clone(),
         },
         ManagementRequest::ListContracts,
         ManagementRequest::SubmitProposalToPeer {
             contract_id: cid.clone(),
-            revision: 1,
-        },
-        ManagementRequest::SyncAndConfirmContractWithPeer {
-            contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::PreviewRouting {
             rule: rule.clone(),
-            naming_policy: TargetNamingPolicy::default(),
             source_relative_path: "DCIM/IMG_0001.jpg".to_string(),
             content_digest: sample_digest(),
             metadata: sample_metadata(),
@@ -654,51 +597,44 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
             routing_rule: Some(rule.clone()),
             share_layout_preview_with_sender: Some(true),
             collision_policy: Some(CollisionPolicy::RenameAndReplace),
+            max_accepted_file_bytes: Some(500 * 1024 * 1024),
+            clear_max_accepted_file_bytes: false,
         },
         ManagementRequest::ProposeContract {
-            proposal: doc.clone(),
-            local_source_bindings: BTreeMap::from([(map_id.clone(), col_id.clone())]),
+            contract_id: Some(cid.clone()),
+            target_device_id: dev_id.clone(),
+            source_collection_id: col_id.clone(),
+            label: "Camera".to_string(),
+            selection_start_mode: SelectionStartMode::IncludeExisting,
+            rename_policy: RenameHandlingPolicy::CreateNewEntry,
+            include_extensions: vec!["jpg".to_string(), "mp4".to_string()],
+            max_file_bytes: Some(500 * 1024 * 1024),
+            expires_at: Some(fixed_dt()),
         },
         ManagementRequest::TargetApproveContract {
-            proposal: doc.clone(),
-            target_terms: doc.target_terms.clone(),
-            local_target_endpoints: BTreeMap::from([(
-                map_id.clone(),
-                "/home/user/Pictures".to_string(),
-            )]),
-            local_routing_rules: BTreeMap::from([(map_id.clone(), rule)]),
+            contract_id: cid.clone(),
+            destination_root: Some("/home/user/Pictures".to_string()),
+            routing_rule: Some(rule),
             preset_id: Some("preset_type_date".to_string()),
             share_layout_preview_with_sender: true,
             collision_policy: Some(CollisionPolicy::AddTimestamp),
+            max_accepted_file_bytes: Some(500 * 1024 * 1024),
         },
         ManagementRequest::TargetRejectContract {
-            proposal: doc.clone(),
-            reason: "Not needed".to_string(),
-        },
-        ManagementRequest::SourceConfirmContract {
-            completed_doc: doc,
-            expected_target_digest: sample_digest(),
-        },
-        ManagementRequest::TargetActivateConfirmedContract {
             contract_id: cid.clone(),
-            revision: 1,
-            confirmed_digest: sample_digest(),
+            reason: "Not needed".to_string(),
         },
         ManagementRequest::PauseContract {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::ResumeContract {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::RevokeContract {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::DeleteContract {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::ReconcilePeerContracts {
             peer_device_id: Some(dev_id.clone()),
@@ -730,20 +666,16 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
         },
         ManagementRequest::RunLocalIngestion {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::RunRemoteIngestion {
             target_addr: "192.168.1.10:49210".to_string(),
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::GetContractProgress {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::ListDeliveries {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::ListArchiveCatalog,
         ManagementRequest::QueryReceivedDestinationSummaries,
@@ -777,10 +709,6 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
         ManagementRequest::AcknowledgeMissingEntries {
             contract_id: cid.clone(),
             archive_entry_ids: Some(vec![arc_id.clone()]),
-        },
-        ManagementRequest::FetchPeerContractRevision {
-            contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementRequest::GetContractBindings {
             contract_id: cid.clone(),
@@ -868,7 +796,6 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
         },
         ManagementRequest::TriggerSyncNow {
             contract_id: ContractId::new("ctr_sample_1").unwrap(),
-            revision: 1,
             await_completion: false,
         },
         ManagementRequest::TriggerSyncAll,
@@ -891,10 +818,8 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
     let cid = ContractId::new("ctr_sample_1").unwrap();
     let col_id = CollectionId::new("col_1").unwrap();
     let dev_id = DeviceId::new("dev_peer_1").unwrap();
-    let map_id = MappingId::new("map_1").unwrap();
     let peer = sample_trusted_peer();
-    let doc = sample_contract_doc();
-    let stored = sample_stored_contract();
+    let stored = sample_contract();
     let rule = sample_routing_rule();
     let entry = sample_archive_entry();
     let mig_status = sample_migration_status();
@@ -1039,24 +964,10 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
                 updated_at: fixed_dt(),
             }],
         },
-        ManagementResponse::PeerCapabilities {
-            target_device_id: dev_id.clone(),
-            manifest: ReceivingCapabilityManifest {
-                schema_version: 1,
-                generation: 1,
-                supported_protocol_versions: vec![1],
-                supported_routing_template_versions: vec![1, 2],
-                supported_metadata_fields: vec!["exif.capture_time".to_string()],
-                max_transfer_bytes: 10 * 1024 * 1024 * 1024,
-                max_concurrent_transfers: 4,
-                supports_resumable_staging: true,
-                naming_policy: TargetNamingPolicy::default(),
-                available_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-            },
-            operational_status: TargetOperationalStatus {
-                available_capacity_bytes: Some(10 * 1024 * 1024 * 1024),
-                temporarily_paused_background: false,
-            },
+        ManagementResponse::PeerPong {
+            peer_device_id: dev_id.clone(),
+            protocol_version: CURRENT_PROTOCOL_VERSION,
+            available_capacity_bytes: Some(10 * 1024 * 1024 * 1024),
         },
         ManagementResponse::Contracts {
             items: vec![stored.clone()],
@@ -1084,18 +995,18 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
         ManagementResponse::ContractLocalPolicy {
             contract_id: cid.clone(),
             destination_root: Some("/home/user/Pictures".to_string()),
-            policies: vec![ContractLocalRoutingPolicyRecord {
+            policy: Some(ContractLocalRoutingPolicyRecord {
                 contract_id: cid.clone(),
-                mapping_id: map_id.clone(),
                 preset_id: Some("preset_type_date".to_string()),
                 routing_rule: rule,
                 share_layout_preview_with_sender: true,
                 collision_policy: CollisionPolicy::AddTimestamp,
+                max_accepted_file_bytes: Some(500 * 1024 * 1024),
                 updated_at: fixed_dt(),
-            }],
+            }),
             migration: Some(mig_status.clone()),
         },
-        ManagementResponse::ContractRevision(stored),
+        ManagementResponse::Contract(stored),
         ManagementResponse::ScanCompleted(ScanSummary {
             scan_run_id: ScanRunId::new("scn_1").unwrap(),
             collection_id: col_id.clone(),
@@ -1113,7 +1024,6 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
         }),
         ManagementResponse::TransferCompleted(TransferRunSummary {
             contract_id: cid.clone(),
-            contract_revision: 1,
             deliveries_planned: 3,
             deliveries_committed: 3,
             deliveries_deferred: 0,
@@ -1122,7 +1032,6 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
         }),
         ManagementResponse::ContractProgress(ContractProgressSummary {
             contract_id: cid.clone(),
-            contract_revision: 1,
             contiguous_acknowledged_watermark_seq: 42,
             committed_count: 42,
             pending_count: 0,
@@ -1134,9 +1043,6 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             items: vec![DeliveryRecord {
                 delivery_id: DeliveryId::new("dlv_1").unwrap(),
                 contract_id: cid.clone(),
-                contract_revision: 1,
-                contract_digest: sample_digest(),
-                mapping_id: map_id.clone(),
                 version_id: VersionId::new("ver_1").unwrap(),
                 source_relative_path: "DCIM/IMG_0001.jpg".to_string(),
                 byte_len: 4096,
@@ -1160,7 +1066,6 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
         ManagementResponse::ReceivedDestinationSummaries {
             items: vec![ReceivedDestinationSummary {
                 contract_id: cid.clone(),
-                contract_revision: 1,
                 sync_name: "Camera".to_string(),
                 source_device_id: DeviceId::new("dev_source_1").unwrap(),
                 source_device_name: "Pixel 6".to_string(),
@@ -1208,18 +1113,10 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             contract_id: cid.clone(),
             local_alias: Some("Camera Backup".to_string()),
         },
-        ManagementResponse::PeerContractRevision {
-            contract_id: cid.clone(),
-            revision: 1,
-            state: ContractState::Active,
-            document: doc,
-            digest: sample_digest(),
-            shared_layout_preview: Some("PHOTO/2026-12/IMG_0001.jpg".to_string()),
-        },
         ManagementResponse::ContractBindings {
             contract_id: cid.clone(),
-            source_bindings: BTreeMap::from([(map_id.clone(), col_id)]),
-            target_endpoints: BTreeMap::from([(map_id, "/home/user/Pictures".to_string())]),
+            source_collection_id: Some(col_id),
+            target_endpoint: Some("/home/user/Pictures".to_string()),
         },
         ManagementResponse::ContractTargetRootUpdated {
             contract_id: cid.clone(),
@@ -1269,7 +1166,6 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
         },
         ManagementResponse::ContractDeleted {
             contract_id: cid.clone(),
-            revision: 1,
         },
         ManagementResponse::ContractsReconciled {
             peers_contacted: 1,
@@ -1280,7 +1176,7 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             peers_discovered: vec![PeerDiscoveryBeacon {
                 device_id: dev_id.clone(),
                 display_name: "Ubuntu Desktop".to_string(),
-                protocol_version: 1,
+                protocol_version: CURRENT_PROTOCOL_VERSION,
                 endpoint_addr: "192.168.1.10:49210".to_string(),
                 cert_fingerprint_blake3: "a".repeat(64),
                 observed_at: fixed_dt(),
@@ -1292,7 +1188,7 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
             items: vec![PeerDiscoveryBeacon {
                 device_id: dev_id.clone(),
                 display_name: "Ubuntu Desktop".to_string(),
-                protocol_version: 1,
+                protocol_version: CURRENT_PROTOCOL_VERSION,
                 endpoint_addr: "192.168.1.10:49210".to_string(),
                 cert_fingerprint_blake3: "a".repeat(64),
                 observed_at: fixed_dt(),
@@ -1301,7 +1197,6 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
         ManagementResponse::ActiveTransfers {
             items: vec![ActiveTransferSnapshot {
                 contract_id: cid,
-                contract_revision: 1,
                 peer_device_id: dev_id.clone(),
                 direction: "uploading".to_string(),
                 phase: "transferring".to_string(),
@@ -1395,7 +1290,6 @@ fn build_all_golden_responses() -> Vec<ManagementResponse> {
         },
         ManagementResponse::SyncTriggered {
             contract_id: ContractId::new("ctr_sample_1").unwrap(),
-            revision: 1,
             already_running: false,
         },
         ManagementResponse::SyncAllTriggered {
@@ -1535,7 +1429,6 @@ fn build_golden_events() -> Vec<(&'static str, &'static str, &'static str, CoreE
             CoreEventPayload::TransferProgress {
                 transfers: vec![ActiveTransferSnapshot {
                     contract_id: cid.clone(),
-                    contract_revision: 1,
                     peer_device_id: dev.clone(),
                     direction: "uploading".to_string(),
                     phase: "transferring".to_string(),
@@ -1558,7 +1451,6 @@ fn build_golden_events() -> Vec<(&'static str, &'static str, &'static str, CoreE
             "contract_sync_state_changed",
             CoreEventPayload::ContractSyncStateChanged {
                 contract_id: cid.clone(),
-                revision: 1,
                 phase: SyncRunPhase::Uploading,
                 status_text: "Uploading batch 1…".to_string(),
                 error: None,

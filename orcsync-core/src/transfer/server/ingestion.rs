@@ -1,7 +1,8 @@
 use super::{FrameAction, PeerTargetServer};
 use crate::archive::{DeliveryManifestOffer, ManifestAdmissionOutcome};
+use crate::contracts::validate_protocol_version;
 use crate::domain::{
-    ContentDigest, ContractId, ContractState, CoreError, DeliveryId, DeviceId, ErrorCode, SessionId,
+    ContractId, ContractState, CoreError, DeliveryId, DeviceId, ErrorCode, SessionId,
 };
 use crate::management::CoreEventPayload;
 use crate::migration::IncomingSessionGuard;
@@ -18,7 +19,7 @@ use tokio::net::TcpStream;
 
 /// Per-connection mutable state for an active source-initiated ingestion session.
 pub(super) struct IngestionSessionState {
-    active_session: Option<(SessionId, ContractId, u64)>,
+    active_session: Option<(SessionId, ContractId)>,
     incoming_session_guard: Option<IncomingSessionGuard>,
     session_cancel: Option<CancellationFlag>,
     offered_deliveries: BTreeSet<DeliveryId>,
@@ -55,17 +56,14 @@ impl PeerTargetServer {
         stream: &mut tokio_rustls::server::TlsStream<TcpStream>,
         authenticated_peer_id: &DeviceId,
         session: &mut IngestionSessionState,
+        protocol_version: u32,
         contract_id: ContractId,
-        contract_revision: u64,
-        contract_digest: ContentDigest,
     ) -> Result<(), CoreError> {
+        if let Err(error) = validate_protocol_version(protocol_version) {
+            return write_frame(stream, &PeerResponse::Error { error }).await;
+        }
         match self
-            .validate_session_admission(
-                authenticated_peer_id,
-                &contract_id,
-                contract_revision,
-                &contract_digest,
-            )
+            .validate_session_admission(authenticated_peer_id, &contract_id)
             .await
         {
             Ok(()) => {
@@ -83,7 +81,7 @@ impl PeerTargetServer {
                     .await
                 {
                     Ok(guard) => {
-                        if let Some((_, prev_cid, _)) = session.active_session.take() {
+                        if let Some((_, prev_cid)) = session.active_session.take() {
                             if !session.session_recorded {
                                 let _ = self
                                     .store
@@ -93,8 +91,7 @@ impl PeerTargetServer {
                         }
                         session.incoming_session_guard = Some(guard);
                         session.session_cancel = Some(new_session_cancel);
-                        session.active_session =
-                            Some((session_id.clone(), contract_id, contract_revision));
+                        session.active_session = Some((session_id.clone(), contract_id));
                         session.offered_deliveries.clear();
                         session.offered_meta.clear();
                         session.download_guard = None;
@@ -120,7 +117,7 @@ impl PeerTargetServer {
         session_id: SessionId,
         manifests: Vec<DeliveryManifestOffer>,
     ) -> Result<FrameAction, CoreError> {
-        let Some((ref active_sid, ref active_cid, active_rev)) = session.active_session else {
+        let Some((ref active_sid, ref active_cid)) = session.active_session else {
             write_frame(
                 stream,
                 &PeerResponse::Error {
@@ -160,10 +157,7 @@ impl PeerTargetServer {
         }
         let mut fatal_err = None;
         for m in &manifests {
-            if m.source_device_id != *authenticated_peer_id
-                || &m.contract_id != active_cid
-                || m.contract_revision != active_rev
-            {
+            if m.source_device_id != *authenticated_peer_id || &m.contract_id != active_cid {
                 fatal_err = Some(CoreError::new(
                     ErrorCode::ContractMismatch,
                     "Manifest contract/device identity does not match admitted session",
@@ -206,7 +200,6 @@ impl PeerTargetServer {
                         session.download_guard = Some(self.active_transfers.begin(
                             "downloading",
                             active_cid.clone(),
-                            active_rev,
                             authenticated_peer_id.clone(),
                             added_files,
                             added_bytes,
@@ -236,7 +229,7 @@ impl PeerTargetServer {
         offset: u64,
         byte_len: u64,
     ) -> Result<FrameAction, CoreError> {
-        let Some((ref active_sid, _, _)) = session.active_session else {
+        let Some((ref active_sid, _)) = session.active_session else {
             write_frame(
                 stream,
                 &PeerResponse::Error {
@@ -406,7 +399,7 @@ impl PeerTargetServer {
         offset: u64,
         data: Vec<u8>,
     ) -> Result<FrameAction, CoreError> {
-        let Some((ref active_sid, _, _)) = session.active_session else {
+        let Some((ref active_sid, _)) = session.active_session else {
             write_frame(
                 stream,
                 &PeerResponse::Error {
@@ -466,7 +459,7 @@ impl PeerTargetServer {
         session_id: SessionId,
         delivery_id: DeliveryId,
     ) -> Result<FrameAction, CoreError> {
-        let Some((ref active_sid, _, _)) = session.active_session else {
+        let Some((ref active_sid, _)) = session.active_session else {
             write_frame(
                 stream,
                 &PeerResponse::Error {
@@ -554,7 +547,7 @@ impl PeerTargetServer {
         authenticated_peer_id: &DeviceId,
         session: IngestionSessionState,
     ) {
-        let Some((_, cid, _)) = session.active_session else {
+        let Some((_, cid)) = session.active_session else {
             return;
         };
         if !session.session_recorded {
@@ -565,18 +558,18 @@ impl PeerTargetServer {
         } else if session.committed_files > 0 {
             let mapping_label = self
                 .store
-                .get_latest_contract_revision(&cid)
+                .get_contract(&cid)
                 .await
                 .ok()
                 .flatten()
-                .and_then(|r| crate::contracts::ContractManager::parse_stored_document(&r).ok())
-                .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label));
+                .map(|c| c.label);
             let target_endpoint = self
                 .store
-                .list_contract_local_bindings(&cid)
+                .get_contract_binding(&cid)
                 .await
                 .ok()
-                .and_then(|rows| rows.into_iter().find_map(|(_, _, tgt)| tgt))
+                .flatten()
+                .and_then(|(_, tgt)| tgt)
                 .map(|ep| {
                     let t = ep.trim();
                     if t.is_empty() || t == "default_archive" {
@@ -637,33 +630,23 @@ impl PeerTargetServer {
         &self,
         peer_device_id: &DeviceId,
         contract_id: &ContractId,
-        contract_revision: u64,
-        contract_digest: &ContentDigest,
     ) -> Result<(), CoreError> {
-        let stored = match self
-            .store
-            .get_contract_revision(contract_id, contract_revision)
-            .await?
-        {
+        let stored = match self.store.get_contract(contract_id).await? {
             Some(s) => s,
             None => {
-                if let Some(tombstone) = self
-                    .store
-                    .get_contract_tombstone(contract_id, contract_revision)
-                    .await?
-                {
+                if let Some(tombstone) = self.store.get_contract_tombstone(contract_id).await? {
                     if tombstone.source_device_id == *peer_device_id
                         && tombstone.terminal_state == ContractState::Revoked
                     {
                         return Err(CoreError::new(
                             ErrorCode::Revoked,
-                            "Contract revision was revoked and deleted on target",
+                            "Contract was revoked and deleted on target",
                         ));
                     }
                 }
                 return Err(CoreError::new(
                     ErrorCode::ContractMismatch,
-                    "Contract revision not found on target",
+                    "Contract not found on target",
                 ));
             }
         };
@@ -673,17 +656,11 @@ impl PeerTargetServer {
                 "Peer device is not the authorized source for this contract",
             ));
         }
-        if &stored.document_digest != contract_digest {
-            return Err(CoreError::new(
-                ErrorCode::ContractMismatch,
-                "Session contract digest does not match target's stored digest",
-            ));
-        }
         match stored.state {
             ContractState::Active => Ok(()),
             ContractState::Revoked => Err(CoreError::new(
                 ErrorCode::Revoked,
-                "Contract revision has been revoked",
+                "Contract has been revoked",
             )),
             other => Err(CoreError::new(
                 ErrorCode::ContractMismatch,

@@ -1,7 +1,6 @@
 //! C-ABI entrypoints for embedding `orcsync-core` directly on Android (via Dart FFI or JNI).
 
 use crate::bridge_execute_management_json;
-use crate::contracts::ReceivingCapabilityManifest;
 use crate::management::{AgentInitOptions, EventReplayResult, OrcsyncAgent};
 use crate::persistence::PersistenceStore;
 use crate::platform::{
@@ -282,7 +281,6 @@ pub unsafe extern "C" fn orcsync_core_init_android(
             store,
             agent.identity_manager().clone(),
             agent.archive_manager().clone(),
-            ReceivingCapabilityManifest::default(),
             64 * 1024 * 1024,
         )
         .with_active_transfers(agent.active_transfers().clone())

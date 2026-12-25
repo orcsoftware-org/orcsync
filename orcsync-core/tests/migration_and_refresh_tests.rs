@@ -2,21 +2,17 @@
 //! and Optional Sender Refresh (Phase 4).
 
 use chrono::Utc;
-use orcsync_core::contracts::{
-    ContractDocument, SourceMappingOffer, TargetMappingTerms, CURRENT_CONTRACT_SCHEMA_VERSION,
-    CURRENT_PROTOCOL_VERSION,
-};
+use orcsync_core::contracts::CURRENT_PROTOCOL_VERSION;
 use orcsync_core::domain::{
-    ContractId, DurabilityGuarantee, ErrorCode, MappingId, MigrationJobStatus,
-    MissingMetadataPolicy, NaiveTimestampPolicy, RenameHandlingPolicy, SelectionStartMode,
-    TargetNamingPolicy,
+    ContractId, ContractState, ErrorCode, MigrationJobStatus, MissingMetadataPolicy,
+    NaiveTimestampPolicy, RenameHandlingPolicy, SelectionStartMode,
 };
 use orcsync_core::management::{ManagementRequest, ManagementResponse, OrcsyncAgent};
 use orcsync_core::migration::MigrationFaultPoint;
 use orcsync_core::observation::ScanAndCaptureOptions;
 use orcsync_core::platform::{CancellationFlag, TargetAdapter, RESERVED_INTERNAL_NAMESPACE};
 use orcsync_core::routing::{RoutingRule, CURRENT_ROUTING_TEMPLATE_VERSION};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +23,7 @@ mod common;
 use common::{by_category_rule, exec_cmd, keep_folders_rule, setup_agent, wait_for_migration_done};
 
 /// Helper: registers a local source folder, approves + activates a loopback contract on the same
-/// node (source == target), scans, and ingests all files into `initial_root` using `initial_rule`.
+/// node, scans, and ingests all files into `initial_root` using `initial_rule`.
 async fn create_and_ingest_local_sync(
     agent: &OrcsyncAgent,
     token: &str,
@@ -35,8 +31,7 @@ async fn create_and_ingest_local_sync(
     initial_root: &Path,
     initial_rule: RoutingRule,
     selection_start_mode: SelectionStartMode,
-) -> (ContractId, MappingId) {
-    let device_id = agent.current_identity().await.metadata.device_id;
+) -> ContractId {
     let reg = exec_cmd(
         agent,
         token,
@@ -52,110 +47,43 @@ async fn create_and_ingest_local_sync(
     };
 
     let contract_id = ContractId::generate();
-    let mapping_id = MappingId::generate();
-    let source_peer_id = orcsync_core::domain::DeviceId::generate();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: contract_id.clone(),
-        revision: 1,
-        source_device_id: source_peer_id,
-        target_device_id: device_id.clone(),
-        expires_at: Some(Utc::now() + chrono::Duration::days(7)),
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mapping_id.clone(),
+    let target_peer_id = orcsync_core::domain::DeviceId::generate();
+    let resp = exec_cmd(
+        agent,
+        token,
+        ManagementRequest::ProposeContract {
+            contract_id: Some(contract_id.clone()),
+            target_device_id: target_peer_id,
+            source_collection_id: col_id.clone(),
             label: "Screenshots".to_string(),
             selection_start_mode,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: Vec::new(),
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string(), "exif.capture_time".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-
-    let mut local_source_bindings = BTreeMap::new();
-    local_source_bindings.insert(mapping_id.clone(), col_id.clone());
-    let resp = exec_cmd(
-        agent,
-        token,
-        ManagementRequest::ProposeContract {
-            proposal: proposal.clone(),
-            local_source_bindings,
+            expires_at: Some(Utc::now() + chrono::Duration::days(7)),
         },
     )
     .await;
-    assert!(matches!(resp, ManagementResponse::ContractRevision(_)));
-
-    let mut guarantees = BTreeSet::new();
-    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-
-    let mut target_terms = BTreeMap::new();
-    target_terms.insert(
-        mapping_id.clone(),
-        TargetMappingTerms {
-            mapping_id: mapping_id.clone(),
-            routing_rule: None,
-            required_guarantees: guarantees,
-            naming_policy: TargetNamingPolicy::default(),
-            max_accepted_file_bytes: None,
-        },
-    );
-    let mut local_target_endpoints = BTreeMap::new();
-    local_target_endpoints.insert(
-        mapping_id.clone(),
-        initial_root.to_string_lossy().to_string(),
-    );
-    let mut local_routing_rules = BTreeMap::new();
-    local_routing_rules.insert(mapping_id.clone(), initial_rule);
+    assert!(matches!(resp, ManagementResponse::Contract(_)));
 
     let approved = exec_cmd(
         agent,
         token,
         ManagementRequest::TargetApproveContract {
-            proposal,
-            target_terms,
-            local_target_endpoints,
-            local_routing_rules,
+            contract_id: contract_id.clone(),
+            destination_root: Some(initial_root.to_string_lossy().to_string()),
+            routing_rule: Some(initial_rule),
             preset_id: None,
             share_layout_preview_with_sender: false,
             collision_policy: None,
+            max_accepted_file_bytes: None,
         },
     )
     .await;
-    let approved_rev = match approved {
-        ManagementResponse::ContractRevision(r) => r,
-        other => panic!("Unexpected approve response: {other:?}"),
-    };
-    let approved_doc =
-        orcsync_core::contracts::ContractManager::parse_stored_document(&approved_rev).unwrap();
-
-    let confirmed = exec_cmd(
-        agent,
-        token,
-        ManagementRequest::SourceConfirmContract {
-            completed_doc: approved_doc,
-            expected_target_digest: approved_rev.document_digest,
-        },
-    )
-    .await;
-    let confirmed_rev = match confirmed {
-        ManagementResponse::ContractRevision(r) => r,
-        other => panic!("Unexpected confirm response: {other:?}"),
-    };
-    let activated = exec_cmd(
-        agent,
-        token,
-        ManagementRequest::TargetActivateConfirmedContract {
-            contract_id: contract_id.clone(),
-            revision: 1,
-            confirmed_digest: confirmed_rev.document_digest,
-        },
-    )
-    .await;
-    assert!(matches!(activated, ManagementResponse::ContractRevision(_)));
+    assert!(matches!(
+        approved,
+        ManagementResponse::Contract(ref c) if c.state == ContractState::Active
+    ));
 
     let scan = exec_cmd(
         agent,
@@ -173,7 +101,6 @@ async fn create_and_ingest_local_sync(
         token,
         ManagementRequest::RunLocalIngestion {
             contract_id: contract_id.clone(),
-            revision: 1,
         },
     )
     .await;
@@ -184,7 +111,7 @@ async fn create_and_ingest_local_sync(
         other => panic!("Unexpected ingest response: {other:?}"),
     }
 
-    (contract_id, mapping_id)
+    contract_id
 }
 
 #[tokio::test]
@@ -207,7 +134,7 @@ async fn e1_e12_destination_and_rule_change_migrates_updates_ledger_prunes_empty
     tokio::fs::create_dir_all(&root_a).await.unwrap();
     tokio::fs::create_dir_all(&root_b).await.unwrap();
 
-    let (contract_id, _) = create_and_ingest_local_sync(
+    let contract_id = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -240,6 +167,8 @@ async fn e1_e12_destination_and_rule_change_migrates_updates_ledger_prunes_empty
             routing_rule: Some(by_category_rule()),
             share_layout_preview_with_sender: None,
             collision_policy: None,
+            max_accepted_file_bytes: None,
+            clear_max_accepted_file_bytes: false,
         },
     )
     .await;
@@ -325,7 +254,7 @@ async fn e2_e3_consecutive_reconfig_a_to_b_to_c_and_forced_cross_fs_copy() {
     tokio::fs::create_dir_all(&root_b).await.unwrap();
     tokio::fs::create_dir_all(&root_c).await.unwrap();
 
-    let (contract_id, _) = create_and_ingest_local_sync(
+    let contract_id = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -390,7 +319,7 @@ async fn e6_unrelated_file_at_target_is_never_overwritten_and_disambiguated() {
         .await
         .unwrap();
 
-    let (contract_id, _) = create_and_ingest_local_sync(
+    let contract_id = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -451,7 +380,7 @@ async fn e7_shared_content_refcount_preserves_source_copy_for_other_contract() {
     tokio::fs::create_dir_all(&root_shared).await.unwrap();
     tokio::fs::create_dir_all(&root_new).await.unwrap();
 
-    let (contract_1, _) = create_and_ingest_local_sync(
+    let contract_1 = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -460,7 +389,7 @@ async fn e7_shared_content_refcount_preserves_source_copy_for_other_contract() {
         SelectionStartMode::IncludeExisting,
     )
     .await;
-    let (_contract_2, _) = create_and_ingest_local_sync(
+    let _contract_2 = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -536,7 +465,7 @@ async fn e9_crash_recovery_fault_injection_resumes_cleanly_at_every_boundary() {
         tokio::fs::create_dir_all(&root_a).await.unwrap();
         tokio::fs::create_dir_all(&root_b).await.unwrap();
 
-        let (contract_id, mapping_id) = create_and_ingest_local_sync(
+        let contract_id = create_and_ingest_local_sync(
             &agent,
             &token,
             &src_dir,
@@ -549,19 +478,13 @@ async fn e9_crash_recovery_fault_injection_resumes_cleanly_at_every_boundary() {
         // Switch root binding & policy history directly, then plan + execute with injected crash
         agent
             .store()
-            .bind_contract_mapping_local(
-                &contract_id,
-                &mapping_id,
-                None,
-                Some(&root_b.to_string_lossy()),
-            )
+            .bind_contract_local(&contract_id, None, Some(&root_b.to_string_lossy()))
             .await
             .unwrap();
         let _ = agent
             .migration_engine()
             .record_policy_change(
                 &contract_id,
-                &mapping_id,
                 Some(&root_b.to_string_lossy()),
                 None,
                 &keep_folders_rule(),
@@ -624,7 +547,7 @@ async fn e10_e11_missing_files_and_unroutable_entries_handled_gracefully() {
     tokio::fs::create_dir_all(&root_a).await.unwrap();
     tokio::fs::create_dir_all(&root_b).await.unwrap();
 
-    let (contract_id, _) = create_and_ingest_local_sync(
+    let contract_id = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -684,6 +607,8 @@ async fn e10_e11_missing_files_and_unroutable_entries_handled_gracefully() {
             routing_rule: Some(strict_exif_rule),
             share_layout_preview_with_sender: None,
             collision_policy: None,
+            max_accepted_file_bytes: None,
+            clear_max_accepted_file_bytes: false,
         },
     )
     .await;
@@ -715,7 +640,7 @@ async fn e13_insufficient_disk_space_fails_fast_without_touching_source() {
     let root_a = tmp.path().join("RootA");
     tokio::fs::create_dir_all(&root_a).await.unwrap();
 
-    let (contract_id, mapping_id) = create_and_ingest_local_sync(
+    let contract_id = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -731,19 +656,13 @@ async fn e13_insufficient_disk_space_fails_fast_without_touching_source() {
 
     agent
         .store()
-        .bind_contract_mapping_local(
-            &contract_id,
-            &mapping_id,
-            None,
-            Some(&default_root.to_string_lossy()),
-        )
+        .bind_contract_local(&contract_id, None, Some(&default_root.to_string_lossy()))
         .await
         .unwrap();
     let _ = agent
         .migration_engine()
         .record_policy_change(
             &contract_id,
-            &mapping_id,
             Some(&default_root.to_string_lossy()),
             None,
             &keep_folders_rule(),
@@ -801,7 +720,6 @@ async fn setup_paired_mtls_nodes(
         src_agent.store().clone(),
         src_agent.identity_manager().clone(),
         src_agent.archive_manager().clone(),
-        orcsync_core::contracts::ReceivingCapabilityManifest::default(),
         64 * 1024,
     )
     .with_migration_coordinator(src_agent.migration_coordinator().clone())
@@ -817,7 +735,6 @@ async fn setup_paired_mtls_nodes(
         tgt_agent.store().clone(),
         tgt_agent.identity_manager().clone(),
         tgt_agent.archive_manager().clone(),
-        orcsync_core::contracts::ReceivingCapabilityManifest::default(),
         64 * 1024,
     )
     .with_migration_coordinator(tgt_agent.migration_coordinator().clone())
@@ -883,8 +800,7 @@ async fn establish_remote_contract_and_sync(
     src_dir: &Path,
     dest_dir: &Path,
     selection_start_mode: SelectionStartMode,
-) -> (ContractId, MappingId) {
-    let src_dev = src_agent.current_identity().await.metadata.device_id;
+) -> ContractId {
     let tgt_dev = tgt_agent.current_identity().await.metadata.device_id;
 
     let col_id = match exec_cmd(
@@ -902,77 +818,57 @@ async fn establish_remote_contract_and_sync(
     };
 
     let cid = ContractId::generate();
-    let mid = MappingId::generate();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: src_dev,
-        target_device_id: tgt_dev,
-        expires_at: Some(Utc::now() + chrono::Duration::days(7)),
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Camera".to_string(),
-            selection_start_mode,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: Vec::new(),
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let mut src_binds = BTreeMap::new();
-    src_binds.insert(mid.clone(), col_id.clone());
     assert!(matches!(
         exec_cmd(
             src_agent,
             src_tok,
             ManagementRequest::ProposeContract {
-                proposal: proposal.clone(),
-                local_source_bindings: src_binds,
+                contract_id: Some(cid.clone()),
+                target_device_id: tgt_dev,
+                source_collection_id: col_id.clone(),
+                label: "Camera".to_string(),
+                selection_start_mode,
+                rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                include_extensions: Vec::new(),
+                max_file_bytes: None,
+                expires_at: Some(Utc::now() + chrono::Duration::days(7)),
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
-    let mut guarantees = BTreeSet::new();
-    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-    let mut terms = BTreeMap::new();
-    terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            required_guarantees: guarantees,
-            naming_policy: TargetNamingPolicy::default(),
-            max_accepted_file_bytes: None,
-        },
-    );
-    let mut tgt_eps = BTreeMap::new();
-    tgt_eps.insert(mid.clone(), dest_dir.to_string_lossy().to_string());
-    let mut rules = BTreeMap::new();
-    rules.insert(mid.clone(), keep_folders_rule());
+    assert!(matches!(
+        exec_cmd(
+            src_agent,
+            src_tok,
+            ManagementRequest::SubmitProposalToPeer {
+                contract_id: cid.clone(),
+            },
+        )
+        .await,
+        ManagementResponse::Contract(_)
+    ));
 
-    // Target approves (auto-activates with sender over mTLS)
+    // Target approves (immediately Active + 1-RT AcceptContract push to sender over mTLS)
     let appr = exec_cmd(
         tgt_agent,
         tgt_tok,
         ManagementRequest::TargetApproveContract {
-            proposal,
-            target_terms: terms,
-            local_target_endpoints: tgt_eps,
-            local_routing_rules: rules,
+            contract_id: cid.clone(),
+            destination_root: Some(dest_dir.to_string_lossy().to_string()),
+            routing_rule: Some(keep_folders_rule()),
             preset_id: None,
             share_layout_preview_with_sender: false,
             collision_policy: None,
+            max_accepted_file_bytes: None,
         },
     )
     .await;
-    assert!(matches!(appr, ManagementResponse::ContractRevision(_)));
+    assert!(matches!(
+        appr,
+        ManagementResponse::Contract(ref c) if c.state == ContractState::Active
+    ));
 
     // Scan & ingest
     let _ = exec_cmd(
@@ -990,13 +886,12 @@ async fn establish_remote_contract_and_sync(
         ManagementRequest::RunRemoteIngestion {
             target_addr: "".to_string(),
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await;
     assert!(matches!(ingest, ManagementResponse::TransferCompleted(_)));
 
-    (cid, mid)
+    cid
 }
 
 #[tokio::test]
@@ -1010,7 +905,7 @@ async fn e14_refresh_strictly_rejected_for_from_activation_on_receiver_and_sende
     tokio::fs::create_dir_all(&src_dir).await.unwrap();
     tokio::fs::create_dir_all(&dest_a).await.unwrap();
 
-    let (cid, mid) = establish_remote_contract_and_sync(
+    let cid = establish_remote_contract_and_sync(
         &src_agent,
         &src_tok,
         &tgt_agent,
@@ -1041,12 +936,6 @@ async fn e14_refresh_strictly_rejected_for_from_activation_on_receiver_and_sende
     // 2. Sender PeerTargetServer MUST ALSO authoritatively reject raw PeerRequest::RequestContractRefresh!
     let tgt_id = tgt_agent.current_identity().await;
     let src_dev = src_agent.current_identity().await.metadata.device_id;
-    let stored = tgt_agent
-        .store()
-        .get_latest_contract_revision(&cid)
-        .await
-        .unwrap()
-        .unwrap();
     let wire_err = tgt_agent
         .transfer_engine()
         .send_peer_request(
@@ -1055,13 +944,11 @@ async fn e14_refresh_strictly_rejected_for_from_activation_on_receiver_and_sende
             &src_dev,
             src_addr,
             &orcsync_core::protocol::PeerRequest::RequestContractRefresh {
+                protocol_version: CURRENT_PROTOCOL_VERSION,
                 refresh_request_id: orcsync_core::domain::RefreshRequestId::generate(),
                 contract_id: cid,
-                contract_revision: stored.revision,
-                contract_digest: stored.document_digest,
                 missing_items: vec![orcsync_core::protocol::RefreshItemDescriptor {
                     original_delivery_id: orcsync_core::domain::DeliveryId::generate(),
-                    mapping_id: mid,
                     archive_entry_id: orcsync_core::domain::ArchiveEntryId::generate(),
                     expected_content_digest: orcsync_core::domain::ContentDigest::blake3_from_bytes(
                         b"x",
@@ -1100,7 +987,7 @@ async fn e15_refresh_restores_available_reports_modified_and_missing_without_dup
         .await
         .unwrap();
 
-    let (cid, _) = establish_remote_contract_and_sync(
+    let cid = establish_remote_contract_and_sync(
         &src_agent,
         &src_tok,
         &tgt_agent,
@@ -1220,7 +1107,7 @@ async fn e16_offline_sender_picks_up_queued_refresh_on_reconcile_contracts() {
         .await
         .unwrap();
 
-    let (cid, _) = establish_remote_contract_and_sync(
+    let cid = establish_remote_contract_and_sync(
         &src_agent,
         &src_tok,
         &tgt_agent,
@@ -1326,7 +1213,7 @@ async fn e17_forged_or_unsolicited_refresh_offer_is_rejected_unauthorized() {
     tokio::fs::create_dir_all(&root_a).await.unwrap();
     tokio::fs::write(src_dir.join("x.jpg"), b"payload").await.unwrap();
 
-    let (cid, mid) = create_and_ingest_local_sync(
+    let cid = create_and_ingest_local_sync(
         &agent,
         &token,
         &src_dir,
@@ -1348,9 +1235,6 @@ async fn e17_forged_or_unsolicited_refresh_offer_is_rejected_unauthorized() {
         captured_version_id: entry.captured_version_id.clone(),
         source_device_id: entry.source_device_id.clone(),
         contract_id: cid,
-        contract_revision: entry.contract_revision,
-        contract_digest: entry.contract_digest.clone(),
-        mapping_id: mid,
         source_relative_path: entry.source_relative_path.clone(),
         byte_len: entry.byte_len,
         content_digest: entry.content_digest.clone(),

@@ -564,54 +564,40 @@ impl OrcsyncAgent {
 
                 // Delete all incoming and sending sync contracts associated with this peer
                 // (preserving committed archive_entries on disk and recording tombstones).
-                let peer_revs = self
-                    .store
-                    .list_contract_revisions_for_peer(&peer_device_id)
-                    .await?;
-                let mut seen_contracts = std::collections::BTreeSet::new();
+                let peer_contracts = self.store.list_contracts_for_peer(&peer_device_id).await?;
                 let mut previously_bound_cols = Vec::new();
                 let mut deleted_contract_ids = Vec::new();
-                for rev in &peer_revs {
-                    if seen_contracts.insert(rev.contract_id.clone()) {
-                        deleted_contract_ids.push(rev.contract_id.clone());
-                        if self
-                            .migration_coordinator
-                            .is_contract_migrating(&rev.contract_id)
-                            .await
-                        {
-                            self.migration_coordinator
-                                .cancel_and_wait_for_idle(
-                                    &rev.contract_id,
-                                    Duration::from_secs(5),
-                                )
-                                .await;
-                        }
-                        if let Ok(bindings) =
-                            self.store.list_contract_local_bindings(&rev.contract_id).await
-                        {
-                            for (_, col, _) in bindings {
-                                if let Some(c) = col {
-                                    previously_bound_cols.push(c);
-                                }
-                            }
-                        }
+                for rec in &peer_contracts {
+                    deleted_contract_ids.push(rec.contract_id.clone());
+                    if self
+                        .migration_coordinator
+                        .is_contract_migrating(&rec.contract_id)
+                        .await
+                    {
+                        self.migration_coordinator
+                            .cancel_and_wait_for_idle(&rec.contract_id, Duration::from_secs(5))
+                            .await;
+                    }
+                    if let Ok(Some((Some(c), _))) =
+                        self.store.get_contract_binding(&rec.contract_id).await
+                    {
+                        previously_bound_cols.push(c);
                     }
                 }
-                for mut rev in peer_revs {
+                for mut rec in peer_contracts {
                     if !matches!(
-                        rev.state,
+                        rec.state,
                         crate::domain::ContractState::Revoked
                             | crate::domain::ContractState::Rejected
-                            | crate::domain::ContractState::Expired
                     ) {
-                        rev.state = crate::domain::ContractState::Revoked;
+                        rec.state = crate::domain::ContractState::Revoked;
                     }
                     let removed_stagings = self
                         .store
-                        .delete_contract_revision_with_tombstone(&rev)
+                        .delete_contract_with_tombstone(&rec)
                         .await?;
                     self.archive
-                        .remove_staging_files_for_contract(&rev.contract_id, &removed_stagings)
+                        .remove_staging_files_for_contract(&rec.contract_id, &removed_stagings)
                         .await;
                 }
                 self.cleanup_duplicate_source_collections(&previously_bound_cols)
@@ -841,86 +827,57 @@ impl OrcsyncAgent {
                 // and record a storage policy history snapshot so ADR-0002 migration can relocate existing files on demand.
                 let mut affected_contract_ids = Vec::new();
                 if prev_effective != new_effective {
-                    let all_revs = self.store.list_all_contract_revisions().await?;
-                    let mut latest_by_contract: BTreeMap<
-                        crate::domain::ContractId,
-                        crate::persistence::StoredContractRevision,
-                    > = BTreeMap::new();
-                    for rev in all_revs {
-                        let replace = latest_by_contract
-                            .get(&rev.contract_id)
-                            .map(|cur| rev.revision > cur.revision)
-                            .unwrap_or(true);
-                        if replace {
-                            latest_by_contract.insert(rev.contract_id.clone(), rev);
-                        }
-                    }
+                    let all_contracts = self.store.list_all_contracts().await?;
+                    let now = Utc::now();
                     let local_id = self.identity.read().await.metadata.device_id.clone();
-                    for (cid, rev) in latest_by_contract {
-                        if rev.source_device_id != peer_device_id
-                            || rev.target_device_id != local_id
+                    for rec in all_contracts {
+                        let cid = rec.contract_id.clone();
+                        if rec.source_device_id != peer_device_id
+                            || rec.target_device_id != local_id
                             || matches!(
-                                rev.state,
+                                rec.state,
                                 crate::domain::ContractState::Rejected
                                     | crate::domain::ContractState::Revoked
-                                    | crate::domain::ContractState::Expired
                             )
+                            || rec.is_expired(now)
                         {
                             continue;
                         }
-                        let Ok(doc) = crate::contracts::ContractManager::parse_stored_document(&rev)
-                        else {
-                            continue;
-                        };
-                        let mut contract_uses_peer = false;
-                        for m in &doc.source_mappings {
-                            let local_pol = self
-                                .store
-                                .get_contract_local_routing_policy(&cid, &m.mapping_id)
+                        let local_pol = self
+                            .store
+                            .get_contract_local_routing_policy(&cid)
+                            .await?;
+                        let rule = local_pol
+                            .as_ref()
+                            .map(|p| p.routing_rule.clone())
+                            .unwrap_or_default();
+                        if crate::routing::routing_rule_uses_peer_name(&rule) {
+                            let target_root = self
+                                .migration
+                                .resolve_active_destination_root(&cid)
                                 .await?;
-                            let rule = local_pol
-                                .as_ref()
-                                .map(|p| p.routing_rule.clone())
-                                .or_else(|| {
-                                    doc.target_terms
-                                        .get(&m.mapping_id)
-                                        .and_then(|t| t.routing_rule.clone())
-                                })
-                                .unwrap_or_default();
-                            if crate::routing::routing_rule_uses_peer_name(&rule) {
-                                contract_uses_peer = true;
-                                let target_root = self
-                                    .migration
-                                    .resolve_active_destination_root(&cid, &m.mapping_id)
-                                    .await?;
-                                let preset_id =
-                                    local_pol.as_ref().and_then(|p| p.preset_id.clone());
-                                // Ensure old effective_peer_name is captured in history before appending new one.
-                                let _ = self
-                                    .store
-                                    .record_storage_policy_history_with_peer_if_changed(
-                                        &cid,
-                                        &m.mapping_id,
-                                        &target_root,
-                                        preset_id.as_deref(),
-                                        &rule,
-                                        Some(&prev_effective),
-                                    )
-                                    .await;
-                                let _ = self
-                                    .store
-                                    .record_storage_policy_history_with_peer_if_changed(
-                                        &cid,
-                                        &m.mapping_id,
-                                        &target_root,
-                                        preset_id.as_deref(),
-                                        &rule,
-                                        Some(&new_effective),
-                                    )
-                                    .await;
-                            }
-                        }
-                        if contract_uses_peer {
+                            let preset_id = local_pol.as_ref().and_then(|p| p.preset_id.clone());
+                            // Ensure old effective_peer_name is captured in history before appending new one.
+                            let _ = self
+                                .store
+                                .record_storage_policy_history_with_peer_if_changed(
+                                    &cid,
+                                    &target_root,
+                                    preset_id.as_deref(),
+                                    &rule,
+                                    Some(&prev_effective),
+                                )
+                                .await;
+                            let _ = self
+                                .store
+                                .record_storage_policy_history_with_peer_if_changed(
+                                    &cid,
+                                    &target_root,
+                                    preset_id.as_deref(),
+                                    &rule,
+                                    Some(&new_effective),
+                                )
+                                .await;
                             affected_contract_ids.push(cid);
                         }
                     }

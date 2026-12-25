@@ -27,7 +27,6 @@ pub enum CoreEventPayload {
     },
     ContractSyncStateChanged {
         contract_id: ContractId,
-        revision: u64,
         phase: SyncRunPhase,
         status_text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

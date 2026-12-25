@@ -3,7 +3,6 @@
 
 use super::location::{OverlapKind, normalize_location_key, roots_overlap};
 use super::{ManagementRequest, ManagementResponse, OrcsyncAgent};
-use crate::contracts::ContractManager;
 use crate::domain::{CollectionId, ContractId, ContractState, CoreError, ErrorCode};
 use crate::platform::CancellationFlag;
 use crate::scheduler::{SchedulerWakeEvent, SyncRunRequest};
@@ -50,17 +49,16 @@ impl OrcsyncAgent {
             }
             ManagementRequest::TriggerSyncNow {
                 contract_id,
-                revision,
                 await_completion,
             } => {
                 let stored = self
                     .store
-                    .get_contract_revision(&contract_id, revision)
+                    .get_contract(&contract_id)
                     .await?
                     .ok_or_else(|| {
                         CoreError::new(
                             ErrorCode::NotFound,
-                            format!("Contract {contract_id} revision {revision} not found"),
+                            format!("Contract {contract_id} not found"),
                         )
                     })?;
                 if stored.state != ContractState::Active {
@@ -74,11 +72,11 @@ impl OrcsyncAgent {
                 }
 
                 let state = self.scheduler_state();
-                let already_running = state.runner().is_contract_syncing(&contract_id, revision);
+                let already_running = state.runner().is_contract_syncing(&contract_id);
                 if already_running {
                     if await_completion {
                         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-                        while state.runner().is_contract_syncing(&contract_id, revision)
+                        while state.runner().is_contract_syncing(&contract_id)
                             && !cancel.is_cancelled()
                             && tokio::time::Instant::now() < deadline
                         {
@@ -90,7 +88,6 @@ impl OrcsyncAgent {
                     }
                     return Ok(ManagementResponse::SyncTriggered {
                         contract_id,
-                        revision,
                         already_running: true,
                     });
                 }
@@ -98,13 +95,12 @@ impl OrcsyncAgent {
                 state
                     .reachability()
                     .reset_peer_backoff(&stored.target_device_id);
-                state.runner().mark_contract_dirty(&contract_id, revision);
+                state.runner().mark_contract_dirty(&contract_id);
 
                 if await_completion {
                     let (tx, rx) = oneshot::channel();
                     let woke = state.notify_wake(SchedulerWakeEvent::TriggerSyncNow {
                         contract_id: contract_id.clone(),
-                        revision,
                         respond: Some(tx),
                     });
                     if woke {
@@ -120,7 +116,6 @@ impl OrcsyncAgent {
                                 &ag,
                                 SyncRunRequest {
                                     contract_id: contract_id.clone(),
-                                    revision,
                                     is_background_auto_sync: false,
                                     dirty_paths: None,
                                 },
@@ -131,7 +126,6 @@ impl OrcsyncAgent {
                 } else {
                     let woke = state.notify_wake(SchedulerWakeEvent::TriggerSyncNow {
                         contract_id: contract_id.clone(),
-                        revision,
                         respond: None,
                     });
                     if !woke {
@@ -146,7 +140,6 @@ impl OrcsyncAgent {
                                         &ag,
                                         SyncRunRequest {
                                             contract_id: cid,
-                                            revision,
                                             is_background_auto_sync: false,
                                             dirty_paths: None,
                                         },
@@ -160,7 +153,6 @@ impl OrcsyncAgent {
 
                 Ok(ManagementResponse::SyncTriggered {
                     contract_id,
-                    revision,
                     already_running: false,
                 })
             }
@@ -180,13 +172,13 @@ impl OrcsyncAgent {
                 if !woke && !contract_ids.is_empty() {
                     if let Some(ag) = self.self_arc() {
                         let c = cancel.clone();
-                        let outgoing: Vec<(ContractId, u64)> = active
+                        let outgoing: Vec<ContractId> = active
                             .into_iter()
                             .filter(|ct| ct.source_device_id == local_id)
-                            .map(|ct| (ct.contract_id, ct.revision))
+                            .map(|ct| ct.contract_id)
                             .collect();
                         tokio::spawn(async move {
-                            for (cid, rev) in outgoing {
+                            for cid in outgoing {
                                 if c.is_cancelled() {
                                     break;
                                 }
@@ -197,7 +189,6 @@ impl OrcsyncAgent {
                                         &ag,
                                         SyncRunRequest {
                                             contract_id: cid,
-                                            revision: rev,
                                             is_background_auto_sync: false,
                                             dirty_paths: None,
                                         },
@@ -255,21 +246,14 @@ impl OrcsyncAgent {
                 {
                     let local_id = self.current_identity().await.metadata.device_id;
                     let active = self.store.list_all_active_contracts().await?;
-                    for rev in active {
-                        if rev.source_device_id != local_id {
+                    for rec in active {
+                        if rec.source_device_id != local_id {
                             continue;
                         }
-                        let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
-                            continue;
-                        };
-                        for mapping in &doc.source_mappings {
-                            if let Ok(Some((Some(cid), _))) = self
-                                .store
-                                .get_contract_mapping_binding(&rev.contract_id, &mapping.mapping_id)
-                                .await
-                            {
-                                matched_collections.insert(cid);
-                            }
+                        if let Ok(Some((Some(cid), _))) =
+                            self.store.get_contract_binding(&rec.contract_id).await
+                        {
+                            matched_collections.insert(cid);
                         }
                     }
                 }

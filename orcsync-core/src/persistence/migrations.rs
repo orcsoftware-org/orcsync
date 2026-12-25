@@ -571,6 +571,152 @@ CREATE TABLE IF NOT EXISTS contract_aliases (
 );
 "#,
     },
+    MigrationStep {
+        version: 12,
+        name: "0012_protocol_v2_flat_contracts",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS contracts (
+    contract_id TEXT PRIMARY KEY NOT NULL,
+    protocol_version INTEGER NOT NULL DEFAULT 2,
+    source_device_id TEXT NOT NULL,
+    target_device_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    selection_start_mode TEXT NOT NULL DEFAULT 'include_existing',
+    rename_policy TEXT NOT NULL DEFAULT 'rename_existing',
+    include_extensions_json TEXT NOT NULL DEFAULT '[]',
+    max_file_bytes INTEGER,
+    expires_at TEXT,
+    state TEXT NOT NULL,
+    source_approved_at TEXT,
+    target_approved_at TEXT,
+    activated_at_seq_no INTEGER NOT NULL DEFAULT 0,
+    shared_layout_preview TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_contracts_state
+    ON contracts(state);
+CREATE INDEX IF NOT EXISTS idx_contracts_peers
+    ON contracts(source_device_id, target_device_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_contract_version
+    ON deliveries(contract_id, version_id);
+
+INSERT OR IGNORE INTO contracts (
+    contract_id, protocol_version, source_device_id, target_device_id,
+    label, selection_start_mode, rename_policy, include_extensions_json,
+    max_file_bytes, expires_at, state, source_approved_at, target_approved_at,
+    activated_at_seq_no, shared_layout_preview, updated_at
+)
+SELECT
+    cr.contract_id,
+    2,
+    cr.source_device_id,
+    cr.target_device_id,
+    COALESCE(NULLIF(json_extract(cr.document_json, '$.source_mappings[0].label'), ''), 'Sync'),
+    COALESCE(NULLIF(json_extract(cr.document_json, '$.source_mappings[0].selection_start_mode'), ''), 'include_existing'),
+    COALESCE(NULLIF(json_extract(cr.document_json, '$.source_mappings[0].rename_policy'), ''), 'rename_existing'),
+    COALESCE(json_extract(cr.document_json, '$.source_mappings[0].include_extensions'), '[]'),
+    json_extract(cr.document_json, '$.source_mappings[0].max_file_bytes'),
+    CASE
+        WHEN cr.state = 'expired' THEN COALESCE(json_extract(cr.document_json, '$.expires_at'), cr.updated_at)
+        ELSE json_extract(cr.document_json, '$.expires_at')
+    END,
+    CASE cr.state
+        WHEN 'target_approved' THEN 'active'
+        WHEN 'needs_confirmation' THEN 'proposed'
+        WHEN 'suspended_capability_loss' THEN 'paused'
+        WHEN 'expired' THEN 'proposed'
+        ELSE cr.state
+    END,
+    cr.source_approved_at,
+    cr.target_approved_at,
+    cr.activated_at_seq_no,
+    NULL,
+    cr.updated_at
+FROM contract_revisions cr
+INNER JOIN (
+    SELECT contract_id, MAX(revision) AS max_rev
+    FROM contract_revisions
+    GROUP BY contract_id
+) latest ON cr.contract_id = latest.contract_id AND cr.revision = latest.max_rev;
+
+CREATE TABLE IF NOT EXISTS contract_bindings (
+    contract_id TEXT PRIMARY KEY NOT NULL,
+    source_collection_id TEXT,
+    target_endpoint_id TEXT,
+    updated_at TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO contract_bindings (
+    contract_id, source_collection_id, target_endpoint_id, updated_at
+)
+SELECT
+    contract_id,
+    MAX(source_collection_id),
+    MAX(target_endpoint_id),
+    MAX(updated_at)
+FROM contract_local_bindings
+GROUP BY contract_id;
+
+CREATE TABLE IF NOT EXISTS contract_local_policies (
+    contract_id TEXT PRIMARY KEY NOT NULL,
+    preset_id TEXT,
+    routing_rule_json TEXT NOT NULL,
+    share_layout_preview_with_sender INTEGER NOT NULL DEFAULT 0,
+    collision_policy TEXT NOT NULL DEFAULT 'add_timestamp',
+    max_accepted_file_bytes INTEGER,
+    updated_at TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO contract_local_policies (
+    contract_id, preset_id, routing_rule_json, share_layout_preview_with_sender,
+    collision_policy, max_accepted_file_bytes, updated_at
+)
+SELECT
+    p.contract_id,
+    p.preset_id,
+    p.routing_rule_json,
+    p.share_layout_preview_with_sender,
+    p.collision_policy,
+    (
+        SELECT json_extract(je.value, '$.max_accepted_file_bytes')
+        FROM contract_revisions cr, json_each(json_extract(cr.document_json, '$.target_terms')) je
+        WHERE cr.contract_id = p.contract_id
+        ORDER BY cr.revision DESC
+        LIMIT 1
+    ),
+    p.updated_at
+FROM contract_local_routing_policies p
+GROUP BY p.contract_id;
+
+CREATE TABLE IF NOT EXISTS contract_tombstones_v2 (
+    contract_id TEXT PRIMARY KEY NOT NULL,
+    source_device_id TEXT NOT NULL,
+    target_device_id TEXT NOT NULL,
+    terminal_state TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO contract_tombstones_v2 (
+    contract_id, source_device_id, target_device_id, terminal_state, recorded_at
+)
+SELECT
+    t.contract_id,
+    t.source_device_id,
+    t.target_device_id,
+    CASE t.terminal_state
+        WHEN 'expired' THEN 'rejected'
+        ELSE t.terminal_state
+    END,
+    t.recorded_at
+FROM contract_tombstones t
+INNER JOIN (
+    SELECT contract_id, MAX(revision) AS max_rev
+    FROM contract_tombstones
+    GROUP BY contract_id
+) latest ON t.contract_id = latest.contract_id AND t.revision = latest.max_rev;
+"#,
+    },
 ];
 
 impl PersistenceStore {

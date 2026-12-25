@@ -2,10 +2,9 @@ use super::{
     merge_provenance_hops, ArchiveManager, DeliveryManifestOffer, ManifestAdmissionOutcome,
     RECOVERY_RECORD_SCHEMA_VERSION,
 };
-use crate::contracts::TargetMappingTerms;
 use crate::domain::{
-    ArchiveEntryId, ArchiveEntryState, ContentDigest, ContractId, CoreError, DeliveryId,
-    DurabilityGuarantee, ErrorCode, TargetNamingPolicy,
+    ArchiveEntryId, ArchiveEntryState, ContentDigest, ContractId, CoreError, DeliveryId, ErrorCode,
+    TargetNamingPolicy,
 };
 use crate::persistence::{ArchiveEntryRecord, PersistenceStore};
 use crate::platform::{DurableRecoveryRecord, TargetAdapter};
@@ -212,21 +211,15 @@ impl ArchiveManager {
         prev_delivery_id: &DeliveryId,
         new_archive_entry_id: &ArchiveEntryId,
         base_routed_path: &str,
-        terms: &TargetMappingTerms,
+        naming_policy: &TargetNamingPolicy,
         target_adapter: &dyn TargetAdapter,
         concrete_storage_root: &str,
         collision_index: &mut CollisionPathIndex,
     ) -> Result<Option<ManifestAdmissionOutcome>, CoreError> {
         let _gate = self.commit_revocation_gate.lock().await;
         // Re-check contract activation under commit_revocation_gate before mutating disk/catalog.
-        self.validate_active_contract_and_mapping(
-            &offer.source_device_id,
-            &offer.contract_id,
-            offer.contract_revision,
-            &offer.contract_digest,
-            &offer.mapping_id,
-        )
-        .await?;
+        self.validate_active_contract(&offer.source_device_id, &offer.contract_id)
+            .await?;
 
         let Some(old_entry) = self
             .store
@@ -238,7 +231,6 @@ impl ArchiveManager {
 
         if old_entry.entry_state != ArchiveEntryState::Active
             || old_entry.contract_id != offer.contract_id
-            || old_entry.mapping_id != offer.mapping_id
             || old_entry.byte_len != offer.byte_len
             || old_entry.content_digest != offer.content_digest
             || old_entry.storage_root != concrete_storage_root
@@ -261,12 +253,10 @@ impl ArchiveManager {
         let same_routed_path = paths_equivalent_under_policy(
             &old_entry.routed_relative_path,
             base_routed_path,
-            &terms.naming_policy,
+            naming_policy,
         );
 
-        let durable = terms
-            .required_guarantees
-            .contains(&DurabilityGuarantee::PowerLossDurable);
+        let durable = target_adapter.capabilities().supports_durable_sync;
 
         if !same_routed_path {
             if target_adapter.adapter_kind() == "android_saf_target"
@@ -292,7 +282,7 @@ impl ArchiveManager {
                 base_routed_path,
                 &offer.delivery_id,
                 &offer.content_digest,
-                &terms.naming_policy,
+                naming_policy,
             ) {
                 return Ok(None);
             }
@@ -326,7 +316,7 @@ impl ArchiveManager {
         let committed_at = Utc::now();
         let active_policy_seq = self
             .store
-            .get_latest_storage_policy_history(&offer.contract_id, &offer.mapping_id)
+            .get_latest_storage_policy_history(&offer.contract_id)
             .await?
             .map(|h| h.policy_seq);
         let metadata_json = serde_json::to_string(&offer.metadata).map_err(|e| {
@@ -348,9 +338,6 @@ impl ArchiveManager {
             delivery_id: offer.delivery_id.as_str().to_string(),
             source_device_id: offer.source_device_id.as_str().to_string(),
             contract_id: offer.contract_id.as_str().to_string(),
-            contract_revision: offer.contract_revision,
-            contract_digest: offer.contract_digest.clone(),
-            mapping_id: offer.mapping_id.as_str().to_string(),
             source_relative_path: offer.source_relative_path.clone(),
             captured_version_id: offer.captured_version_id.as_str().to_string(),
             routed_relative_path: base_routed_path.to_string(),
@@ -377,9 +364,6 @@ impl ArchiveManager {
             delivery_id: offer.delivery_id.clone(),
             source_device_id: offer.source_device_id.clone(),
             contract_id: offer.contract_id.clone(),
-            contract_revision: offer.contract_revision,
-            contract_digest: offer.contract_digest.clone(),
-            mapping_id: offer.mapping_id.clone(),
             source_relative_path: offer.source_relative_path.clone(),
             captured_version_id: offer.captured_version_id.clone(),
             routed_relative_path: base_routed_path.to_string(),
@@ -407,7 +391,7 @@ impl ArchiveManager {
             .await?;
 
         if !same_routed_path {
-            collision_index.remove_path(&old_entry.routed_relative_path, &terms.naming_policy);
+            collision_index.remove_path(&old_entry.routed_relative_path, naming_policy);
         }
         collision_index.record_staging(
             offer.delivery_id.clone(),

@@ -4,13 +4,8 @@
 mod common;
 
 use common::{exec_cmd, keep_folders_rule, setup_agent};
-use orcsync_core::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, SourceMappingOffer, TargetMappingTerms,
-    CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
-};
 use orcsync_core::domain::{
-    ContractId, DeviceId, DurabilityGuarantee, MappingId, PeerReachabilityState,
-    RenameHandlingPolicy, SelectionStartMode, TargetNamingPolicy,
+    ContractId, DeviceId, PeerReachabilityState, RenameHandlingPolicy, SelectionStartMode,
 };
 use orcsync_core::management::{
     AuthenticatedManagementEnvelope, CoreEventPayload, EventHub, LoopbackManagementServer,
@@ -20,7 +15,6 @@ use orcsync_core::observation::ScanAndCaptureOptions;
 use orcsync_core::platform::CancellationFlag;
 use orcsync_core::protocol::{read_frame, write_frame};
 use orcsync_core::transfer::{ActiveTransferTracker, PeerTargetServer};
-use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -37,7 +31,7 @@ async fn active_transfer_tracker_emits_lifecycle_and_throttles_byte_updates() {
     let cid = ContractId::new("ctr_evt_1").unwrap();
     let peer = DeviceId::new("dev_peer_1").unwrap();
     {
-        let guard = tracker.begin("uploading", cid.clone(), 1, peer, 2, 1024);
+        let guard = tracker.begin("uploading", cid.clone(), peer, 2, 1024);
         guard.start_file("photo.jpg".to_string(), 512, 0);
         // Rapid burst of 20 byte updates within <1ms should be throttled (0 or 1 emit).
         for _ in 0..20 {
@@ -89,7 +83,6 @@ async fn peer_target_server_emits_typed_events_for_pairing_proposals_and_transfe
         agent_b.store().clone(),
         agent_b.identity_manager().clone(),
         agent_b.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024,
     )
     .with_active_transfers(agent_b.active_transfers().clone())
@@ -172,38 +165,24 @@ async fn peer_target_server_emits_typed_events_for_pairing_proposals_and_transfe
     };
 
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_1").unwrap();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: agent_a.current_identity().await.metadata.device_id,
-        target_device_id: id_b_meta.metadata.device_id.clone(),
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Photos".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::RenameExisting,
-            include_extensions: Vec::new(),
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-
     assert!(matches!(
         exec_cmd(
             &agent_a,
             &tok_a,
             ManagementRequest::ProposeContract {
-                proposal: proposal.clone(),
-                local_source_bindings: BTreeMap::from([(mid.clone(), col_id.clone())]),
+                contract_id: Some(cid.clone()),
+                target_device_id: id_b_meta.metadata.device_id.clone(),
+                source_collection_id: col_id.clone(),
+                label: "Photos".to_string(),
+                selection_start_mode: SelectionStartMode::IncludeExisting,
+                rename_policy: RenameHandlingPolicy::RenameExisting,
+                include_extensions: Vec::new(),
+                max_file_bytes: None,
+                expires_at: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
     assert!(matches!(
@@ -212,55 +191,40 @@ async fn peer_target_server_emits_typed_events_for_pairing_proposals_and_transfe
             &tok_a,
             ManagementRequest::SubmitProposalToPeer {
                 contract_id: cid.clone(),
-                revision: 1,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
-    let target_terms = BTreeMap::from([(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-            max_accepted_file_bytes: None,
-        },
-    )]);
     assert!(matches!(
         exec_cmd(
             &agent_b,
             &tok_b,
             ManagementRequest::TargetApproveContract {
-                proposal,
-                target_terms,
-                local_target_endpoints: BTreeMap::from([(
-                    mid.clone(),
-                    dst_dir.to_string_lossy().to_string(),
-                )]),
-                local_routing_rules: BTreeMap::from([(mid.clone(), keep_folders_rule())]),
+                contract_id: cid.clone(),
+                destination_root: Some(dst_dir.to_string_lossy().to_string()),
+                routing_rule: Some(keep_folders_rule()),
                 preset_id: None,
                 share_layout_preview_with_sender: false,
                 collision_policy: None,
+                max_accepted_file_bytes: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
     assert!(matches!(
         exec_cmd(
             &agent_a,
             &tok_a,
-            ManagementRequest::SyncAndConfirmContractWithPeer {
-                contract_id: cid.clone(),
-                revision: 1,
+            ManagementRequest::ReconcilePeerContracts {
+                peer_device_id: Some(id_b_meta.metadata.device_id.clone()),
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::ContractsReconciled { .. }
     ));
 
     assert!(matches!(
@@ -283,7 +247,6 @@ async fn peer_target_server_emits_typed_events_for_pairing_proposals_and_transfe
             ManagementRequest::RunRemoteIngestion {
                 target_addr: addr_b,
                 contract_id: cid.clone(),
-                revision: 1,
             },
         )
         .await,

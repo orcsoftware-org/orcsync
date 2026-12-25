@@ -3,10 +3,10 @@ use super::{
     ManagementRequest, ManagementResponse, OrcsyncAgent, ReceivedDestinationSummary,
     SourceCollectionOverview, SETTING_KEY_LOCAL_SOURCE_PATHS,
 };
-use crate::contracts::ContractManager;
-use crate::domain::{CollectionId, ContractId, ContractState, CoreError, DeviceId, ErrorCode};
+use crate::domain::{
+    CollectionId, ContractId, ContractState, CoreError, DeviceId, ErrorCode, TargetNamingPolicy,
+};
 use crate::migration::ContractMigrationStatusSummary;
-use crate::persistence::StoredContractRevision;
 use crate::platform::{
     AndroidSafSourceAdapter, LocalFilesystemSourceAdapter, SourceAdapter,
 };
@@ -229,7 +229,6 @@ impl OrcsyncAgent {
             }
             ManagementRequest::PreviewRouting {
                 rule,
-                naming_policy,
                 source_relative_path,
                 content_digest,
                 metadata,
@@ -241,7 +240,7 @@ impl OrcsyncAgent {
                 let file_types = self.store.list_file_type_mappings().await?;
                 let decision = evaluate_routing(
                     &rule,
-                    &naming_policy,
+                    &TargetNamingPolicy::default(),
                     &RoutingInput {
                         source_relative_path: &source_relative_path,
                         content_digest: &content_digest,
@@ -345,27 +344,14 @@ impl OrcsyncAgent {
             }
             ManagementRequest::QueryReceivedDestinationSummaries => {
                 let local_device_id = self.identity.read().await.metadata.device_id.clone();
-                let all_revs = self.store.list_all_contract_revisions().await?;
-                let mut latest_by_contract: BTreeMap<ContractId, StoredContractRevision> =
-                    BTreeMap::new();
-                for rev in all_revs {
-                    if rev.target_device_id != local_device_id {
-                        continue;
-                    }
-                    if matches!(
-                        rev.state,
-                        ContractState::Proposed | ContractState::Rejected | ContractState::Expired
-                    ) {
-                        continue;
-                    }
-                    let replace = latest_by_contract
-                        .get(&rev.contract_id)
-                        .map(|existing| rev.revision > existing.revision)
-                        .unwrap_or(true);
-                    if replace {
-                        latest_by_contract.insert(rev.contract_id.clone(), rev);
-                    }
-                }
+                let all_contracts = self.store.list_all_contracts().await?;
+                let received_contracts: Vec<_> = all_contracts
+                    .into_iter()
+                    .filter(|c| {
+                        c.target_device_id == local_device_id
+                            && !matches!(c.state, ContractState::Proposed | ContractState::Rejected)
+                    })
+                    .collect();
 
                 let peers = self.store.list_trusted_peers().await?;
                 let peer_names: BTreeMap<DeviceId, String> = peers
@@ -384,36 +370,26 @@ impl OrcsyncAgent {
                     .collect();
                 let default_root = self.archive.default_root_identifier();
 
-                let mut raw_items = Vec::with_capacity(latest_by_contract.len());
-                for (cid, rev) in latest_by_contract {
+                let mut raw_items = Vec::with_capacity(received_contracts.len());
+                for rec in received_contracts {
+                    let cid = rec.contract_id.clone();
                     let (total_files, max_committed_at) =
                         counts.get(&cid).copied().unwrap_or((0, None));
-                    if rev.state == ContractState::Revoked && total_files == 0 {
+                    if rec.state == ContractState::Revoked && total_files == 0 {
                         continue;
                     }
 
-                    let doc = ContractManager::parse_stored_document(&rev).ok();
-                    let sync_name = rev
-                        .local_alias
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .or_else(|| {
-                            doc.as_ref()
-                                .and_then(|d| d.source_mappings.first().map(|m| m.label.clone()))
-                                .filter(|s| !s.trim().is_empty())
-                        })
-                        .unwrap_or_else(|| cid.as_str().to_string());
+                    let sync_name = rec.effective_sync_name().to_string();
                     let source_device_name = peer_names
-                        .get(&rev.source_device_id)
+                        .get(&rec.source_device_id)
                         .cloned()
-                        .unwrap_or_else(|| rev.source_device_id.as_str().to_string());
+                        .unwrap_or_else(|| rec.source_device_id.as_str().to_string());
 
-                    let bindings = self.store.list_contract_local_bindings(&cid).await?;
-                    let custom_root = bindings
-                        .into_iter()
-                        .find_map(|(_, _, tgt)| tgt)
+                    let custom_root = self
+                        .store
+                        .get_contract_binding(&cid)
+                        .await?
+                        .and_then(|(_, tgt)| tgt)
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty() && s != "default_archive");
                     let destination_root = custom_root.unwrap_or_else(|| default_root.clone());
@@ -428,11 +404,10 @@ impl OrcsyncAgent {
                     let migration_status = migration_statuses.get(&cid).cloned();
                     raw_items.push(ReceivedDestinationSummary {
                         contract_id: cid,
-                        contract_revision: rev.revision,
                         sync_name,
-                        source_device_id: rev.source_device_id,
+                        source_device_id: rec.source_device_id,
                         source_device_name,
-                        contract_state: rev.state,
+                        contract_state: rec.state,
                         destination_root,
                         total_files,
                         last_sync_added_files,

@@ -80,7 +80,6 @@ pub enum TransferFaultInjection {
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 pub struct TransferRunSummary {
     pub contract_id: ContractId,
-    pub contract_revision: u64,
     pub deliveries_planned: u64,
     pub deliveries_committed: u64,
     pub deliveries_deferred: u64,

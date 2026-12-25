@@ -1,4 +1,3 @@
-use orcsync_core::contracts::ReceivingCapabilityManifest;
 use orcsync_core::discovery::{
     spawn_lan_discovery_responder_with_ephemeral, ORCSYNC_DISCOVERY_PORT,
 };
@@ -150,7 +149,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         store,
         agent.identity_manager().clone(),
         agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         64 * 1024 * 1024,
     )
     .with_active_transfers(agent.active_transfers().clone())

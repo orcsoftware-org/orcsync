@@ -1,4 +1,3 @@
-use crate::contracts::ContractManager;
 use crate::domain::{
     AvailabilityState, CollectionId, ContractId, CoreError, ErrorCode, FileId,
     ObservationEventType, RenameHandlingPolicy, ScanOutcome, ScanRunId, SelectionStartMode,
@@ -128,32 +127,20 @@ impl ObservationEngine {
         collection_id: &CollectionId,
     ) -> Result<bool, CoreError> {
         let active_contracts = self.store.list_all_active_contracts().await?;
-        for rev in active_contracts {
-            let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+        for rec in active_contracts {
+            if rec.selection_start_mode != SelectionStartMode::FromActivation {
                 continue;
-            };
-            for mapping in &doc.source_mappings {
-                if mapping.selection_start_mode != SelectionStartMode::FromActivation {
-                    continue;
-                }
-                let bound = self
-                    .store
-                    .get_contract_mapping_binding(&rev.contract_id, &mapping.mapping_id)
-                    .await?;
-                if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
-                    continue;
-                }
-                let status = self
-                    .store
-                    .get_activation_baseline_status(
-                        &rev.contract_id,
-                        rev.revision,
-                        &mapping.mapping_id,
-                    )
-                    .await?;
-                if status.as_deref() == Some("pending") {
-                    return Ok(true);
-                }
+            }
+            let bound = self.store.get_contract_binding(&rec.contract_id).await?;
+            if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
+                continue;
+            }
+            let status = self
+                .store
+                .get_activation_baseline_status(&rec.contract_id)
+                .await?;
+            if status.as_deref() == Some("pending") {
+                return Ok(true);
             }
         }
         Ok(false)
@@ -171,44 +158,28 @@ impl ObservationEngine {
         let mut has_unbaselined = false;
         let mut baselines = Vec::new();
 
-        for rev in active_contracts {
-            let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+        for rec in active_contracts {
+            let bound = self.store.get_contract_binding(&rec.contract_id).await?;
+            if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
                 continue;
-            };
-            for mapping in &doc.source_mappings {
-                let bound = self
+            }
+            found_any_bound = true;
+            if rec.selection_start_mode != SelectionStartMode::FromActivation {
+                has_include_existing = true;
+                continue;
+            }
+            let status = self
+                .store
+                .get_activation_baseline_status(&rec.contract_id)
+                .await?;
+            if status.as_deref() == Some("captured") {
+                let entries = self
                     .store
-                    .get_contract_mapping_binding(&rev.contract_id, &mapping.mapping_id)
+                    .list_activation_baseline_entries(&rec.contract_id)
                     .await?;
-                if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
-                    continue;
-                }
-                found_any_bound = true;
-                if mapping.selection_start_mode != SelectionStartMode::FromActivation {
-                    has_include_existing = true;
-                    continue;
-                }
-                let status = self
-                    .store
-                    .get_activation_baseline_status(
-                        &rev.contract_id,
-                        rev.revision,
-                        &mapping.mapping_id,
-                    )
-                    .await?;
-                if status.as_deref() == Some("captured") {
-                    let entries = self
-                        .store
-                        .list_activation_baseline_entries(
-                            &rev.contract_id,
-                            rev.revision,
-                            &mapping.mapping_id,
-                        )
-                        .await?;
-                    baselines.push(entries);
-                } else {
-                    has_unbaselined = true;
-                }
+                baselines.push(entries);
+            } else {
+                has_unbaselined = true;
             }
         }
 
@@ -725,61 +696,43 @@ impl ObservationEngine {
         let mut has_unbaselined = false;
         let mut baselines = Vec::new();
 
-        for rev in active_contracts {
-            let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+        for rec in active_contracts {
+            let bound = self.store.get_contract_binding(&rec.contract_id).await?;
+            if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
                 continue;
-            };
-            for mapping in &doc.source_mappings {
-                let bound = self
-                    .store
-                    .get_contract_mapping_binding(&rev.contract_id, &mapping.mapping_id)
+            }
+            found_any_bound = true;
+            if rec.selection_start_mode != SelectionStartMode::FromActivation {
+                has_include_existing = true;
+                continue;
+            }
+            let mut status = self
+                .store
+                .get_activation_baseline_status(&rec.contract_id)
+                .await?;
+            if status.as_deref() == Some("pending") && enum_res.outcome == ScanOutcome::Complete {
+                let entries: Vec<ActivationBaselineEntry> = enum_res
+                    .entries
+                    .iter()
+                    .map(|d| ActivationBaselineEntry {
+                        relative_path: d.relative_path.clone(),
+                        byte_len: d.byte_len,
+                        change_indicator: d.change_indicator.clone(),
+                    })
+                    .collect();
+                self.store
+                    .save_activation_baseline(&rec.contract_id, &entries)
                     .await?;
-                if !matches!(bound, Some((Some(ref bound_col), _)) if bound_col == collection_id) {
-                    continue;
-                }
-                found_any_bound = true;
-                if mapping.selection_start_mode != SelectionStartMode::FromActivation {
-                    has_include_existing = true;
-                    continue;
-                }
-                let mut status = self
+                status = Some("captured".to_string());
+            }
+            if status.as_deref() == Some("captured") {
+                let entries = self
                     .store
-                    .get_activation_baseline_status(&rev.contract_id, rev.revision, &mapping.mapping_id)
+                    .list_activation_baseline_entries(&rec.contract_id)
                     .await?;
-                if status.as_deref() == Some("pending") && enum_res.outcome == ScanOutcome::Complete
-                {
-                    let entries: Vec<ActivationBaselineEntry> = enum_res
-                        .entries
-                        .iter()
-                        .map(|d| ActivationBaselineEntry {
-                            relative_path: d.relative_path.clone(),
-                            byte_len: d.byte_len,
-                            change_indicator: d.change_indicator.clone(),
-                        })
-                        .collect();
-                    self.store
-                        .save_activation_baseline(
-                            &rev.contract_id,
-                            rev.revision,
-                            &mapping.mapping_id,
-                            &entries,
-                        )
-                        .await?;
-                    status = Some("captured".to_string());
-                }
-                if status.as_deref() == Some("captured") {
-                    let entries = self
-                        .store
-                        .list_activation_baseline_entries(
-                            &rev.contract_id,
-                            rev.revision,
-                            &mapping.mapping_id,
-                        )
-                        .await?;
-                    baselines.push(entries);
-                } else {
-                    has_unbaselined = true;
-                }
+                baselines.push(entries);
+            } else {
+                has_unbaselined = true;
             }
         }
 
@@ -1206,36 +1159,24 @@ impl ObservationEngine {
                         .latest_unplanned_unspooled_version_for_file(&unvisited.file_id)
                         .await?
                     {
-                        for rev in self.store.list_all_active_contracts().await? {
-                            let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+                        for rec in self.store.list_all_active_contracts().await? {
+                            let bound = self.store.get_contract_binding(&rec.contract_id).await?;
+                            if !matches!(
+                                bound,
+                                Some((Some(ref bound_col), _)) if *bound_col == col_id
+                            ) {
                                 continue;
-                            };
-                            for mapping in &doc.source_mappings {
-                                let bound = self
-                                    .store
-                                    .get_contract_mapping_binding(
-                                        &rev.contract_id,
-                                        &mapping.mapping_id,
-                                    )
-                                    .await?;
-                                if !matches!(
-                                    bound,
-                                    Some((Some(ref bound_col), _)) if *bound_col == col_id
-                                ) {
-                                    continue;
-                                }
-                                if mapping.selection_start_mode
-                                    == SelectionStartMode::FromActivation
-                                    && seq_no <= rev.activated_at_seq_no
-                                {
-                                    continue;
-                                }
-                                if mapping.matches_file(&rel, byte_len) {
-                                    missing_by_contract
-                                        .entry(rev.contract_id.clone())
-                                        .or_default()
-                                        .push(rel.clone());
-                                }
+                            }
+                            if rec.selection_start_mode == SelectionStartMode::FromActivation
+                                && seq_no <= rec.activated_at_seq_no
+                            {
+                                continue;
+                            }
+                            if rec.matches_file(&rel, byte_len) {
+                                missing_by_contract
+                                    .entry(rec.contract_id.clone())
+                                    .or_default()
+                                    .push(rel.clone());
                             }
                         }
                     }

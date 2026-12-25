@@ -1,13 +1,10 @@
-use orcsync_core::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, SourceMappingOffer, TargetMappingTerms,
-};
+use orcsync_core::contracts::{ContractManager, ContractProposal, CURRENT_PROTOCOL_VERSION};
 use orcsync_core::discovery::{
     process_incoming_discovery_datagram, spawn_lan_discovery_responder, DiscoveryPacket,
     DiscoveryPacketKind, DISCOVERY_PACKET_MAGIC, ORCSYNC_DISCOVERY_PORT,
 };
 use orcsync_core::domain::{
-    ContractId, ContractState, DurabilityGuarantee, ErrorCode, MappingId, RenameHandlingPolicy,
-    SelectionStartMode, TargetNamingPolicy,
+    ContractId, ContractState, ErrorCode, RenameHandlingPolicy, SelectionStartMode,
 };
 use orcsync_core::transfer::PeerTargetServer;
 use orcsync_core::ffi::{
@@ -20,14 +17,13 @@ use orcsync_core::management::{
     ManagementResponse, OrcsyncAgent,
 };
 use orcsync_core::observation::ScanAndCaptureOptions;
-use orcsync_core::persistence::PersistenceStore;
+use orcsync_core::persistence::{ContractRecord, PersistenceStore};
 use orcsync_core::platform::{
     resolve_advertised_peer_addr, CancellationFlag, CredentialStore, FileCredentialStore,
     LocalFilesystemTargetAdapter,
 };
 use orcsync_core::routing::RoutingRule;
 use orcsync_core::saf_bridge::LoopbackSafBridge;
-use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -486,117 +482,57 @@ async fn per_contract_custom_archive_root_publishes_and_exports_from_custom_fold
         )
         .await;
 
-    let my_dev = agent.current_identity().await.metadata.device_id;
     let other_dev = orcsync_core::domain::DeviceId::generate();
     let contract_id = ContractId::new("ctr_custom_root_1").unwrap();
-    let mapping_id = MappingId::new("map_custom_root_1").unwrap();
 
-    let proposal = ContractDocument {
-        schema_version: 1,
-        protocol_version: 1,
-        contract_id: contract_id.clone(),
-        revision: 1,
-        source_device_id: my_dev.clone(),
-        target_device_id: other_dev,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mapping_id.clone(),
-            label: "Custom Root Sync".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-
-    let mut src_bind = BTreeMap::new();
-    src_bind.insert(mapping_id.clone(), col_id);
-    let _ = agent
+    match agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tok.to_string(),
                 request: ManagementRequest::ProposeContract {
-                    proposal: proposal.clone(),
-                    local_source_bindings: src_bind,
+                    contract_id: Some(contract_id.clone()),
+                    target_device_id: other_dev,
+                    source_collection_id: col_id,
+                    label: "Custom Root Sync".to_string(),
+                    selection_start_mode: SelectionStartMode::IncludeExisting,
+                    rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                    include_extensions: vec![],
+                    max_file_bytes: None,
+                    expires_at: None,
                 },
             },
             &cancel,
         )
-        .await;
-
-    let mut guarantees = BTreeSet::new();
-    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-    let mut terms = BTreeMap::new();
-    terms.insert(
-        mapping_id.clone(),
-        TargetMappingTerms {
-            mapping_id: mapping_id.clone(),
-            routing_rule: Some(RoutingRule {
-                template: "Inbox/{filename}".to_string(),
-                ..RoutingRule::default()
-            }),
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: guarantees,
-            max_accepted_file_bytes: Some(10 * 1024 * 1024),
-        },
-    );
-    let mut tgt_endpoints = BTreeMap::new();
-    tgt_endpoints.insert(
-        mapping_id.clone(),
-        custom_archive.to_string_lossy().to_string(),
-    );
+        .await
+    {
+        ManagementResponse::Contract(rec) => assert_eq!(rec.state, ContractState::Proposed),
+        other => panic!("propose failed: {other:?}"),
+    }
 
     let approved = agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tok.to_string(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal,
-                    target_terms: terms,
-                    local_target_endpoints: tgt_endpoints,
-                    local_routing_rules: BTreeMap::new(),
+                    contract_id: contract_id.clone(),
+                    destination_root: Some(custom_archive.to_string_lossy().to_string()),
+                    routing_rule: Some(RoutingRule {
+                        template: "Inbox/{filename}".to_string(),
+                        ..RoutingRule::default()
+                    }),
                     preset_id: None,
                     share_layout_preview_with_sender: false,
                     collision_policy: None,
+                    max_accepted_file_bytes: Some(10 * 1024 * 1024),
                 },
             },
             &cancel,
         )
         .await;
-    let stored = match approved {
-        ManagementResponse::ContractRevision(s) => s,
+    match approved {
+        ManagementResponse::Contract(s) => assert_eq!(s.state, ContractState::Active),
         other => panic!("approve failed: {other:?}"),
-    };
-    let completed_doc: ContractDocument = serde_json::from_str(&stored.document_json).unwrap();
-    let _ = agent
-        .execute_authenticated(
-            AuthenticatedManagementEnvelope {
-                auth_token: tok.to_string(),
-                request: ManagementRequest::SourceConfirmContract {
-                    completed_doc,
-                    expected_target_digest: stored.document_digest.clone(),
-                },
-            },
-            &cancel,
-        )
-        .await;
-    let _ = agent
-        .execute_authenticated(
-            AuthenticatedManagementEnvelope {
-                auth_token: tok.to_string(),
-                request: ManagementRequest::TargetActivateConfirmedContract {
-                    contract_id: contract_id.clone(),
-                    revision: 1,
-                    confirmed_digest: stored.document_digest,
-                },
-            },
-            &cancel,
-        )
-        .await;
+    }
 
     // Run local ingestion and verify file lands in `custom_archive`, NOT `default_archive`
     let xfer = agent
@@ -605,7 +541,6 @@ async fn per_contract_custom_archive_root_publishes_and_exports_from_custom_fold
                 auth_token: tok.to_string(),
                 request: ManagementRequest::RunLocalIngestion {
                     contract_id: contract_id.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -631,10 +566,10 @@ async fn per_contract_custom_archive_root_publishes_and_exports_from_custom_fold
         .await;
     match bindings {
         ManagementResponse::ContractBindings {
-            target_endpoints, ..
+            target_endpoint, ..
         } => {
             assert_eq!(
-                target_endpoints.get(&mapping_id).map(String::as_str),
+                target_endpoint.as_deref(),
                 Some(custom_archive.to_string_lossy().as_ref())
             );
         }
@@ -705,7 +640,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
         src_store.clone(),
         src_agent.identity_manager().clone(),
         src_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
     .with_active_transfers(src_agent.active_transfers().clone());
@@ -719,7 +653,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
         tgt_store.clone(),
         tgt_agent.identity_manager().clone(),
         tgt_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
     .with_active_transfers(tgt_agent.active_transfers().clone());
@@ -802,47 +735,31 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
         other => panic!("register failed: {other:?}"),
     };
 
-    // Helper to create & activate a contract between src and tgt
+    // Helper to create & activate a contract between src and tgt (Protocol v2 2-step handshake)
     async fn setup_active_contract(
         src_agent: &OrcsyncAgent,
         src_tok: &str,
         tgt_agent: &OrcsyncAgent,
         tgt_tok: &str,
-        src_dev: &orcsync_core::domain::DeviceId,
         tgt_dev: &orcsync_core::domain::DeviceId,
         col_id: &orcsync_core::domain::CollectionId,
         cancel: &CancellationFlag,
     ) -> ContractId {
         let cid = ContractId::generate();
-        let mid = MappingId::new("map_1").unwrap();
-        let proposal = ContractDocument {
-            schema_version: 1,
-            protocol_version: 1,
-            contract_id: cid.clone(),
-            revision: 1,
-            source_device_id: src_dev.clone(),
-            target_device_id: tgt_dev.clone(),
-            expires_at: None,
-            source_mappings: vec![SourceMappingOffer {
-                mapping_id: mid.clone(),
-                label: "Photos".to_string(),
-                selection_start_mode: SelectionStartMode::IncludeExisting,
-                rename_policy: RenameHandlingPolicy::CreateNewEntry,
-                include_extensions: vec![],
-                max_file_bytes: None,
-                offered_metadata_fields: vec!["fs.mtime".to_string()],
-            }],
-            target_terms: BTreeMap::new(),
-        };
-        let mut src_bind = BTreeMap::new();
-        src_bind.insert(mid.clone(), col_id.clone());
         let _ = src_agent
             .execute_authenticated(
                 AuthenticatedManagementEnvelope {
                     auth_token: src_tok.to_string(),
                     request: ManagementRequest::ProposeContract {
-                        proposal: proposal.clone(),
-                        local_source_bindings: src_bind,
+                        contract_id: Some(cid.clone()),
+                        target_device_id: tgt_dev.clone(),
+                        source_collection_id: col_id.clone(),
+                        label: "Photos".to_string(),
+                        selection_start_mode: SelectionStartMode::IncludeExisting,
+                        rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                        include_extensions: vec![],
+                        max_file_bytes: None,
+                        expires_at: None,
                     },
                 },
                 cancel,
@@ -854,57 +771,26 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
                     auth_token: src_tok.to_string(),
                     request: ManagementRequest::SubmitProposalToPeer {
                         contract_id: cid.clone(),
-                        revision: 1,
                     },
                 },
                 cancel,
             )
             .await;
-
-        let mut guarantees = BTreeSet::new();
-        guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-        guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-        guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-        let mut terms = BTreeMap::new();
-        terms.insert(
-            mid.clone(),
-            TargetMappingTerms {
-                mapping_id: mid.clone(),
-                routing_rule: Some(RoutingRule {
-                    template: "Synced/{filename}".to_string(),
-                    ..RoutingRule::default()
-                }),
-                naming_policy: TargetNamingPolicy::default(),
-                required_guarantees: guarantees,
-                max_accepted_file_bytes: Some(50 * 1024 * 1024),
-            },
-        );
-        let mut eps = BTreeMap::new();
-        eps.insert(mid, "default_archive".to_string());
         let _ = tgt_agent
             .execute_authenticated(
                 AuthenticatedManagementEnvelope {
                     auth_token: tgt_tok.to_string(),
                     request: ManagementRequest::TargetApproveContract {
-                        proposal,
-                        target_terms: terms,
-                        local_target_endpoints: eps,
-                        local_routing_rules: BTreeMap::new(),
+                        contract_id: cid.clone(),
+                        destination_root: None,
+                        routing_rule: Some(RoutingRule {
+                            template: "Synced/{filename}".to_string(),
+                            ..RoutingRule::default()
+                        }),
                         preset_id: None,
                         share_layout_preview_with_sender: false,
                         collision_policy: None,
-                    },
-                },
-                cancel,
-            )
-            .await;
-        let _ = src_agent
-            .execute_authenticated(
-                AuthenticatedManagementEnvelope {
-                    auth_token: src_tok.to_string(),
-                    request: ManagementRequest::SyncAndConfirmContractWithPeer {
-                        contract_id: cid.clone(),
-                        revision: 1,
+                        max_accepted_file_bytes: Some(50 * 1024 * 1024),
                     },
                 },
                 cancel,
@@ -919,7 +805,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
         src_tok,
         &tgt_agent,
         tgt_tok,
-        &src_id.metadata.device_id,
         &tgt_id.metadata.device_id,
         &col_id,
         &cancel,
@@ -949,7 +834,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: "".to_string(),
                     contract_id: cid1.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -970,7 +854,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::DeleteContract {
                     contract_id: cid1.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -988,24 +871,22 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::RevokeContract {
                     contract_id: cid1.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
         )
         .await;
 
-    let src_rev = src_store.get_contract_revision(&cid1, 1).await.unwrap().unwrap();
-    assert_eq!(src_rev.state, ContractState::Revoked);
+    let src_rec = src_store.get_contract(&cid1).await.unwrap().unwrap();
+    assert_eq!(src_rec.state, ContractState::Revoked);
 
-    // Target deletes disabled cid1 -> removed from contract_revisions, archive preserved
+    // Target deletes disabled cid1 -> removed from contracts, archive preserved
     match tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::DeleteContract {
                     contract_id: cid1.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1015,7 +896,7 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
         ManagementResponse::ContractDeleted { .. } => {}
         other => panic!("delete failed: {other:?}"),
     }
-    assert!(tgt_store.get_contract_revision(&cid1, 1).await.unwrap().is_none());
+    assert!(tgt_store.get_contract(&cid1).await.unwrap().is_none());
     assert_eq!(tgt_store.list_archive_entries().await.unwrap().len(), 1);
     assert!(tgt_archive.join("Synced/pic.bin").exists());
 
@@ -1025,7 +906,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
         src_tok,
         &tgt_agent,
         tgt_tok,
-        &src_id.metadata.device_id,
         &tgt_id.metadata.device_id,
         &col_id,
         &cancel,
@@ -1052,7 +932,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::RevokeContract {
                     contract_id: cid2.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1064,7 +943,6 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::DeleteContract {
                     contract_id: cid2.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1073,7 +951,7 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
 
     // Source still thinks cid2 is Active before reconciliation
     assert_eq!(
-        src_store.get_contract_revision(&cid2, 1).await.unwrap().unwrap().state,
+        src_store.get_contract(&cid2).await.unwrap().unwrap().state,
         ContractState::Active
     );
 
@@ -1101,7 +979,7 @@ async fn revocation_notifies_peer_immediately_and_reconciles_deleted_tombstones(
     }
 
     assert_eq!(
-        src_store.get_contract_revision(&cid2, 1).await.unwrap().unwrap().state,
+        src_store.get_contract(&cid2).await.unwrap().unwrap().state,
         ContractState::Revoked
     );
 
@@ -1185,7 +1063,6 @@ async fn lan_udp_discovery_updates_changed_port_and_rejects_spoofed_fingerprint(
         store_a.clone(),
         agent_a.identity_manager().clone(),
         agent_a.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     );
     let (addr_a, _h_a) = srv_a
@@ -1200,7 +1077,6 @@ async fn lan_udp_discovery_updates_changed_port_and_rejects_spoofed_fingerprint(
         store_b.clone(),
         agent_b.identity_manager().clone(),
         agent_b.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     );
     let (addr_b, _h_b) = srv_b
@@ -1248,7 +1124,7 @@ async fn lan_udp_discovery_updates_changed_port_and_rejects_spoofed_fingerprint(
         kind: DiscoveryPacketKind::Announce,
         device_id: id_a.metadata.device_id.clone(),
         display_name: "Evil Spoofer".to_string(),
-        protocol_version: 1,
+        protocol_version: CURRENT_PROTOCOL_VERSION,
         peer_port: 65000,
         cert_fingerprint_blake3: "0".repeat(64),
         direct_link: false,
@@ -1320,7 +1196,7 @@ async fn lan_udp_discovery_updates_changed_port_and_rejects_spoofed_fingerprint(
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tok_b.to_string(),
-                request: ManagementRequest::QueryPeerCapabilities {
+                request: ManagementRequest::PingPeer {
                     peer_device_id: id_a.metadata.device_id.clone(),
                 },
             },
@@ -1328,12 +1204,15 @@ async fn lan_udp_discovery_updates_changed_port_and_rejects_spoofed_fingerprint(
         )
         .await
     {
-        ManagementResponse::PeerCapabilities {
-            target_device_id, ..
+        ManagementResponse::PeerPong {
+            peer_device_id,
+            protocol_version,
+            ..
         } => {
-            assert_eq!(target_device_id, id_a.metadata.device_id);
+            assert_eq!(peer_device_id, id_a.metadata.device_id);
+            assert_eq!(protocol_version, CURRENT_PROTOCOL_VERSION);
         }
-        other => panic!("expected mTLS QueryPeerCapabilities to succeed after discovery, got {other:?}"),
+        other => panic!("expected mTLS PingPeer to succeed after discovery, got {other:?}"),
     }
 
     // Verify A also learned B's real port via UDP probe or passive mTLS ReconcileContracts!
@@ -1441,10 +1320,6 @@ fn discovery_builds_broadcast_targets_for_multiple_interfaces_and_real_netmasks(
 
 #[tokio::test]
 async fn phase1_large_file_limits_and_received_destination_summaries() {
-    // 1. Default max_transfer_bytes capability is >= 100 GiB
-    let caps = ReceivingCapabilityManifest::default();
-    assert_eq!(caps.max_transfer_bytes, 100 * 1024 * 1024 * 1024);
-
     let dir = TempDir::new().unwrap();
     let src_dir = dir.path().join("src");
     let custom_dest = dir.path().join("custom_received");
@@ -1500,7 +1375,6 @@ async fn phase1_large_file_limits_and_received_destination_summaries() {
         tgt_store.clone(),
         tgt_agent.identity_manager().clone(),
         tgt_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     );
     let (tgt_addr, _h) = tgt_server
@@ -1570,35 +1444,20 @@ async fn phase1_large_file_limits_and_received_destination_summaries() {
 
     // Create contract with UNLIMITED (None) max_accepted_file_bytes and custom destination folder
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_vac").unwrap();
-    let proposal = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Vacation".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let mut bindings = BTreeMap::new();
-    bindings.insert(mid.clone(), col_id.clone());
     let _ = src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::ProposeContract {
-                    proposal: proposal.clone(),
-                    local_source_bindings: bindings,
+                    contract_id: Some(cid.clone()),
+                    target_device_id: tgt_id.metadata.device_id.clone(),
+                    source_collection_id: col_id.clone(),
+                    label: "Vacation".to_string(),
+                    selection_start_mode: SelectionStartMode::IncludeExisting,
+                    rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                    include_extensions: vec![],
+                    max_file_bytes: None,
+                    expires_at: None,
                 },
             },
             &cancel,
@@ -1610,68 +1469,53 @@ async fn phase1_large_file_limits_and_received_destination_summaries() {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::SubmitProposalToPeer {
                     contract_id: cid.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
         )
         .await;
 
-    let mut terms = BTreeMap::new();
-    terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: Some(RoutingRule {
-                template: "{filename}".to_string(),
-                ..RoutingRule::default()
-            }),
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([
-                DurabilityGuarantee::AtomicVisibility,
-                DurabilityGuarantee::PowerLossDurable,
-            ]),
-            max_accepted_file_bytes: None, // Unlimited!
-        },
-    );
-    let mut target_eps = BTreeMap::new();
-    target_eps.insert(mid.clone(), custom_dest.to_string_lossy().to_string());
     match tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal,
-                    target_terms: terms,
-                    local_target_endpoints: target_eps,
-                    local_routing_rules: BTreeMap::new(),
+                    contract_id: cid.clone(),
+                    destination_root: Some(custom_dest.to_string_lossy().to_string()),
+                    routing_rule: Some(RoutingRule {
+                        template: "{filename}".to_string(),
+                        ..RoutingRule::default()
+                    }),
                     preset_id: None,
                     share_layout_preview_with_sender: false,
                     collision_policy: None,
+                    max_accepted_file_bytes: None, // Unlimited!
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::ContractRevision(_) => {}
+        ManagementResponse::Contract(rec) => assert_eq!(rec.state, ContractState::Active),
         other => panic!("target approve failed: {other:?}"),
     }
+    // Source has no inbound listener in this test, so ReconcilePeerContracts auto-activates it
     match src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
-                request: ManagementRequest::SyncAndConfirmContractWithPeer {
-                    contract_id: cid.clone(),
-                    revision: 1,
+                request: ManagementRequest::ReconcilePeerContracts {
+                    peer_device_id: Some(tgt_id.metadata.device_id.clone()),
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::ContractRevision(_) => {}
-        other => panic!("confirm failed: {other:?}"),
+        ManagementResponse::ContractsReconciled {
+            contracts_updated, ..
+        } => assert_eq!(contracts_updated, 1),
+        other => panic!("reconcile activate failed: {other:?}"),
     }
 
     // Sync 1: transfers 2 files
@@ -1682,7 +1526,6 @@ async fn phase1_large_file_limits_and_received_destination_summaries() {
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: "".to_string(),
                     contract_id: cid.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1722,7 +1565,6 @@ async fn phase1_large_file_limits_and_received_destination_summaries() {
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: "".to_string(),
                     contract_id: cid.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1773,7 +1615,6 @@ async fn phase1_large_file_limits_and_received_destination_summaries() {
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: "".to_string(),
                     contract_id: cid,
-                    revision: 1,
                 },
             },
             &cancel,
@@ -1901,7 +1742,6 @@ async fn phase2_file_type_registry_crud_and_peer_sync_routing_v2() {
                         template: "{sync_name}/{category}/{peer_name}_{filename}".to_string(),
                         ..RoutingRule::default()
                     },
-                    naming_policy: TargetNamingPolicy::default(),
                     source_relative_path: "DCIM/IMG_0042.CR3".to_string(),
                     content_digest: digest,
                     metadata: orcsync_core::domain::ExtractedMetadata::default(),
@@ -2111,7 +1951,6 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
         tgt_store.clone(),
         tgt_agent.identity_manager().clone(),
         tgt_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     );
     let (tgt_addr, _h) = tgt_server
@@ -2178,35 +2017,20 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
 
     // 3. Target approves with private local routing rule (share_layout_preview_with_sender = false)
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_trip").unwrap();
-    let proposal = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Trip".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let mut src_binds = BTreeMap::new();
-    src_binds.insert(mid.clone(), col_id.clone());
     let _ = src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::ProposeContract {
-                    proposal: proposal.clone(),
-                    local_source_bindings: src_binds,
+                    contract_id: Some(cid.clone()),
+                    target_device_id: tgt_id.metadata.device_id.clone(),
+                    source_collection_id: col_id.clone(),
+                    label: "Trip".to_string(),
+                    selection_start_mode: SelectionStartMode::IncludeExisting,
+                    rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                    include_extensions: vec![],
+                    max_file_bytes: None,
+                    expires_at: None,
                 },
             },
             &cancel,
@@ -2218,96 +2042,61 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::SubmitProposalToPeer {
                     contract_id: cid.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
         )
         .await;
 
-    let mut terms = BTreeMap::new();
-    terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([
-                DurabilityGuarantee::AtomicVisibility,
-                DurabilityGuarantee::PowerLossDurable,
-            ]),
-            max_accepted_file_bytes: None,
-        },
-    );
-    let mut local_rules = BTreeMap::new();
-    local_rules.insert(mid.clone(), custom_preset.routing_rule.clone());
-    let mut eps = BTreeMap::new();
-    eps.insert(mid.clone(), "default_archive".to_string());
-
-    let approved_rev = match tgt_agent
+    let approved_rec = match tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal,
-                    target_terms: terms,
-                    local_target_endpoints: eps,
-                    local_routing_rules: local_rules,
+                    contract_id: cid.clone(),
+                    destination_root: None,
+                    routing_rule: Some(custom_preset.routing_rule.clone()),
                     preset_id: Some(custom_preset.preset_id.clone()),
                     share_layout_preview_with_sender: false,
                     collision_policy: None,
+                    max_accepted_file_bytes: None,
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::ContractRevision(s) => s,
+        ManagementResponse::Contract(s) => s,
         other => panic!("approve failed: {other:?}"),
     };
+    assert_eq!(approved_rec.state, ContractState::Active);
+    assert!(approved_rec.shared_layout_preview.is_none());
 
-    // Bilateral document MUST NOT contain routing_rule or "SecretDir"!
-    assert!(!approved_rev.document_json.contains("SecretDir"));
-    assert!(!approved_rev.document_json.contains("routing_rule"));
-
-    // Source fetches revision: shared_layout_preview MUST be None by default
+    // Source reconciles to activate: shared_layout_preview MUST remain None (private by default)
     match src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
-                request: ManagementRequest::FetchPeerContractRevision {
-                    contract_id: cid.clone(),
-                    revision: 1,
+                request: ManagementRequest::ReconcilePeerContracts {
+                    peer_device_id: Some(tgt_id.metadata.device_id.clone()),
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::PeerContractRevision {
-            document,
-            shared_layout_preview,
-            ..
-        } => {
-            assert!(document.target_terms[&mid].routing_rule.is_none());
-            assert!(shared_layout_preview.is_none());
-        }
-        other => panic!("fetch failed: {other:?}"),
+        ManagementResponse::ContractsReconciled {
+            contracts_updated, ..
+        } => assert_eq!(contracts_updated, 1),
+        other => panic!("reconcile activate failed: {other:?}"),
     }
+    let src_rec_private = src_store.get_contract(&cid).await.unwrap().unwrap();
+    assert_eq!(src_rec_private.state, ContractState::Active);
+    assert!(src_rec_private.shared_layout_preview.is_none());
+    let src_rec_json = serde_json::to_string(&src_rec_private).unwrap();
+    assert!(!src_rec_json.contains("SecretDir"));
 
-    // Activate & sync first file -> lands in SecretDir/Friend Phone_first.jpg
-    let _ = src_agent
-        .execute_authenticated(
-            AuthenticatedManagementEnvelope {
-                auth_token: src_tok.to_string(),
-                request: ManagementRequest::SyncAndConfirmContractWithPeer {
-                    contract_id: cid.clone(),
-                    revision: 1,
-                },
-            },
-            &cancel,
-        )
-        .await;
+    // Sync first file -> lands in SecretDir/Friend Phone_first.jpg
     let _ = src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
@@ -2315,7 +2104,6 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: "".to_string(),
                     contract_id: cid.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -2323,7 +2111,7 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
         .await;
     assert!(dest_dir.join("SecretDir/Friend Phone_first.jpg").exists());
 
-    // 4. Receiver updates local routing rule & opts in to preview sharing WITHOUT changing canonical_digest!
+    // 4. Receiver updates local routing rule & opts in to preview sharing
     let _ = tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
@@ -2338,39 +2126,35 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
                     }),
                     share_layout_preview_with_sender: Some(true),
                     collision_policy: None,
+                    max_accepted_file_bytes: None,
+                    clear_max_accepted_file_bytes: false,
                 },
             },
             &cancel,
         )
         .await;
 
-    // Digest is unchanged and preview is now opt-in visible
-    let after_update = tgt_store.get_contract_revision(&cid, 1).await.unwrap().unwrap();
-    assert_eq!(after_update.document_digest, approved_rev.document_digest);
+    // Source reconciles -> opt-in shared layout preview is now visible on source
     match src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
-                request: ManagementRequest::FetchPeerContractRevision {
-                    contract_id: cid.clone(),
-                    revision: 1,
+                request: ManagementRequest::ReconcilePeerContracts {
+                    peer_device_id: Some(tgt_id.metadata.device_id.clone()),
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::PeerContractRevision {
-            shared_layout_preview,
-            ..
-        } => {
-            assert_eq!(
-                shared_layout_preview.as_deref(),
-                Some("Reorganized/{filename}")
-            );
-        }
-        other => panic!("fetch after opt-in failed: {other:?}"),
+        ManagementResponse::ContractsReconciled { .. } => {}
+        other => panic!("reconcile after opt-in failed: {other:?}"),
     }
+    let src_rec_shared = src_store.get_contract(&cid).await.unwrap().unwrap();
+    assert_eq!(
+        src_rec_shared.shared_layout_preview.as_deref(),
+        Some("Reorganized/{filename}")
+    );
 
     // Under ADR-0002 (amending ADR-0001 D4), updating the local routing rule migrates
     // previously received `first.jpg` into `Reorganized/first.jpg` while preserving its bytes,
@@ -2404,7 +2188,6 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
                 request: ManagementRequest::RunRemoteIngestion {
                     target_addr: "".to_string(),
                     contract_id: cid,
-                    revision: 1,
                 },
             },
             &cancel,
@@ -2418,7 +2201,7 @@ async fn phase3_receiver_routing_privacy_presets_and_local_reorg() {
 }
 
 #[tokio::test]
-async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() {
+async fn phase4_single_step_auto_activation_offline_reconcile_and_expiry() {
     let dir = TempDir::new().unwrap();
     let src_dir = dir.path().join("src");
     let dest_dir = dir.path().join("dest");
@@ -2467,13 +2250,12 @@ async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() 
     let src_id = src_agent.current_identity().await;
     let tgt_id = tgt_agent.current_identity().await;
 
-    // Both source and target listen over mTLS so target can push TargetApproval back!
+    // Both source and target listen over mTLS so target can push AcceptContract back in 1-RT!
     let src_server = PeerTargetServer::new(
         src_id.metadata.device_id.clone(),
         src_store.clone(),
         src_agent.identity_manager().clone(),
         src_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     );
     let (src_addr, _h1) = src_server
@@ -2485,7 +2267,6 @@ async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() 
         tgt_store.clone(),
         tgt_agent.identity_manager().clone(),
         tgt_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     );
     let (tgt_addr, _h2) = tgt_server
@@ -2542,37 +2323,22 @@ async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() 
         other => panic!("register failed: {other:?}"),
     };
 
-    // Scenario A: Happy-path single-step activation (source Unlimited, target Unlimited)
+    // Scenario A: Happy-path single-step activation with receiver-local max_accepted_file_bytes
     let cid_fast = ContractId::generate();
-    let mid = MappingId::new("map_cam").unwrap();
-    let prop_fast = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid_fast.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: Some(chrono::Utc::now() + chrono::Duration::days(7)),
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Camera".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let mut binds = BTreeMap::new();
-    binds.insert(mid.clone(), col_id.clone());
     let _ = src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::ProposeContract {
-                    proposal: prop_fast.clone(),
-                    local_source_bindings: binds.clone(),
+                    contract_id: Some(cid_fast.clone()),
+                    target_device_id: tgt_id.metadata.device_id.clone(),
+                    source_collection_id: col_id.clone(),
+                    label: "Camera".to_string(),
+                    selection_start_mode: SelectionStartMode::IncludeExisting,
+                    rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                    include_extensions: vec![],
+                    max_file_bytes: None,
+                    expires_at: Some(chrono::Utc::now() + chrono::Duration::days(7)),
                 },
             },
             &cancel,
@@ -2584,88 +2350,77 @@ async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() 
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::SubmitProposalToPeer {
                     contract_id: cid_fast.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
         )
         .await;
 
-    let mut terms_ok = BTreeMap::new();
-    terms_ok.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([
-                DurabilityGuarantee::AtomicVisibility,
-                DurabilityGuarantee::PowerLossDurable,
-            ]),
-            max_accepted_file_bytes: None,
-        },
-    );
-    let mut eps = BTreeMap::new();
-    eps.insert(mid.clone(), "default_archive".to_string());
     let tgt_approved = match tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal: prop_fast,
-                    target_terms: terms_ok.clone(),
-                    local_target_endpoints: eps.clone(),
-                    local_routing_rules: BTreeMap::new(),
+                    contract_id: cid_fast.clone(),
+                    destination_root: None,
+                    routing_rule: None,
                     preset_id: None,
                     share_layout_preview_with_sender: false,
                     collision_policy: None,
+                    max_accepted_file_bytes: Some(500 * 1024 * 1024),
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::ContractRevision(s) => s,
+        ManagementResponse::Contract(s) => s,
         other => panic!("target approve failed: {other:?}"),
     };
-    // Both Target AND Source are IMMEDIATELY Active without a second manual uploader step!
+    // Both Target AND Source are IMMEDIATELY Active in 1-RT (max_accepted_file_bytes is receiver-local)
     assert_eq!(tgt_approved.state, ContractState::Active);
-    let src_after = src_store
-        .get_contract_revision(&cid_fast, 1)
-        .await
-        .unwrap()
-        .unwrap();
+    let src_after = src_store.get_contract(&cid_fast).await.unwrap().unwrap();
     assert_eq!(src_after.state, ContractState::Active);
-    assert_eq!(src_after.document_digest, tgt_approved.document_digest);
 
-    // Scenario B: Target downgrades max_accepted_file_bytes (500 MB vs Unlimited) -> NeedsConfirmation!
-    let cid_down = ContractId::generate();
-    let prop_down = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid_down.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: Some(chrono::Utc::now() + chrono::Duration::days(7)),
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Videos".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
+    // Receiver-local max_accepted_file_bytes is stored in local policy and can be cleared
+    match tgt_agent
+        .execute_authenticated(
+            AuthenticatedManagementEnvelope {
+                auth_token: tgt_tok.to_string(),
+                request: ManagementRequest::GetContractLocalPolicy {
+                    contract_id: cid_fast.clone(),
+                },
+            },
+            &cancel,
+        )
+        .await
+    {
+        ManagementResponse::ContractLocalPolicy { policy, .. } => {
+            assert_eq!(
+                policy.unwrap().max_accepted_file_bytes,
+                Some(500 * 1024 * 1024)
+            );
+        }
+        other => panic!("get local policy failed: {other:?}"),
+    }
+
+    // Scenario B: Offline source during target approval -> target activates immediately,
+    // and source auto-activates upon ReconcilePeerContracts!
+    let cid_offline = ContractId::generate();
     let _ = src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::ProposeContract {
-                    proposal: prop_down.clone(),
-                    local_source_bindings: binds.clone(),
+                    contract_id: Some(cid_offline.clone()),
+                    target_device_id: tgt_id.metadata.device_id.clone(),
+                    source_collection_id: col_id.clone(),
+                    label: "Videos".to_string(),
+                    selection_start_mode: SelectionStartMode::IncludeExisting,
+                    rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                    include_extensions: vec![],
+                    max_file_bytes: None,
+                    expires_at: Some(chrono::Utc::now() + chrono::Duration::days(7)),
                 },
             },
             &cancel,
@@ -2676,102 +2431,107 @@ async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() 
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::SubmitProposalToPeer {
-                    contract_id: cid_down.clone(),
-                    revision: 1,
+                    contract_id: cid_offline.clone(),
                 },
             },
             &cancel,
         )
         .await;
 
-    let mut terms_narrow = BTreeMap::new();
-    terms_narrow.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([
-                DurabilityGuarantee::AtomicVisibility,
-                DurabilityGuarantee::PowerLossDurable,
-            ]),
-            max_accepted_file_bytes: Some(500 * 1024 * 1024),
-        },
-    );
-    let tgt_narrow = match tgt_agent
+    // Make source unreachable from target during approval
+    let _ = tgt_agent
+        .execute_authenticated(
+            AuthenticatedManagementEnvelope {
+                auth_token: tgt_tok.to_string(),
+                request: ManagementRequest::UpdatePeerEndpoint {
+                    peer_device_id: src_id.metadata.device_id.clone(),
+                    endpoint_addr: None,
+                },
+            },
+            &cancel,
+        )
+        .await;
+
+    let tgt_offline_approved = match tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tgt_tok.to_string(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal: prop_down,
-                    target_terms: terms_narrow,
-                    local_target_endpoints: eps.clone(),
-                    local_routing_rules: BTreeMap::new(),
+                    contract_id: cid_offline.clone(),
+                    destination_root: None,
+                    routing_rule: None,
                     preset_id: None,
                     share_layout_preview_with_sender: false,
                     collision_policy: None,
+                    max_accepted_file_bytes: None,
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::ContractRevision(s) => s,
-        other => panic!("target approve narrow failed: {other:?}"),
+        ManagementResponse::Contract(s) => s,
+        other => panic!("target approve offline failed: {other:?}"),
     };
-    assert_eq!(tgt_narrow.state, ContractState::TargetApproved);
-    let src_narrow = src_store
-        .get_contract_revision(&cid_down, 1)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(src_narrow.state, ContractState::NeedsConfirmation);
+    assert_eq!(tgt_offline_approved.state, ContractState::Active);
+    assert_eq!(
+        src_store.get_contract(&cid_offline).await.unwrap().unwrap().state,
+        ContractState::Proposed
+    );
 
-    // Scenario C: Expired proposal is rejected on target approval and marked Expired on ListContracts
+    // Source reconciles -> automatically activates to Active!
+    match src_agent
+        .execute_authenticated(
+            AuthenticatedManagementEnvelope {
+                auth_token: src_tok.to_string(),
+                request: ManagementRequest::ReconcilePeerContracts {
+                    peer_device_id: Some(tgt_id.metadata.device_id.clone()),
+                },
+            },
+            &cancel,
+        )
+        .await
+    {
+        ManagementResponse::ContractsReconciled {
+            contracts_updated, ..
+        } => assert_eq!(contracts_updated, 1),
+        other => panic!("reconcile offline failed: {other:?}"),
+    }
+    assert_eq!(
+        src_store.get_contract(&cid_offline).await.unwrap().unwrap().state,
+        ContractState::Active
+    );
+
+    // Scenario C: Expired proposal is rejected on target approval, lazily reported via is_expired,
+    // and can be deleted cleanly!
     let cid_exp = ContractId::generate();
-    let prop_exp = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid_exp.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: Some(chrono::Utc::now() - chrono::Duration::minutes(5)),
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Old Invite".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
+    let expired_at = chrono::Utc::now() - chrono::Duration::minutes(5);
     let _ = src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::ProposeContract {
-                    proposal: prop_exp.clone(),
-                    local_source_bindings: binds,
+                    contract_id: Some(cid_exp.clone()),
+                    target_device_id: tgt_id.metadata.device_id.clone(),
+                    source_collection_id: col_id,
+                    label: "Old Invite".to_string(),
+                    selection_start_mode: SelectionStartMode::IncludeExisting,
+                    rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                    include_extensions: vec![],
+                    max_file_bytes: None,
+                    expires_at: Some(expired_at),
                 },
             },
             &cancel,
         )
         .await;
-    match tgt_agent
+    // Submitting an already-expired proposal to target is rejected
+    match src_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
-                auth_token: tgt_tok.to_string(),
-                request: ManagementRequest::TargetApproveContract {
-                    proposal: prop_exp,
-                    target_terms: terms_ok,
-                    local_target_endpoints: eps,
-                    local_routing_rules: BTreeMap::new(),
-                    preset_id: None,
-                    share_layout_preview_with_sender: false,
-                    collision_policy: None,
+                auth_token: src_tok.to_string(),
+                request: ManagementRequest::SubmitProposalToPeer {
+                    contract_id: cid_exp.clone(),
                 },
             },
             &cancel,
@@ -2779,23 +2539,56 @@ async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() 
         .await
     {
         ManagementResponse::Error(e) => assert_eq!(e.code, ErrorCode::ContractMismatch),
-        other => panic!("expected expired proposal error, got {other:?}"),
+        other => panic!("expected expired proposal submit error, got {other:?}"),
     }
-    let _ = src_agent
+    // Even if target already had the proposal persisted before expiry, TargetApproveContract rejects it
+    tgt_store
+        .upsert_contract(&ContractRecord {
+            contract_id: cid_exp.clone(),
+            protocol_version: CURRENT_PROTOCOL_VERSION,
+            source_device_id: src_id.metadata.device_id.clone(),
+            target_device_id: tgt_id.metadata.device_id.clone(),
+            label: "Old Invite".to_string(),
+            selection_start_mode: SelectionStartMode::IncludeExisting,
+            rename_policy: RenameHandlingPolicy::CreateNewEntry,
+            include_extensions: vec![],
+            max_file_bytes: None,
+            expires_at: Some(expired_at),
+            state: ContractState::Proposed,
+            source_approved_at: Some(expired_at),
+            target_approved_at: None,
+            activated_at_seq_no: 0,
+            shared_layout_preview: None,
+            updated_at: expired_at,
+            local_alias: None,
+        })
+        .await
+        .unwrap();
+    match tgt_agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
-                auth_token: src_tok.to_string(),
-                request: ManagementRequest::ListContracts,
+                auth_token: tgt_tok.to_string(),
+                request: ManagementRequest::TargetApproveContract {
+                    contract_id: cid_exp.clone(),
+                    destination_root: None,
+                    routing_rule: None,
+                    preset_id: None,
+                    share_layout_preview_with_sender: false,
+                    collision_policy: None,
+                    max_accepted_file_bytes: None,
+                },
             },
             &cancel,
         )
-        .await;
-    let exp_rev = src_store
-        .get_contract_revision(&cid_exp, 1)
         .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(exp_rev.state, ContractState::Expired);
+    {
+        ManagementResponse::Error(e) => assert_eq!(e.code, ErrorCode::ContractMismatch),
+        other => panic!("expected expired proposal approval error, got {other:?}"),
+    }
+
+    let exp_rec = src_store.get_contract(&cid_exp).await.unwrap().unwrap();
+    assert_eq!(exp_rec.state, ContractState::Proposed);
+    assert!(exp_rec.is_expired(chrono::Utc::now()));
     // Expired proposal can be deleted cleanly
     match src_agent
         .execute_authenticated(
@@ -2803,7 +2596,6 @@ async fn phase4_single_step_auto_activation_downgrade_confirmation_and_expiry() 
                 auth_token: src_tok.to_string(),
                 request: ManagementRequest::DeleteContract {
                     contract_id: cid_exp,
-                    revision: 1,
                 },
             },
             &cancel,
@@ -2880,7 +2672,6 @@ async fn phase5_pairing_v2_qr_channel_bound_and_lan_sas() {
         store_host.clone(),
         host.identity_manager().clone(),
         host.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
     .with_pairing_sessions(host.pairing_sessions().clone());
@@ -2890,7 +2681,7 @@ async fn phase5_pairing_v2_qr_channel_bound_and_lan_sas() {
         .unwrap();
     host.set_peer_bound_addr(host_addr).await;
 
-    // 1. Untrusted peer cannot call GetCapabilities on pairing-aware TLS listener
+    // 1. Untrusted peer cannot call Ping on pairing-aware TLS listener
     match phone
         .transfer_engine()
         .send_pairing_request_with_tls(
@@ -2898,13 +2689,13 @@ async fn phase5_pairing_v2_qr_channel_bound_and_lan_sas() {
             &phone_id,
             host_addr,
             Some(&host_id.metadata.cert_fingerprint_blake3),
-            &orcsync_core::protocol::PeerRequest::GetCapabilities,
+            &orcsync_core::protocol::PeerRequest::Ping,
             std::time::Duration::from_secs(5),
         )
         .await
     {
         Err(e) => assert_eq!(e.code, ErrorCode::Unauthorized),
-        Ok(other) => panic!("untrusted peer must not access GetCapabilities: {other:?}"),
+        Ok(other) => panic!("untrusted peer must not access Ping: {other:?}"),
     }
 
     // 2. Host starts a v2 QR session (compact PEM-less offer with 128-bit single-use token)
@@ -3055,12 +2846,12 @@ async fn phase5_pairing_v2_qr_channel_bound_and_lan_sas() {
         other => panic!("poll failed: {other:?}"),
     }
 
-    // Full mTLS QueryPeerCapabilities works immediately!
+    // Full mTLS PingPeer works immediately!
     match phone
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: p_tok.to_string(),
-                request: ManagementRequest::QueryPeerCapabilities {
+                request: ManagementRequest::PingPeer {
                     peer_device_id: host_id.metadata.device_id.clone(),
                 },
             },
@@ -3068,9 +2859,14 @@ async fn phase5_pairing_v2_qr_channel_bound_and_lan_sas() {
         )
         .await
     {
-        ManagementResponse::PeerCapabilities {
-            target_device_id, ..
-        } => assert_eq!(target_device_id, host_id.metadata.device_id),
+        ManagementResponse::PeerPong {
+            peer_device_id,
+            protocol_version,
+            ..
+        } => {
+            assert_eq!(peer_device_id, host_id.metadata.device_id);
+            assert_eq!(protocol_version, CURRENT_PROTOCOL_VERSION);
+        }
         other => panic!("mTLS after v2 QR pairing failed: {other:?}"),
     }
 
@@ -3159,7 +2955,7 @@ async fn phase5_pairing_v2_qr_channel_bound_and_lan_sas() {
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: l_tok.to_string(),
-                request: ManagementRequest::QueryPeerCapabilities {
+                request: ManagementRequest::PingPeer {
                     peer_device_id: host_id.metadata.device_id,
                 },
             },
@@ -3167,7 +2963,9 @@ async fn phase5_pairing_v2_qr_channel_bound_and_lan_sas() {
         )
         .await
     {
-        ManagementResponse::PeerCapabilities { .. } => {}
+        ManagementResponse::PeerPong {
+            protocol_version, ..
+        } => assert_eq!(protocol_version, CURRENT_PROTOCOL_VERSION),
         other => panic!("mTLS after LAN SAS pairing failed: {other:?}"),
     }
 
@@ -3233,7 +3031,6 @@ async fn wave2_cancellation_flag_immediate_wakeup_without_polling() {
         store,
         agent.identity_manager().clone(),
         agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     );
     let (_, peer_handle) = peer_srv
@@ -3348,58 +3145,27 @@ async fn wave2_remote_ingestion_skips_connect_when_zero_pending() {
     };
 
     let cid = ContractId::generate();
-    let mid = MappingId::generate();
-    let mut target_terms = BTreeMap::new();
-    target_terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([
-                DurabilityGuarantee::AtomicVisibility,
-                DurabilityGuarantee::PowerLossDurable,
-            ]),
-            max_accepted_file_bytes: None,
-        },
-    );
-    let doc = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
+    src_store
+        .bind_contract_local(&cid, Some(&col_id), None)
+        .await
+        .unwrap();
+    src_store
+        .upsert_contract(&ContractRecord {
+            contract_id: cid.clone(),
+            protocol_version: CURRENT_PROTOCOL_VERSION,
+            source_device_id: src_id.metadata.device_id.clone(),
+            target_device_id: tgt_id.metadata.device_id.clone(),
             label: "EmptyFolder".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: vec![],
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms,
-    };
-    let digest = doc.canonical_digest().unwrap();
-    src_store
-        .bind_contract_mapping_local(&cid, &mid, Some(&col_id), None)
-        .await
-        .unwrap();
-    src_store
-        .upsert_contract_revision(&orcsync_core::persistence::StoredContractRevision {
-            contract_id: cid.clone(),
-            revision: 1,
-            source_device_id: src_id.metadata.device_id.clone(),
-            target_device_id: tgt_id.metadata.device_id.clone(),
-            document_json: doc.canonical_json().unwrap(),
-            document_digest: digest,
+            expires_at: None,
             state: ContractState::Active,
             source_approved_at: Some(chrono::Utc::now()),
             target_approved_at: Some(chrono::Utc::now()),
-            source_confirmed_at: Some(chrono::Utc::now()),
             activated_at_seq_no: 0,
+            shared_layout_preview: None,
             updated_at: chrono::Utc::now(),
             local_alias: None,
         })
@@ -3414,7 +3180,6 @@ async fn wave2_remote_ingestion_skips_connect_when_zero_pending() {
             &src_id,
             spy_addr,
             &cid,
-            1,
             &cancel,
         )
         .await
@@ -3439,7 +3204,6 @@ async fn wave2_remote_ingestion_skips_connect_when_zero_pending() {
             &src_id,
             unreachable,
             &cid,
-            1,
             &cancel,
         )
         .await
@@ -3572,58 +3336,27 @@ async fn wave2_cancel_active_transfers_and_bounded_connect_timeout() {
         .await;
 
     let cid = ContractId::generate();
-    let mid = MappingId::generate();
-    let mut target_terms = BTreeMap::new();
-    target_terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([
-                DurabilityGuarantee::AtomicVisibility,
-                DurabilityGuarantee::PowerLossDurable,
-            ]),
-            max_accepted_file_bytes: None,
-        },
-    );
-    let doc = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
+    src_store
+        .bind_contract_local(&cid, Some(&col_id), None)
+        .await
+        .unwrap();
+    src_store
+        .upsert_contract(&ContractRecord {
+            contract_id: cid.clone(),
+            protocol_version: CURRENT_PROTOCOL_VERSION,
+            source_device_id: src_id.metadata.device_id.clone(),
+            target_device_id: tgt_id.metadata.device_id.clone(),
             label: "Screenshots".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: vec![],
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms,
-    };
-    let digest = doc.canonical_digest().unwrap();
-    src_store
-        .bind_contract_mapping_local(&cid, &mid, Some(&col_id), None)
-        .await
-        .unwrap();
-    src_store
-        .upsert_contract_revision(&orcsync_core::persistence::StoredContractRevision {
-            contract_id: cid.clone(),
-            revision: 1,
-            source_device_id: src_id.metadata.device_id.clone(),
-            target_device_id: tgt_id.metadata.device_id.clone(),
-            document_json: doc.canonical_json().unwrap(),
-            document_digest: digest,
+            expires_at: None,
             state: ContractState::Active,
             source_approved_at: Some(chrono::Utc::now()),
             target_approved_at: Some(chrono::Utc::now()),
-            source_confirmed_at: Some(chrono::Utc::now()),
             activated_at_seq_no: 0,
+            shared_layout_preview: None,
             updated_at: chrono::Utc::now(),
             local_alias: None,
         })
@@ -3642,7 +3375,6 @@ async fn wave2_cancel_active_transfers_and_bounded_connect_timeout() {
                     request: ManagementRequest::RunRemoteIngestion {
                         target_addr: stalled_addr.to_string(),
                         contract_id: cid_bg,
-                        revision: 1,
                     },
                 },
                 &cancel_bg,
@@ -3710,7 +3442,7 @@ async fn wave2_cancel_active_transfers_and_bounded_connect_timeout() {
             &src_id,
             &tgt_id.metadata.device_id,
             stalled_addr,
-            &orcsync_core::protocol::PeerRequest::GetCapabilities,
+            &orcsync_core::protocol::PeerRequest::Ping,
         )
         .await
         .unwrap_err();
@@ -3729,7 +3461,6 @@ async fn wave2_cancel_active_transfers_and_bounded_connect_timeout() {
             &src_id,
             stalled_addr,
             &cid,
-            1,
             &cancel,
         )
         .await
@@ -3848,110 +3579,76 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
     let cancel = CancellationFlag::new();
 
     let cid = ContractId::generate();
-    let mid = MappingId::generate();
-    let proposal = ContractDocument {
-        schema_version: orcsync_core::contracts::CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: orcsync_core::contracts::CURRENT_PROTOCOL_VERSION,
+    let proposal = ContractProposal {
+        protocol_version: CURRENT_PROTOCOL_VERSION,
         contract_id: cid.clone(),
-        revision: 1,
         source_device_id: src_dev,
         target_device_id: tgt_id.metadata.device_id.clone(),
+        label: "Screenshots".to_string(),
+        selection_start_mode: SelectionStartMode::IncludeExisting,
+        rename_policy: RenameHandlingPolicy::CreateNewEntry,
+        include_extensions: vec![],
+        max_file_bytes: None,
         expires_at: Some(chrono::Utc::now() + chrono::Duration::days(7)),
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Screenshots".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
     };
+    ContractManager::new(store.clone())
+        .record_inbound_proposal(&proposal, "test")
+        .await
+        .unwrap();
 
-    let mut terms = BTreeMap::new();
-    terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([
-                DurabilityGuarantee::AtomicVisibility,
-                DurabilityGuarantee::PowerLossDurable,
-            ]),
-            max_accepted_file_bytes: None,
-        },
-    );
-
-    // 1. First approval (source offline -> TargetApproved) with Shared + Keep Folders
-    let mut eps1 = BTreeMap::new();
-    eps1.insert(mid.clone(), dest_shared.to_string_lossy().to_string());
-    let mut rules1 = BTreeMap::new();
-    rules1.insert(
-        mid.clone(),
-        RoutingRule {
-            template: "{rel_dir}/{filename}".to_string(),
-            ..RoutingRule::default()
-        },
-    );
-    let rev1 = match agent
+    // 1. First approval (source offline -> immediately Active on target) with Shared + Keep Folders
+    let rec1 = match agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tok.to_string(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal: proposal.clone(),
-                    target_terms: terms.clone(),
-                    local_target_endpoints: eps1,
-                    local_routing_rules: rules1,
+                    contract_id: cid.clone(),
+                    destination_root: Some(dest_shared.to_string_lossy().to_string()),
+                    routing_rule: Some(RoutingRule {
+                        template: "{rel_dir}/{filename}".to_string(),
+                        ..RoutingRule::default()
+                    }),
                     preset_id: Some("preset_keep_folders".to_string()),
                     share_layout_preview_with_sender: false,
                     collision_policy: None,
+                    max_accepted_file_bytes: None,
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::ContractRevision(s) => s,
+        ManagementResponse::Contract(s) => s,
         other => panic!("first approve failed: {other:?}"),
     };
-    assert_eq!(rev1.state, ContractState::TargetApproved);
+    assert_eq!(rec1.state, ContractState::Active);
 
-    // 2. Re-approve SAME (contract_id, revision) with identical bilateral digest but updated
-    // private local destination & routing rule -> MUST NOT silently drop!
-    let mut eps2 = BTreeMap::new();
-    eps2.insert(mid.clone(), dest_screens.to_string_lossy().to_string());
-    let mut rules2 = BTreeMap::new();
-    rules2.insert(
-        mid.clone(),
-        RoutingRule {
-            template: "{yyyy}/{yyyy}-{mm}/{filename}".to_string(),
-            ..RoutingRule::default()
-        },
-    );
-    let rev2 = match agent
+    // 2. Re-approve SAME contract with updated private local destination & routing rule -> MUST NOT silently drop!
+    let rec2 = match agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tok.to_string(),
                 request: ManagementRequest::TargetApproveContract {
-                    proposal,
-                    target_terms: terms,
-                    local_target_endpoints: eps2,
-                    local_routing_rules: rules2,
+                    contract_id: cid.clone(),
+                    destination_root: Some(dest_screens.to_string_lossy().to_string()),
+                    routing_rule: Some(RoutingRule {
+                        template: "{yyyy}/{yyyy}-{mm}/{filename}".to_string(),
+                        ..RoutingRule::default()
+                    }),
                     preset_id: Some("preset_by_date".to_string()),
                     share_layout_preview_with_sender: true,
                     collision_policy: None,
+                    max_accepted_file_bytes: Some(123_456),
                 },
             },
             &cancel,
         )
         .await
     {
-        ManagementResponse::ContractRevision(s) => s,
+        ManagementResponse::Contract(s) => s,
         other => panic!("re-approve failed: {other:?}"),
     };
-    assert_eq!(rev2.document_digest, rev1.document_digest);
+    assert_eq!(rec2.state, ContractState::Active);
 
     match agent
         .execute_authenticated(
@@ -3966,10 +3663,10 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
         .await
     {
         ManagementResponse::ContractBindings {
-            target_endpoints, ..
+            target_endpoint, ..
         } => {
             assert_eq!(
-                target_endpoints.get(&mid).map(String::as_str),
+                target_endpoint.as_deref(),
                 Some(dest_screens.to_string_lossy().as_ref())
             );
         }
@@ -3990,17 +3687,18 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
     {
         ManagementResponse::ContractLocalPolicy {
             destination_root,
-            policies,
+            policy,
             ..
         } => {
             assert_eq!(
                 destination_root.as_deref(),
                 Some(dest_screens.to_string_lossy().as_ref())
             );
-            assert_eq!(policies.len(), 1);
-            assert_eq!(policies[0].routing_rule.template, "{yyyy}/{yyyy}-{mm}/{filename}");
-            assert_eq!(policies[0].preset_id.as_deref(), Some("preset_by_date"));
-            assert!(policies[0].share_layout_preview_with_sender);
+            let policy = policy.expect("expected local policy");
+            assert_eq!(policy.routing_rule.template, "{yyyy}/{yyyy}-{mm}/{filename}");
+            assert_eq!(policy.preset_id.as_deref(), Some("preset_by_date"));
+            assert!(policy.share_layout_preview_with_sender);
+            assert_eq!(policy.max_accepted_file_bytes, Some(123_456));
         }
         other => panic!("unexpected local policy resp: {other:?}"),
     }
@@ -4020,6 +3718,8 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
                     }),
                     share_layout_preview_with_sender: None,
                     collision_policy: None,
+                    max_accepted_file_bytes: None,
+                    clear_max_accepted_file_bytes: false,
                 },
             },
             &cancel,
@@ -4028,19 +3728,22 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
     {
         ManagementResponse::ContractLocalPolicy {
             destination_root,
-            policies,
+            policy,
             ..
         } => {
             assert_eq!(
                 destination_root.as_deref(),
                 Some(dest_screens.to_string_lossy().as_ref())
             );
-            assert_eq!(policies[0].routing_rule.template, "{category}/{filename}");
+            let policy = policy.expect("expected local policy");
+            assert_eq!(policy.routing_rule.template, "{category}/{filename}");
+            assert_eq!(policy.max_accepted_file_bytes, Some(123_456));
         }
         other => panic!("unexpected update(None) resp: {other:?}"),
     }
 
     // 4. UpdateContractLocalPolicy with destination_root: Some("") clears custom destination override
+    //    and clear_max_accepted_file_bytes clears the receiver-local file-size cap
     match agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
@@ -4052,6 +3755,8 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
                     routing_rule: None,
                     share_layout_preview_with_sender: None,
                     collision_policy: None,
+                    max_accepted_file_bytes: None,
+                    clear_max_accepted_file_bytes: true,
                 },
             },
             &cancel,
@@ -4059,9 +3764,12 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
         .await
     {
         ManagementResponse::ContractLocalPolicy {
-            destination_root, ..
+            destination_root,
+            policy,
+            ..
         } => {
             assert_eq!(destination_root, None);
+            assert_eq!(policy.unwrap().max_accepted_file_bytes, None);
         }
         other => panic!("unexpected update(empty) resp: {other:?}"),
     }
@@ -4078,24 +3786,20 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
         .await
     {
         ManagementResponse::ContractBindings {
-            target_endpoints, ..
+            target_endpoint, ..
         } => {
-            assert_eq!(
-                target_endpoints.get(&mid).map(String::as_str),
-                Some("default_archive")
-            );
+            assert_eq!(target_endpoint.as_deref(), Some("default_archive"));
         }
         other => panic!("unexpected bindings after clear: {other:?}"),
     }
 
-    // 5. Revoke & Delete contract -> cleans up BOTH contract_local_bindings AND contract_local_routing_policies
+    // 5. Revoke & Delete contract -> cleans up BOTH contract_bindings AND contract_local_policies
     let _ = agent
         .execute_authenticated(
             AuthenticatedManagementEnvelope {
                 auth_token: tok.to_string(),
                 request: ManagementRequest::RevokeContract {
                     contract_id: cid.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -4107,7 +3811,6 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
                 auth_token: tok.to_string(),
                 request: ManagementRequest::DeleteContract {
                     contract_id: cid.clone(),
-                    revision: 1,
                 },
             },
             &cancel,
@@ -4117,19 +3820,13 @@ async fn wave2_target_reapproval_persists_local_policy_clear_dest_and_delete_cle
         ManagementResponse::ContractDeleted { .. } => {}
         other => panic!("delete contract failed: {other:?}"),
     }
+    assert!(store.get_contract_binding(&cid).await.unwrap().is_none());
     assert!(
         store
-            .list_contract_local_bindings(&cid)
+            .get_contract_local_routing_policy(&cid)
             .await
             .unwrap()
-            .is_empty()
-    );
-    assert!(
-        store
-            .list_contract_local_routing_policies(&cid)
-            .await
-            .unwrap()
-            .is_empty()
+            .is_none()
     );
 }
 
@@ -4362,7 +4059,6 @@ async fn wave2_list_source_collections_sql_counts_and_caches() {
 
 #[tokio::test]
 async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only() {
-    use orcsync_core::contracts::{CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION};
     use orcsync_core::domain::{DeviceId, TokenId};
     let dir = TempDir::new().unwrap();
     let db_path = dir.path().join("node.db");
@@ -4427,43 +4123,22 @@ async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only
     let tgt_dev = agent.current_identity().await.metadata.device_id;
     let src_dev = DeviceId::generate();
     let cid_a = ContractId::generate();
-    let mid_a = MappingId::generate();
-    let prop_a = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
+    let prop_a = ContractProposal {
         protocol_version: CURRENT_PROTOCOL_VERSION,
         contract_id: cid_a.clone(),
-        revision: 1,
         source_device_id: src_dev.clone(),
         target_device_id: tgt_dev.clone(),
+        label: "Sync A".to_string(),
+        selection_start_mode: SelectionStartMode::IncludeExisting,
+        rename_policy: RenameHandlingPolicy::CreateNewEntry,
+        include_extensions: vec![],
+        max_file_bytes: None,
         expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid_a.clone(),
-            label: "Sync A".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
     };
-    let mut terms_a = BTreeMap::new();
-    let mut guarantees = BTreeSet::new();
-    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-    terms_a.insert(
-        mid_a.clone(),
-        TargetMappingTerms {
-            mapping_id: mid_a.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            max_accepted_file_bytes: None,
-            required_guarantees: guarantees.clone(),
-        },
-    );
-    let mut rules_a = BTreeMap::new();
-    rules_a.insert(mid_a.clone(), RoutingRule::default());
+    ContractManager::new(store.clone())
+        .record_inbound_proposal(&prop_a, "test")
+        .await
+        .unwrap();
 
     assert!(matches!(
         agent
@@ -4471,26 +4146,25 @@ async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only
                 AuthenticatedManagementEnvelope {
                     auth_token: tok.to_string(),
                     request: ManagementRequest::TargetApproveContract {
-                        proposal: prop_a,
-                        target_terms: terms_a,
-                        local_target_endpoints: BTreeMap::new(),
-                        local_routing_rules: rules_a,
+                        contract_id: cid_a.clone(),
+                        destination_root: None,
+                        routing_rule: Some(RoutingRule::default()),
                         preset_id: None,
                         share_layout_preview_with_sender: false,
                         collision_policy: None,
+                        max_accepted_file_bytes: None,
                     },
                 },
                 &cancel,
             )
             .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
     // Also simulate a legacy pre-ADR-0003 binding storing literal "default_archive"
     let cid_legacy = ContractId::generate();
-    let mid_legacy = MappingId::generate();
     store
-        .bind_contract_mapping_local(&cid_legacy, &mid_legacy, None, Some("default_archive"))
+        .bind_contract_local(&cid_legacy, None, Some("default_archive"))
         .await
         .unwrap();
 
@@ -4523,13 +4197,13 @@ async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only
 
     // Existing Sync A AND legacy binding MUST stay pinned to `built_in_default` (new syncs only!)
     let (_, ep_a) = store
-        .get_contract_mapping_binding(&cid_a, &mid_a)
+        .get_contract_binding(&cid_a)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(ep_a.as_deref(), Some(built_in_default.to_string_lossy().as_ref()));
     let (_, ep_legacy) = store
-        .get_contract_mapping_binding(&cid_legacy, &mid_legacy)
+        .get_contract_binding(&cid_legacy)
         .await
         .unwrap()
         .unwrap();
@@ -4540,39 +4214,22 @@ async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only
 
     // 4. Approve a NEW Sync B -> MUST default to `custom_default`
     let cid_b = ContractId::generate();
-    let mid_b = MappingId::generate();
-    let prop_b = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
+    let prop_b = ContractProposal {
         protocol_version: CURRENT_PROTOCOL_VERSION,
         contract_id: cid_b.clone(),
-        revision: 1,
         source_device_id: src_dev,
         target_device_id: tgt_dev,
+        label: "Sync B".to_string(),
+        selection_start_mode: SelectionStartMode::IncludeExisting,
+        rename_policy: RenameHandlingPolicy::CreateNewEntry,
+        include_extensions: vec![],
+        max_file_bytes: None,
         expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid_b.clone(),
-            label: "Sync B".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
     };
-    let mut terms_b = BTreeMap::new();
-    terms_b.insert(
-        mid_b.clone(),
-        TargetMappingTerms {
-            mapping_id: mid_b.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            max_accepted_file_bytes: None,
-            required_guarantees: guarantees,
-        },
-    );
-    let mut rules_b = BTreeMap::new();
-    rules_b.insert(mid_b.clone(), RoutingRule::default());
+    ContractManager::new(store.clone())
+        .record_inbound_proposal(&prop_b, "test")
+        .await
+        .unwrap();
 
     assert!(matches!(
         agent
@@ -4580,22 +4237,22 @@ async fn adr0003_default_destination_root_persists_and_applies_to_new_syncs_only
                 AuthenticatedManagementEnvelope {
                     auth_token: tok.to_string(),
                     request: ManagementRequest::TargetApproveContract {
-                        proposal: prop_b,
-                        target_terms: terms_b,
-                        local_target_endpoints: BTreeMap::new(),
-                        local_routing_rules: rules_b,
+                        contract_id: cid_b.clone(),
+                        destination_root: None,
+                        routing_rule: Some(RoutingRule::default()),
                         preset_id: None,
                         share_layout_preview_with_sender: false,
                         collision_policy: None,
+                        max_accepted_file_bytes: None,
                     },
                 },
                 &cancel,
             )
             .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
     let (_, ep_b) = store
-        .get_contract_mapping_binding(&cid_b, &mid_b)
+        .get_contract_binding(&cid_b)
         .await
         .unwrap()
         .unwrap();

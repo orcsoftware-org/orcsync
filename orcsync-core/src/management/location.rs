@@ -23,10 +23,8 @@ pub(super) fn source_collection_rank(
 
 pub(super) fn received_state_rank(state: ContractState) -> u8 {
     match state {
-        ContractState::Active => 4,
-        ContractState::Paused => 3,
-        ContractState::TargetApproved => 2,
-        ContractState::NeedsConfirmation => 1,
+        ContractState::Active => 2,
+        ContractState::Paused => 1,
         _ => 0,
     }
 }

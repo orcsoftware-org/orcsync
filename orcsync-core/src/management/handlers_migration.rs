@@ -2,10 +2,9 @@ use super::location::{is_android_app_private_path, roots_overlap, OverlapKind};
 use super::{
     ManagementRequest, ManagementResponse, OrcsyncAgent, SETTING_KEY_DEFAULT_DESTINATION_ROOT,
 };
-use crate::contracts::ContractManager;
 use crate::domain::{ContractId, ContractState, CoreError, DeviceId, ErrorCode, MigrationJobStatus};
 use crate::migration::MigrationItemSummary;
-use std::collections::BTreeMap;
+use chrono::Utc;
 use std::time::Duration;
 
 impl OrcsyncAgent {
@@ -29,13 +28,11 @@ impl OrcsyncAgent {
                     adapter.root_identifier()
                 };
 
-                let all_revs = self.store.list_all_contract_revisions().await?;
-                let latest = all_revs
-                    .into_iter()
-                    .filter(|c| c.contract_id == contract_id)
-                    .max_by_key(|c| c.revision)
+                let latest = self
+                    .store
+                    .get_contract(&contract_id)
+                    .await?
                     .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
-                let doc = ContractManager::parse_stored_document(&latest)?;
 
                 // Layer-1 same-peer cycle guard (ADR-0006 D4)
                 self.check_same_peer_cycle_overlap(
@@ -47,47 +44,31 @@ impl OrcsyncAgent {
                 .await?;
 
                 // Serialize with active publications so in-flight commits finish cleanly before switching root
-                let mut any_changed = false;
-                {
+                let any_changed = {
                     let _gate = self.archive.commit_revocation_gate().lock().await;
-                    for m in &doc.source_mappings {
-                        self.store
-                            .bind_contract_mapping_local(
-                                &contract_id,
-                                &m.mapping_id,
-                                None,
-                                Some(&normalized),
-                            )
-                            .await?;
-                        let local_pol = self
-                            .store
-                            .get_contract_local_routing_policy(&contract_id, &m.mapping_id)
-                            .await?;
-                        let rule = local_pol
-                            .as_ref()
-                            .map(|p| p.routing_rule.clone())
-                            .or_else(|| {
-                                doc.target_terms
-                                    .get(&m.mapping_id)
-                                    .and_then(|t| t.routing_rule.clone())
-                            })
-                            .unwrap_or_default();
-                        let preset_id = local_pol.as_ref().and_then(|p| p.preset_id.clone());
-                        let (_, changed) = self
-                            .migration
-                            .record_policy_change(
-                                &contract_id,
-                                &m.mapping_id,
-                                Some(&normalized),
-                                preset_id.as_deref(),
-                                &rule,
-                            )
-                            .await?;
-                        if changed {
-                            any_changed = true;
-                        }
-                    }
-                }
+                    self.store
+                        .bind_contract_local(&contract_id, None, Some(&normalized))
+                        .await?;
+                    let local_pol = self
+                        .store
+                        .get_contract_local_routing_policy(&contract_id)
+                        .await?;
+                    let rule = local_pol
+                        .as_ref()
+                        .map(|p| p.routing_rule.clone())
+                        .unwrap_or_default();
+                    let preset_id = local_pol.as_ref().and_then(|p| p.preset_id.clone());
+                    let (_, changed) = self
+                        .migration
+                        .record_policy_change(
+                            &contract_id,
+                            Some(&normalized),
+                            preset_id.as_deref(),
+                            &rule,
+                        )
+                        .await?;
+                    changed
+                };
                 let migration = if any_changed {
                     self.migration_coordinator
                         .cancel_and_wait_for_idle(&contract_id, Duration::from_secs(5))
@@ -109,7 +90,7 @@ impl OrcsyncAgent {
                     .append_audit_event(
                         "contract",
                         "update_target_archive_root",
-                        &actor,
+                        actor,
                         &serde_json::json!({
                             "contract_id": contract_id.as_str(),
                             "archive_root": normalized,
@@ -150,7 +131,7 @@ impl OrcsyncAgent {
                     if job.missing_count > 0 {
                         let peer_id = self
                             .store
-                            .get_latest_contract_revision(&contract_id)
+                            .get_contract(&contract_id)
                             .await
                             .ok()
                             .flatten()
@@ -339,21 +320,14 @@ impl OrcsyncAgent {
                     validated
                 };
 
-                let target_caps = new_adapter.capabilities();
                 self.archive.set_default_target_adapter(new_adapter.clone());
-                {
-                    let mut caps = self.capabilities.write().await;
-                    caps.available_guarantees = target_caps.guarantees;
-                    caps.naming_policy = target_caps.naming_policy;
-                    caps.supports_resumable_staging = target_caps.supports_resumable_staging;
-                }
 
                 let _ = self
                     .store
                     .append_audit_event(
                         "storage",
                         "set_default_destination_root",
-                        &actor,
+                        actor,
                         &serde_json::json!({
                             "is_reset": trimmed.is_empty() || trimmed == "default_archive",
                             "is_saf": trimmed.starts_with("content://"),
@@ -447,20 +421,8 @@ impl OrcsyncAgent {
             return Ok(());
         }
 
-        let all_revs = self.store.list_all_contract_revisions().await?;
-        let mut latest_by_contract: BTreeMap<
-            ContractId,
-            crate::persistence::StoredContractRevision,
-        > = BTreeMap::new();
-        for rev in all_revs {
-            let replace = latest_by_contract
-                .get(&rev.contract_id)
-                .map(|cur| rev.revision > cur.revision)
-                .unwrap_or(true);
-            if replace {
-                latest_by_contract.insert(rev.contract_id.clone(), rev);
-            }
-        }
+        let all_contracts = self.store.list_all_contracts().await?;
+        let now = Utc::now();
 
         let peer_label = self
             .store
@@ -473,33 +435,30 @@ impl OrcsyncAgent {
         let source_adapters = self.source_adapters.read().await.clone();
         let default_target_root = self.archive.default_root_identifier();
 
-        for (cid, rev) in latest_by_contract {
-            if ignore_contract_id == Some(&cid) {
+        for rec in all_contracts {
+            let cid = &rec.contract_id;
+            if ignore_contract_id == Some(cid) {
                 continue;
             }
-            if matches!(
-                rev.state,
-                ContractState::Rejected | ContractState::Revoked | ContractState::Expired
-            ) {
+            if matches!(rec.state, ContractState::Rejected | ContractState::Revoked)
+                || rec.is_expired(now)
+            {
                 continue;
             }
 
             let is_opposite_same_peer = if candidate_is_sending {
-                rev.source_device_id == *peer_device_id && rev.target_device_id == local_id
+                rec.source_device_id == *peer_device_id && rec.target_device_id == local_id
             } else {
-                rev.source_device_id == local_id && rev.target_device_id == *peer_device_id
+                rec.source_device_id == local_id && rec.target_device_id == *peer_device_id
             };
             if !is_opposite_same_peer {
                 continue;
             }
 
-            let bindings = self.store.list_contract_local_bindings(&cid).await?;
-            let existing_label = ContractManager::parse_stored_document(&rev)
-                .ok()
-                .and_then(|d| d.source_mappings.into_iter().next().map(|m| m.label))
-                .unwrap_or_else(|| cid.as_str().to_string());
+            let binding = self.store.get_contract_binding(cid).await?;
+            let existing_label = rec.effective_sync_name().to_string();
 
-            for (_mid, col_opt, tgt_opt) in bindings {
+            if let Some((col_opt, tgt_opt)) = binding {
                 let existing_root = if candidate_is_sending {
                     match tgt_opt.as_deref().map(str::trim) {
                         Some(r) if !r.is_empty() && r != "default_archive" => Some(r.to_string()),
@@ -545,45 +504,27 @@ impl OrcsyncAgent {
             return Ok(Vec::new());
         }
         let local_id = self.identity.read().await.metadata.device_id.clone();
-        let all_revs = self.store.list_all_contract_revisions().await?;
-        let mut latest_by_contract: BTreeMap<
-            ContractId,
-            crate::persistence::StoredContractRevision,
-        > = BTreeMap::new();
-        for rev in all_revs {
-            let replace = latest_by_contract
-                .get(&rev.contract_id)
-                .map(|cur| rev.revision > cur.revision)
-                .unwrap_or(true);
-            if replace {
-                latest_by_contract.insert(rev.contract_id.clone(), rev);
-            }
-        }
+        let all_contracts = self.store.list_all_contracts().await?;
+        let now = Utc::now();
         let source_paths = self.local_source_paths.read().await.clone();
         let source_adapters = self.source_adapters.read().await.clone();
         let mut overlapping = Vec::new();
-        for (cid, rev) in latest_by_contract {
-            if rev.source_device_id != local_id
-                || matches!(
-                    rev.state,
-                    ContractState::Rejected | ContractState::Revoked | ContractState::Expired
-                )
+        for rec in all_contracts {
+            if rec.source_device_id != local_id
+                || matches!(rec.state, ContractState::Rejected | ContractState::Revoked)
+                || rec.is_expired(now)
             {
                 continue;
             }
-            let bindings = self.store.list_contract_local_bindings(&cid).await?;
-            for (_mid, col_opt, _) in bindings {
-                let src_root = col_opt.and_then(|col_id| {
-                    source_paths.get(&col_id).cloned().or_else(|| {
-                        source_adapters
-                            .get(&col_id)
-                            .and_then(|a| a.root_identifier())
-                    })
+            if let Some((Some(col_id), _)) = self.store.get_contract_binding(&rec.contract_id).await? {
+                let src_root = source_paths.get(&col_id).cloned().or_else(|| {
+                    source_adapters
+                        .get(&col_id)
+                        .and_then(|a| a.root_identifier())
                 });
                 if let Some(root) = src_root {
                     if roots_overlap(trimmed, &root) != OverlapKind::None {
-                        overlapping.push(cid.clone());
-                        break;
+                        overlapping.push(rec.contract_id);
                     }
                 }
             }

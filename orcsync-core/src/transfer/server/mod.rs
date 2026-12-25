@@ -5,9 +5,8 @@ mod pairing;
 use super::progress::ActiveTransferTracker;
 use super::{configure_tcp_socket_keepalive, TransferEngine, TransferFaultInjection};
 use crate::archive::ArchiveManager;
-use crate::contracts::{ContractManager, ReceivingCapabilityManifest};
 use crate::discovery::{is_wifi_direct_ipv4, EphemeralPeerEndpoints};
-use crate::domain::{ContractId, CoreError, DeviceId, ErrorCode, PeerReachabilityState};
+use crate::domain::{CoreError, DeviceId, ErrorCode, PeerReachabilityState};
 use crate::identity::{
     extract_peer_cert_fingerprint, extract_peer_cert_pem, DeviceIdentity, IdentityManager,
     PairingSessionManager,
@@ -34,7 +33,7 @@ pub(super) enum FrameAction {
     ReturnOk,
 }
 
-/// Target peer mTLS server handling capability queries, contract negotiation, and source-initiated ingestion (Section 13).
+/// Target peer mTLS server handling pings, Protocol v2 contract handshake, and source-initiated ingestion (ADR-0009).
 #[derive(Clone)]
 pub struct PeerTargetServer {
     target_device_id: DeviceId,
@@ -42,7 +41,6 @@ pub struct PeerTargetServer {
     pub(super) store: PersistenceStore,
     pub(super) identity_mgr: Arc<IdentityManager>,
     pub(super) archive: ArchiveManager,
-    pub(super) capabilities: Arc<RwLock<ReceivingCapabilityManifest>>,
     pub(super) min_free_bytes: u64,
     pub(super) fault_injection: Arc<RwLock<Option<TransferFaultInjection>>>,
     pub(super) active_transfers: Arc<ActiveTransferTracker>,
@@ -60,7 +58,6 @@ impl PeerTargetServer {
         store: PersistenceStore,
         identity_mgr: Arc<IdentityManager>,
         archive: ArchiveManager,
-        capabilities: ReceivingCapabilityManifest,
         min_free_bytes: u64,
     ) -> Self {
         let migration_coordinator = archive.migration_coordinator().clone();
@@ -70,7 +67,6 @@ impl PeerTargetServer {
             store,
             identity_mgr,
             archive,
-            capabilities: Arc::new(RwLock::new(capabilities)),
             min_free_bytes,
             fault_injection: Arc::new(RwLock::new(None)),
             active_transfers: Arc::new(ActiveTransferTracker::new()),
@@ -162,16 +158,6 @@ impl PeerTargetServer {
 
     pub async fn set_fault_injection(&self, fault: Option<TransferFaultInjection>) {
         *self.fault_injection.write().await = fault;
-    }
-
-    pub async fn update_capabilities(
-        &self,
-        new_caps: ReceivingCapabilityManifest,
-    ) -> Result<Vec<ContractId>, CoreError> {
-        *self.capabilities.write().await = new_caps.clone();
-        let cm = ContractManager::new(self.store.clone());
-        cm.revalidate_contracts_against_capabilities(&new_caps)
-            .await
     }
 
     /// Starts an mTLS listener on `bind_addr` (e.g. `127.0.0.1:0`) and returns the bound `SocketAddr` and a join handle.
@@ -310,8 +296,8 @@ impl PeerTargetServer {
             }
 
             let action = match req {
-                PeerRequest::GetCapabilities => {
-                    self.handle_get_capabilities(&mut stream).await?;
+                PeerRequest::Ping => {
+                    self.handle_ping(&mut stream).await?;
                     FrameAction::Continue
                 }
                 PeerRequest::SubmitContractProposal { proposal } => {
@@ -323,35 +309,33 @@ impl PeerTargetServer {
                     .await?;
                     FrameAction::Continue
                 }
-                PeerRequest::FetchContractRevision {
+                PeerRequest::AcceptContract {
+                    protocol_version,
                     contract_id,
-                    revision,
+                    shared_layout_preview,
                 } => {
-                    self.handle_fetch_contract_revision(
+                    self.handle_accept_contract(
                         &mut stream,
                         &authenticated_peer.device_id,
+                        protocol_version,
                         contract_id,
-                        revision,
+                        shared_layout_preview,
                     )
                     .await?;
                     FrameAction::Continue
                 }
-                PeerRequest::NotifyContractState {
-                    contract_id,
-                    revision,
-                    state,
-                } => {
+                PeerRequest::NotifyContractState { contract_id, state } => {
                     self.handle_notify_contract_state(
                         &mut stream,
                         &authenticated_peer.device_id,
                         contract_id,
-                        revision,
                         state,
                     )
                     .await?;
                     FrameAction::Continue
                 }
                 PeerRequest::ReconcileContracts {
+                    protocol_version,
                     contracts,
                     sender_peer_port,
                     direct_link_credentials,
@@ -360,6 +344,7 @@ impl PeerTargetServer {
                         &mut stream,
                         remote_tcp_addr,
                         &authenticated_peer.device_id,
+                        protocol_version,
                         contracts,
                         sender_peer_port,
                         direct_link_credentials,
@@ -368,66 +353,33 @@ impl PeerTargetServer {
                     FrameAction::Continue
                 }
                 PeerRequest::RequestContractRefresh {
+                    protocol_version,
                     refresh_request_id,
                     contract_id,
-                    contract_revision,
-                    contract_digest,
                     missing_items,
                 } => {
                     self.handle_request_contract_refresh(
                         &mut stream,
                         local_identity,
                         &authenticated_peer.device_id,
+                        protocol_version,
                         refresh_request_id,
                         contract_id,
-                        contract_revision,
-                        contract_digest,
                         missing_items,
                     )
                     .await?;
                     FrameAction::Continue
                 }
-                PeerRequest::ConfirmContractRevision {
-                    contract_id,
-                    revision,
-                    confirmed_digest,
-                } => {
-                    self.handle_confirm_contract_revision(
-                        &mut stream,
-                        &authenticated_peer.device_id,
-                        contract_id,
-                        revision,
-                        confirmed_digest,
-                    )
-                    .await?;
-                    FrameAction::Continue
-                }
-                PeerRequest::PushTargetApproval {
-                    completed_document,
-                    target_digest,
-                    ..
-                } => {
-                    self.handle_push_target_approval(
-                        &mut stream,
-                        &authenticated_peer.device_id,
-                        completed_document,
-                        target_digest,
-                    )
-                    .await?;
-                    FrameAction::Continue
-                }
                 PeerRequest::BeginIngestionSession {
+                    protocol_version,
                     contract_id,
-                    contract_revision,
-                    contract_digest,
                 } => {
                     self.handle_begin_ingestion_session(
                         &mut stream,
                         &authenticated_peer.device_id,
                         &mut session,
+                        protocol_version,
                         contract_id,
-                        contract_revision,
-                        contract_digest,
                     )
                     .await?;
                     FrameAction::Continue

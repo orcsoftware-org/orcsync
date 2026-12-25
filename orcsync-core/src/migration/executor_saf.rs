@@ -4,8 +4,8 @@ use super::{
     SAF_MIGRATION_CONCURRENCY,
 };
 use crate::domain::{
-    ArchiveEntryId, CoreError, DurabilityGuarantee, ErrorCode, MigrationItemClassification,
-    MigrationItemState, MigrationJobId, StreamingHasher, TargetNamingPolicy,
+    ArchiveEntryId, CoreError, ErrorCode, MigrationItemClassification, MigrationItemState,
+    MigrationJobId, StreamingHasher, TargetNamingPolicy,
 };
 use crate::persistence::{
     ArchiveEntryRecord, MigratedEntryBatchCommit, MigrationItemRecord, MigrationJobRecord,
@@ -32,7 +32,6 @@ impl MigrationEngine {
         &self,
         job: &mut MigrationJobRecord,
         items: &[MigrationItemRecord],
-        doc: &crate::contracts::ContractDocument,
         cancel: &CancellationFlag,
         removed_rel_paths_by_source_root: &mut BTreeMap<String, Vec<String>>,
         adapter_cache: &mut HashMap<String, Arc<dyn TargetAdapter>>,
@@ -240,11 +239,7 @@ impl MigrationEngine {
                     }
                 };
 
-                let naming_policy = doc
-                    .target_terms
-                    .get(&entry.mapping_id)
-                    .map(|t| t.naming_policy.clone())
-                    .unwrap_or_default();
+                let naming_policy = TargetNamingPolicy::default();
                 let item_owned = item.clone();
                 let cancel_clone = cancel.clone();
                 let sem_clone = sem.clone();
@@ -506,11 +501,10 @@ impl MigrationEngine {
             }
         }
 
-        // Bulk migration guarantees: preserve AtomicVisibility (when supported) + mandatory
-        // ReadBackVerified, while omitting per-file FUSE `fd.sync()` (PowerLossDurable) because
-        // the verified source file stays intact until after the batch SQLite commit.
-        let mut bulk_guarantees = target_adapter.capabilities().guarantees;
-        bulk_guarantees.remove(&DurabilityGuarantee::PowerLossDurable);
+        // Bulk migration skips per-file FUSE `fd.sync()` (durable = false) because the verified
+        // source file stays intact until after the batch SQLite commit, while read-back BLAKE3
+        // verification still runs on every file.
+        let bulk_durable = false;
 
         if !already_verified_at_target {
             let can_try_same_root_move = !force_exdev
@@ -589,7 +583,7 @@ impl MigrationEngine {
                                 &resolved_rel,
                                 item.byte_len,
                                 &item.content_digest,
-                                &bulk_guarantees,
+                                bulk_durable,
                             )
                             .await
                         {
@@ -696,7 +690,7 @@ impl MigrationEngine {
                                 &resolved_rel,
                                 item.byte_len,
                                 &item.content_digest,
-                                &bulk_guarantees,
+                                bulk_durable,
                             )
                             .await
                         {
@@ -961,8 +955,7 @@ impl MigrationEngine {
                     ));
                 }
 
-                let target_guarantees = target_adapter.capabilities().guarantees;
-                let durable = target_guarantees.contains(&DurabilityGuarantee::PowerLossDurable);
+                let durable = target_adapter.capabilities().supports_durable_sync;
                 target_adapter
                     .verify_staging(&staging_id, item.byte_len, &item.content_digest, durable)
                     .await?;
@@ -972,7 +965,7 @@ impl MigrationEngine {
                         &resolved_rel,
                         item.byte_len,
                         &item.content_digest,
-                        &target_guarantees,
+                        durable,
                     )
                     .await?;
             }

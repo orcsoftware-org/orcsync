@@ -334,25 +334,22 @@ mod desktop_impl {
                 {
                     continue;
                 }
-                let Ok(bindings) = agent
+                let Ok(Some((Some(col_id), _))) = agent
                     .store()
-                    .list_contract_local_bindings(&contract.contract_id)
+                    .get_contract_binding(&contract.contract_id)
                     .await
                 else {
                     continue;
                 };
-                for (_, src_col, _) in bindings {
-                    let Some(col_id) = src_col else { continue };
-                    if desired.contains_key(&col_id) {
-                        continue;
-                    }
-                    if let Some(path_str) = agent.local_source_path_for_collection(&col_id).await {
-                        let trimmed = path_str.trim();
-                        if !trimmed.is_empty() && !trimmed.starts_with("content://") {
-                            let pb = PathBuf::from(trimmed);
-                            if pb.is_dir() {
-                                desired.insert(col_id, pb);
-                            }
+                if desired.contains_key(&col_id) {
+                    continue;
+                }
+                if let Some(path_str) = agent.local_source_path_for_collection(&col_id).await {
+                    let trimmed = path_str.trim();
+                    if !trimmed.is_empty() && !trimmed.starts_with("content://") {
+                        let pb = PathBuf::from(trimmed);
+                        if pb.is_dir() {
+                            desired.insert(col_id, pb);
                         }
                     }
                 }

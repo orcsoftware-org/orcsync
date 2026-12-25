@@ -2,20 +2,16 @@
 //! SAF default destination persistence, and POSIX <-> SAF / SAF <-> SAF ADR-0002 migrations.
 
 use async_trait::async_trait;
-use orcsync_core::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, SourceMappingOffer, TargetMappingTerms,
-    CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
-};
+use orcsync_core::contracts::CURRENT_PROTOCOL_VERSION;
 use orcsync_core::domain::{
-    AvailabilityState, ContentDigest, ContractId, ContractState, CoreError, DurabilityGuarantee,
-    ErrorCode, MappingId, MigrationJobStatus, RenameHandlingPolicy, SelectionStartMode,
-    TargetNamingPolicy, TokenId,
+    AvailabilityState, ContentDigest, ContractId, ContractState, CoreError, ErrorCode,
+    MigrationJobStatus, RenameHandlingPolicy, SelectionStartMode, TokenId,
 };
 use orcsync_core::management::{
     AgentInitOptions, ManagementRequest, ManagementResponse, OrcsyncAgent,
 };
 use orcsync_core::observation::ScanAndCaptureOptions;
-use orcsync_core::persistence::PersistenceStore;
+use orcsync_core::persistence::{ContractRecord, PersistenceStore};
 use orcsync_core::platform::{
     AndroidSafTargetAdapter, CancellationFlag, FileCredentialStore, LocalFilesystemTargetAdapter,
     TargetAdapter,
@@ -25,7 +21,7 @@ use orcsync_core::saf_bridge::{
     AndroidSafTargetBridge, SafTargetCheckResult, SafTargetMoveOutcome, SafTargetStatResult,
 };
 use orcsync_core::transfer::PeerTargetServer;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
@@ -355,7 +351,6 @@ async fn adr0003_end_to_end_mtls_receive_into_saf_and_migrations() {
         src_store.clone(),
         src_agent.identity_manager().clone(),
         src_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         0,
     )
     .with_transfer_engine(src_agent.transfer_engine().clone());
@@ -370,7 +365,6 @@ async fn adr0003_end_to_end_mtls_receive_into_saf_and_migrations() {
         tgt_store.clone(),
         tgt_agent.identity_manager().clone(),
         tgt_agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         0,
     )
     .with_migration_coordinator(tgt_agent.migration_coordinator().clone())
@@ -458,39 +452,24 @@ async fn adr0003_end_to_end_mtls_receive_into_saf_and_migrations() {
     };
 
     let cid = ContractId::generate();
-    let mid = MappingId::generate();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: src_id.metadata.device_id.clone(),
-        target_device_id: tgt_id.metadata.device_id.clone(),
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "Linux Photos".to_string(),
-            selection_start_mode: SelectionStartMode::IncludeExisting,
-            rename_policy: RenameHandlingPolicy::CreateNewEntry,
-            include_extensions: vec![],
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let mut src_bind = BTreeMap::new();
-    src_bind.insert(mid.clone(), col_id.clone());
     assert!(matches!(
         exec(
             &src_agent,
             src_tok,
             ManagementRequest::ProposeContract {
-                proposal: proposal.clone(),
-                local_source_bindings: src_bind,
+                contract_id: Some(cid.clone()),
+                target_device_id: tgt_id.metadata.device_id.clone(),
+                source_collection_id: col_id.clone(),
+                label: "Linux Photos".to_string(),
+                selection_start_mode: SelectionStartMode::IncludeExisting,
+                rename_policy: RenameHandlingPolicy::CreateNewEntry,
+                include_extensions: vec![],
+                max_file_bytes: None,
+                expires_at: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
     assert!(matches!(
         exec(
@@ -498,55 +477,31 @@ async fn adr0003_end_to_end_mtls_receive_into_saf_and_migrations() {
             src_tok,
             ManagementRequest::SubmitProposalToPeer {
                 contract_id: cid.clone(),
-                revision: 1,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
-
-    let mut guarantees = BTreeSet::new();
-    guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-    guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-    guarantees.insert(DurabilityGuarantee::ReadBackVerified);
-    let mut terms = BTreeMap::new();
-    terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            max_accepted_file_bytes: None,
-            required_guarantees: guarantees,
-        },
-    );
-    let mut tgt_ep = BTreeMap::new();
-    tgt_ep.insert(mid.clone(), resolved_sub.clone());
-    let mut rules = BTreeMap::new();
-    rules.insert(
-        mid.clone(),
-        RoutingRule {
-            template: "flat/{filename}".to_string(),
-            ..RoutingRule::default()
-        },
-    );
 
     let approve_resp = exec(
         &tgt_agent,
         tgt_tok,
         ManagementRequest::TargetApproveContract {
-            proposal,
-            target_terms: terms,
-            local_target_endpoints: tgt_ep,
-            local_routing_rules: rules,
+            contract_id: cid.clone(),
+            destination_root: Some(resolved_sub.clone()),
+            routing_rule: Some(RoutingRule {
+                template: "flat/{filename}".to_string(),
+                ..RoutingRule::default()
+            }),
             preset_id: None,
             share_layout_preview_with_sender: false,
             collision_policy: None,
+            max_accepted_file_bytes: None,
         },
     )
     .await;
     assert!(
-        matches!(approve_resp, ManagementResponse::ContractRevision(ref r) if r.state == ContractState::Active),
+        matches!(approve_resp, ManagementResponse::Contract(ref r) if r.state == ContractState::Active),
         "Expected auto-activated SAF contract, got {approve_resp:?}"
     );
 
@@ -570,7 +525,6 @@ async fn adr0003_end_to_end_mtls_receive_into_saf_and_migrations() {
         ManagementRequest::RunRemoteIngestion {
             target_addr: String::new(),
             contract_id: cid.clone(),
-            revision: 1,
         },
     )
     .await
@@ -630,6 +584,8 @@ async fn adr0003_end_to_end_mtls_receive_into_saf_and_migrations() {
             }),
             share_layout_preview_with_sender: None,
             collision_policy: None,
+            max_accepted_file_bytes: None,
+            clear_max_accepted_file_bytes: false,
         },
     )
     .await;
@@ -774,20 +730,11 @@ async fn adr0003_saf_readback_corruption_conflict_and_capability_honesty() {
         &check,
     );
     assert!(!adapter.capabilities().migration.supports_same_fs_hardlink_move);
-    assert!(adapter
-        .capabilities()
-        .guarantees
-        .contains(&DurabilityGuarantee::AtomicVisibility));
-    assert!(adapter
-        .capabilities()
-        .guarantees
-        .contains(&DurabilityGuarantee::ReadBackVerified));
+    assert!(adapter.capabilities().supports_atomic_visibility);
+    assert!(adapter.capabilities().supports_durable_sync);
 
     let payload = b"important-photo-bytes-999999";
     let digest = ContentDigest::blake3_from_bytes(payload);
-    let mut req_g = BTreeSet::new();
-    req_g.insert(DurabilityGuarantee::ReadBackVerified);
-    req_g.insert(DurabilityGuarantee::PowerLossDurable);
 
     // 1. Read-back corruption detection aborts publish and deletes corrupt SAF document
     bridge.corrupt_next_write.store(true, Ordering::SeqCst);
@@ -801,7 +748,7 @@ async fn adr0003_saf_readback_corruption_conflict_and_capability_honesty() {
         .await
         .unwrap();
     let err = adapter
-        .publish_staged("stg_corrupt", "dir/pic.jpg", payload.len() as u64, &digest, &req_g)
+        .publish_staged("stg_corrupt", "dir/pic.jpg", payload.len() as u64, &digest, true)
         .await
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::IntegrityFailure);
@@ -812,12 +759,12 @@ async fn adr0003_saf_readback_corruption_conflict_and_capability_honesty() {
 
     // 2. Normal publish succeeds & idempotent republish succeeds
     adapter
-        .publish_staged("stg_corrupt", "dir/pic.jpg", payload.len() as u64, &digest, &req_g)
+        .publish_staged("stg_corrupt", "dir/pic.jpg", payload.len() as u64, &digest, true)
         .await
         .unwrap();
     assert_eq!(tokio::fs::read(saf_dir.join("dir/pic.jpg")).await.unwrap(), payload);
     adapter
-        .publish_staged("stg_corrupt", "dir/pic.jpg", payload.len() as u64, &digest, &req_g)
+        .publish_staged("stg_corrupt", "dir/pic.jpg", payload.len() as u64, &digest, true)
         .await
         .unwrap();
 
@@ -835,7 +782,7 @@ async fn adr0003_saf_readback_corruption_conflict_and_capability_honesty() {
             "dir/pic.jpg",
             other_payload.len() as u64,
             &other_digest,
-            &req_g,
+            true,
         )
         .await
         .unwrap_err();
@@ -853,10 +800,7 @@ async fn adr0003_saf_readback_corruption_conflict_and_capability_honesty() {
         &no_rename_check,
     );
     assert!(
-        !no_rename_adapter
-            .capabilities()
-            .guarantees
-            .contains(&DurabilityGuarantee::AtomicVisibility),
+        !no_rename_adapter.capabilities().supports_atomic_visibility,
         "Must not advertise AtomicVisibility when SAF provider does not support rename"
     );
 
@@ -903,9 +847,6 @@ async fn recover_on_startup_skips_already_committed_saf_entries_and_rebuilds_onl
     let saf_adapter = archive.adapter_for_root(saf_uri).await.unwrap();
     archive.set_default_target_adapter(saf_adapter.clone());
 
-    let mut req_g = BTreeSet::new();
-    req_g.insert(DurabilityGuarantee::ReadBackVerified);
-
     // Publish 20 files with recovery sidecars AND committed SQLite rows.
     let mut records = Vec::new();
     for i in 0..20 {
@@ -919,7 +860,7 @@ async fn recover_on_startup_skips_already_committed_saf_entries_and_rebuilds_onl
             .await
             .unwrap();
         saf_adapter
-            .publish_staged(&stg_id, &rel, payload.len() as u64, &digest, &req_g)
+            .publish_staged(&stg_id, &rel, payload.len() as u64, &digest, true)
             .await
             .unwrap();
         let rec = orcsync_core::platform::DurableRecoveryRecord {
@@ -928,9 +869,6 @@ async fn recover_on_startup_skips_already_committed_saf_entries_and_rebuilds_onl
             delivery_id: format!("del_fast_{i:04}"),
             source_device_id: "dev_src".to_string(),
             contract_id: "ctr_fast".to_string(),
-            contract_revision: 1,
-            contract_digest: digest.clone(),
-            mapping_id: "map_1".to_string(),
             source_relative_path: format!("file_{i}.txt"),
             captured_version_id: format!("cap_fast_{i:04}"),
             routed_relative_path: rel,
@@ -1099,49 +1037,41 @@ async fn android_saf_only_policy_rejects_app_private_and_allows_saf_and_legacy_m
     // 4. Approving an incoming contract without choosing a SAF folder (empty or POSIX) is rejected!
     let my_id = agent.current_identity().await.metadata.device_id;
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_1").unwrap();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: orcsync_core::domain::DeviceId::generate(),
-        target_device_id: my_id,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
+    let now = chrono::Utc::now();
+    store
+        .upsert_contract(&ContractRecord {
+            contract_id: cid.clone(),
+            protocol_version: CURRENT_PROTOCOL_VERSION,
+            source_device_id: orcsync_core::domain::DeviceId::generate(),
+            target_device_id: my_id,
             label: "Laptop Notes".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: vec![],
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let mut terms = BTreeMap::new();
-    terms.insert(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            max_accepted_file_bytes: None,
-            required_guarantees: BTreeSet::new(),
-        },
-    );
+            expires_at: None,
+            state: ContractState::Proposed,
+            source_approved_at: Some(now),
+            target_approved_at: None,
+            activated_at_seq_no: 0,
+            shared_layout_preview: None,
+            updated_at: now,
+            local_alias: None,
+        })
+        .await
+        .unwrap();
 
     let approve_empty = exec(
         &agent,
         tok,
         ManagementRequest::TargetApproveContract {
-            proposal: proposal.clone(),
-            target_terms: terms.clone(),
-            local_target_endpoints: BTreeMap::new(),
-            local_routing_rules: BTreeMap::new(),
+            contract_id: cid.clone(),
+            destination_root: None,
+            routing_rule: None,
             preset_id: None,
             share_layout_preview_with_sender: false,
             collision_policy: None,
+            max_accepted_file_bytes: None,
         },
     )
     .await;
@@ -1150,19 +1080,17 @@ async fn android_saf_only_policy_rejects_app_private_and_allows_saf_and_legacy_m
         "Expected ValidationError approving without SAF folder, got {approve_empty:?}"
     );
 
-    let mut posix_ep = BTreeMap::new();
-    posix_ep.insert(mid.clone(), app_private_archive.to_string_lossy().to_string());
     let approve_posix = exec(
         &agent,
         tok,
         ManagementRequest::TargetApproveContract {
-            proposal: proposal.clone(),
-            target_terms: terms.clone(),
-            local_target_endpoints: posix_ep,
-            local_routing_rules: BTreeMap::new(),
+            contract_id: cid.clone(),
+            destination_root: Some(app_private_archive.to_string_lossy().to_string()),
+            routing_rule: None,
             preset_id: None,
             share_layout_preview_with_sender: false,
             collision_policy: None,
+            max_accepted_file_bytes: None,
         },
     )
     .await;
@@ -1172,24 +1100,22 @@ async fn android_saf_only_policy_rejects_app_private_and_allows_saf_and_legacy_m
     );
 
     // 5. Explicitly choosing a SAF URI succeeds, and attempting to change target back to POSIX fails.
-    let mut saf_ep = BTreeMap::new();
-    saf_ep.insert(mid.clone(), saf_uri.to_string());
     let approve_saf = exec(
         &agent,
         tok,
         ManagementRequest::TargetApproveContract {
-            proposal,
-            target_terms: terms,
-            local_target_endpoints: saf_ep,
-            local_routing_rules: BTreeMap::new(),
+            contract_id: cid.clone(),
+            destination_root: Some(saf_uri.to_string()),
+            routing_rule: None,
             preset_id: None,
             share_layout_preview_with_sender: false,
             collision_policy: None,
+            max_accepted_file_bytes: None,
         },
     )
     .await;
     assert!(
-        matches!(approve_saf, ManagementResponse::ContractRevision(_)),
+        matches!(approve_saf, ManagementResponse::Contract(_)),
         "Expected approval into SAF URI to succeed, got {approve_saf:?}"
     );
 
@@ -1257,42 +1183,24 @@ async fn parallel_batched_posix_to_saf_migration_handles_150_files_and_conflicts
     let my_id = agent.current_identity().await.metadata.device_id;
     let src_id = orcsync_core::domain::DeviceId::generate();
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_1").unwrap();
-    let doc = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: src_id.clone(),
-        target_device_id: my_id,
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
+    let now = chrono::Utc::now();
+    store
+        .upsert_contract(&ContractRecord {
+            contract_id: cid.clone(),
+            protocol_version: CURRENT_PROTOCOL_VERSION,
+            source_device_id: src_id.clone(),
+            target_device_id: my_id,
             label: "SmallFiles".to_string(),
             selection_start_mode: SelectionStartMode::IncludeExisting,
             rename_policy: RenameHandlingPolicy::CreateNewEntry,
             include_extensions: vec![],
             max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-    let doc_json = doc.canonical_json().unwrap();
-    let doc_digest = doc.canonical_digest().unwrap();
-    let now = chrono::Utc::now();
-    store
-        .upsert_contract_revision(&orcsync_core::persistence::StoredContractRevision {
-            contract_id: cid.clone(),
-            revision: 1,
-            source_device_id: src_id.clone(),
-            target_device_id: agent.current_identity().await.metadata.device_id,
+            expires_at: None,
             state: ContractState::Active,
-            document_json: doc_json,
-            document_digest: doc_digest.clone(),
             source_approved_at: Some(now),
             target_approved_at: Some(now),
-            source_confirmed_at: Some(now),
             activated_at_seq_no: 1,
+            shared_layout_preview: None,
             updated_at: now,
             local_alias: None,
         })
@@ -1300,7 +1208,7 @@ async fn parallel_batched_posix_to_saf_migration_handles_150_files_and_conflicts
         .unwrap();
     let legacy_root = app_private_archive.to_string_lossy().to_string();
     store
-        .bind_contract_mapping_local(&cid, &mid, None, Some(&legacy_root))
+        .bind_contract_local(&cid, None, Some(&legacy_root))
         .await
         .unwrap();
     let rule = RoutingRule {
@@ -1308,11 +1216,11 @@ async fn parallel_batched_posix_to_saf_migration_handles_150_files_and_conflicts
         ..RoutingRule::default()
     };
     store
-        .upsert_contract_local_routing_policy(&cid, &mid, None, &rule, false)
+        .upsert_contract_local_routing_policy(&cid, None, &rule, false)
         .await
         .unwrap();
     store
-        .record_storage_policy_history_if_changed(&cid, &mid, &legacy_root, None, &rule)
+        .record_storage_policy_history_if_changed(&cid, &legacy_root, None, &rule)
         .await
         .unwrap();
 
@@ -1334,9 +1242,6 @@ async fn parallel_batched_posix_to_saf_migration_handles_150_files_and_conflicts
             delivery_id: format!("del_bulk_{i:04}"),
             source_device_id: src_id.as_str().to_string(),
             contract_id: cid.as_str().to_string(),
-            contract_revision: 1,
-            contract_digest: doc_digest.clone(),
-            mapping_id: mid.as_str().to_string(),
             source_relative_path: format!("file_{i:04}.txt"),
             captured_version_id: format!("cap_bulk_{i:04}"),
             routed_relative_path: rel,

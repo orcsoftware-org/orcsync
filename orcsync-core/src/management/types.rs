@@ -1,11 +1,9 @@
-use crate::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, TargetMappingTerms, TargetOperationalStatus,
-};
 use crate::discovery::DiscoveryRunSummary;
 use crate::domain::{
-    ArchiveEntryId, CollectionId, ContentDigest, ContractId, ContractState, CoreError, DeviceId,
-    ExtractedMetadata, MappingId, NetworkTransportKind, SchedulePolicy, SchedulerConfig,
-    SchedulerStatusSummary, SpoolObjectId, TargetNamingPolicy, TargetPlatform, TokenId,
+    ArchiveEntryId, CollectionId, CollisionPolicy, ContentDigest, ContractId, ContractState,
+    CoreError, DeviceId, ExtractedMetadata, NetworkTransportKind, RenameHandlingPolicy,
+    SchedulePolicy, SchedulerConfig, SchedulerStatusSummary, SelectionStartMode, SpoolObjectId,
+    TargetPlatform, TokenId,
 };
 use crate::identity::{
     PairingOffer, PairingOfferV2, PendingPairingRequest, PendingPairingStatus,
@@ -17,9 +15,9 @@ use crate::migration::{
 use crate::observation::{ScanAndCaptureOptions, ScanSummary};
 use crate::persistence::{
     ArchiveEntryRecord, AuditEventRecord, ContractLocalRoutingPolicyRecord,
-    ContractProgressSummary, ContractRefreshItemRecord, ContractRefreshRequestRecord,
-    DeliveryRecord, FileTypeMappingRecord, IndexedFileRecord, OrganizationPresetRecord,
-    StoredContractRevision, TrustedPeerRecord,
+    ContractProgressSummary, ContractRecord, ContractRefreshItemRecord,
+    ContractRefreshRequestRecord, DeliveryRecord, FileTypeMappingRecord, IndexedFileRecord,
+    OrganizationPresetRecord, TrustedPeerRecord,
 };
 use crate::platform::PeerDiscoveryBeacon;
 use crate::routing::{RoutingDecision, RoutingRule};
@@ -27,7 +25,6 @@ use crate::scheduler::PeerReachabilitySnapshot;
 use crate::transfer::{ActiveTransferSnapshot, TransferRunSummary};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
@@ -55,7 +52,6 @@ pub struct ContractRefreshStatusSummary {
 #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
 pub struct ReceivedDestinationSummary {
     pub contract_id: ContractId,
-    pub contract_revision: u64,
     pub sync_name: String,
     pub source_device_id: DeviceId,
     pub source_device_name: String,
@@ -190,21 +186,15 @@ pub enum ManagementRequest {
     ListIndexedFiles {
         collection_id: CollectionId,
     },
-    QueryPeerCapabilities {
+    PingPeer {
         peer_device_id: DeviceId,
     },
     ListContracts,
     SubmitProposalToPeer {
         contract_id: ContractId,
-        revision: u64,
-    },
-    SyncAndConfirmContractWithPeer {
-        contract_id: ContractId,
-        revision: u64,
     },
     PreviewRouting {
         rule: RoutingRule,
-        naming_policy: TargetNamingPolicy,
         source_relative_path: String,
         content_digest: ContentDigest,
         metadata: ExtractedMetadata,
@@ -268,53 +258,60 @@ pub enum ManagementRequest {
         #[serde(default)]
         share_layout_preview_with_sender: Option<bool>,
         #[serde(default)]
-        collision_policy: Option<crate::domain::CollisionPolicy>,
+        collision_policy: Option<CollisionPolicy>,
+        #[serde(default)]
+        max_accepted_file_bytes: Option<u64>,
+        #[serde(default)]
+        clear_max_accepted_file_bytes: bool,
     },
     ProposeContract {
-        proposal: ContractDocument,
-        local_source_bindings: BTreeMap<MappingId, CollectionId>,
+        #[serde(default)]
+        contract_id: Option<ContractId>,
+        target_device_id: DeviceId,
+        source_collection_id: CollectionId,
+        label: String,
+        #[serde(default)]
+        selection_start_mode: SelectionStartMode,
+        #[serde(default)]
+        rename_policy: RenameHandlingPolicy,
+        #[serde(default)]
+        include_extensions: Vec<String>,
+        #[serde(default)]
+        max_file_bytes: Option<u64>,
+        #[serde(default)]
+        expires_at: Option<DateTime<Utc>>,
     },
     TargetApproveContract {
-        proposal: ContractDocument,
-        target_terms: BTreeMap<MappingId, TargetMappingTerms>,
-        local_target_endpoints: BTreeMap<MappingId, String>,
+        contract_id: ContractId,
         #[serde(default)]
-        local_routing_rules: BTreeMap<MappingId, RoutingRule>,
+        destination_root: Option<String>,
+        #[serde(default)]
+        routing_rule: Option<RoutingRule>,
         #[serde(default)]
         preset_id: Option<String>,
         #[serde(default)]
         share_layout_preview_with_sender: bool,
         #[serde(default)]
-        collision_policy: Option<crate::domain::CollisionPolicy>,
+        collision_policy: Option<CollisionPolicy>,
+        #[serde(default)]
+        max_accepted_file_bytes: Option<u64>,
     },
     TargetRejectContract {
-        proposal: ContractDocument,
-        reason: String,
-    },
-    SourceConfirmContract {
-        completed_doc: ContractDocument,
-        expected_target_digest: ContentDigest,
-    },
-    TargetActivateConfirmedContract {
         contract_id: ContractId,
-        revision: u64,
-        confirmed_digest: ContentDigest,
+        #[serde(default)]
+        reason: String,
     },
     PauseContract {
         contract_id: ContractId,
-        revision: u64,
     },
     ResumeContract {
         contract_id: ContractId,
-        revision: u64,
     },
     RevokeContract {
         contract_id: ContractId,
-        revision: u64,
     },
     DeleteContract {
         contract_id: ContractId,
-        revision: u64,
     },
     ReconcilePeerContracts {
         peer_device_id: Option<DeviceId>,
@@ -336,20 +333,16 @@ pub enum ManagementRequest {
     },
     RunLocalIngestion {
         contract_id: ContractId,
-        revision: u64,
     },
     RunRemoteIngestion {
         target_addr: String,
         contract_id: ContractId,
-        revision: u64,
     },
     GetContractProgress {
         contract_id: ContractId,
-        revision: u64,
     },
     ListDeliveries {
         contract_id: ContractId,
-        revision: u64,
     },
     ListArchiveCatalog,
     QueryReceivedDestinationSummaries,
@@ -388,10 +381,6 @@ pub enum ManagementRequest {
         contract_id: ContractId,
         #[serde(default)]
         archive_entry_ids: Option<Vec<ArchiveEntryId>>,
-    },
-    FetchPeerContractRevision {
-        contract_id: ContractId,
-        revision: u64,
     },
     GetContractBindings {
         contract_id: ContractId,
@@ -498,7 +487,6 @@ pub enum ManagementRequest {
     },
     TriggerSyncNow {
         contract_id: ContractId,
-        revision: u64,
         #[serde(default)]
         await_completion: bool,
     },
@@ -579,13 +567,14 @@ pub enum ManagementResponse {
     IndexedFiles {
         items: Vec<IndexedFileRecord>,
     },
-    PeerCapabilities {
-        target_device_id: DeviceId,
-        manifest: ReceivingCapabilityManifest,
-        operational_status: TargetOperationalStatus,
+    PeerPong {
+        peer_device_id: DeviceId,
+        protocol_version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        available_capacity_bytes: Option<u64>,
     },
     Contracts {
-        items: Vec<StoredContractRevision>,
+        items: Vec<ContractRecord>,
     },
     RoutingPreview(RoutingDecision),
     FileTypeMappings {
@@ -605,11 +594,12 @@ pub enum ManagementResponse {
     ContractLocalPolicy {
         contract_id: ContractId,
         destination_root: Option<String>,
-        policies: Vec<ContractLocalRoutingPolicyRecord>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        policy: Option<ContractLocalRoutingPolicyRecord>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         migration: Option<ContractMigrationStatusSummary>,
     },
-    ContractRevision(StoredContractRevision),
+    Contract(ContractRecord),
     ScanCompleted(ScanSummary),
     TransferCompleted(TransferRunSummary),
     ContractProgress(ContractProgressSummary),
@@ -645,19 +635,12 @@ pub enum ManagementResponse {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         local_alias: Option<String>,
     },
-    PeerContractRevision {
-        contract_id: ContractId,
-        revision: u64,
-        state: ContractState,
-        document: ContractDocument,
-        digest: ContentDigest,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        shared_layout_preview: Option<String>,
-    },
     ContractBindings {
         contract_id: ContractId,
-        source_bindings: BTreeMap<MappingId, CollectionId>,
-        target_endpoints: BTreeMap<MappingId, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_collection_id: Option<CollectionId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_endpoint: Option<String>,
     },
     ContractTargetRootUpdated {
         contract_id: ContractId,
@@ -690,7 +673,6 @@ pub enum ManagementResponse {
     },
     ContractDeleted {
         contract_id: ContractId,
-        revision: u64,
     },
     ContractsReconciled {
         peers_contacted: usize,
@@ -773,7 +755,6 @@ pub enum ManagementResponse {
     },
     SyncTriggered {
         contract_id: ContractId,
-        revision: u64,
         already_running: bool,
     },
     SyncAllTriggered {
@@ -801,7 +782,7 @@ pub(super) fn required_scope_for_request(req: &ManagementRequest) -> &'static st
         | ManagementRequest::QueryReceivedDestinationSummaries
         | ManagementRequest::QueryAuditEvents { .. }
         | ManagementRequest::GetRecentLogs { .. }
-        | ManagementRequest::FetchPeerContractRevision { .. }
+        | ManagementRequest::PingPeer { .. }
         | ManagementRequest::GetContractBindings { .. }
         | ManagementRequest::ListPendingPairingRequests
         | ManagementRequest::GetActiveTransfers

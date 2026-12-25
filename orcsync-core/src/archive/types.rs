@@ -1,11 +1,11 @@
 use crate::domain::{
-    ArchiveEntryId, ContentDigest, ContractId, DeliveryId, DeviceId, ExtractedMetadata, MappingId,
+    ArchiveEntryId, ContentDigest, ContractId, DeliveryId, DeviceId, ExtractedMetadata,
     RefreshRequestId, VersionId,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-pub const RECOVERY_RECORD_SCHEMA_VERSION: u32 = 3;
+pub const RECOVERY_RECORD_SCHEMA_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliveryManifestOffer {
@@ -13,9 +13,6 @@ pub struct DeliveryManifestOffer {
     pub captured_version_id: VersionId,
     pub source_device_id: DeviceId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
-    pub mapping_id: MappingId,
     pub source_relative_path: String,
     pub byte_len: u64,
     pub content_digest: ContentDigest,
@@ -63,8 +60,6 @@ pub struct CommitAcknowledgement {
     pub delivery_id: DeliveryId,
     pub archive_entry_id: ArchiveEntryId,
     pub contract_id: ContractId,
-    pub contract_revision: u64,
-    pub contract_digest: ContentDigest,
     pub routed_relative_path: String,
     pub content_digest: ContentDigest,
     pub committed_at: chrono::DateTime<Utc>,

@@ -4,8 +4,7 @@ use super::traits::{
 };
 use super::{validate_relative_logical_path, RESERVED_INTERNAL_NAMESPACE};
 use crate::domain::{
-    ContentDigest, CoreError, DurabilityGuarantee, ErrorCode, StreamingHasher, TargetNamingPolicy,
-    TargetPlatform,
+    ContentDigest, CoreError, ErrorCode, StreamingHasher, TargetNamingPolicy, TargetPlatform,
 };
 use async_trait::async_trait;
 use std::collections::BTreeSet;
@@ -33,14 +32,11 @@ impl LocalFilesystemTargetAdapter {
     }
 
     pub fn with_default_desktop_capabilities(root: impl Into<PathBuf>) -> Self {
-        let mut guarantees = BTreeSet::new();
-        guarantees.insert(DurabilityGuarantee::AtomicVisibility);
-        guarantees.insert(DurabilityGuarantee::PowerLossDurable);
-        guarantees.insert(DurabilityGuarantee::ReadBackVerified);
         Self::new(
             root,
             TargetCapabilities {
-                guarantees,
+                supports_atomic_visibility: true,
+                supports_durable_sync: true,
                 naming_policy: TargetNamingPolicy::default(),
                 supports_resumable_staging: true,
                 platform: TargetPlatform::current(),
@@ -706,7 +702,7 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         routed_relative_path: &str,
         expected_len: u64,
         expected_digest: &ContentDigest,
-        required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        durable: bool,
     ) -> Result<(), CoreError> {
         if *self.fault_point.read().await
             == Some(PublicationFaultPoint::FailAfterRecoveryRecordBeforeRename)
@@ -716,7 +712,6 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
                 "Simulated crash after recovery record write before file publication",
             ));
         }
-        self.verify_guarantees(required_guarantees)?;
         let final_path = self.resolve_publish_path(routed_relative_path)?;
         let parent_dir = final_path.parent().ok_or_else(|| {
             CoreError::new(
@@ -743,7 +738,6 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         }
 
         let staging_path = self.staging_file_path(staging_id)?;
-        let durable = required_guarantees.contains(&DurabilityGuarantee::PowerLossDurable);
         // `verify_staging` (including fsync when durable) already ran in state transition 1
         // before entering `Publishing`; check exact length here to avoid hashing the file twice.
         let staged_len = tokio::fs::metadata(&staging_path).await?.len();
@@ -763,16 +757,14 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
             sync_directory_if_supported(parent_dir).await?;
         }
 
-        if required_guarantees.contains(&DurabilityGuarantee::ReadBackVerified) {
-            if !self
-                .verify_published(routed_relative_path, expected_len, expected_digest)
-                .await?
-            {
-                return Err(CoreError::new(
-                    ErrorCode::IntegrityFailure,
-                    "Post-publication read-back verification failed",
-                ));
-            }
+        if !self
+            .verify_published(routed_relative_path, expected_len, expected_digest)
+            .await?
+        {
+            return Err(CoreError::new(
+                ErrorCode::IntegrityFailure,
+                "Post-publication read-back verification failed",
+            ));
         }
 
         if *self.fault_point.read().await
@@ -793,9 +785,8 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         routed_relative_path: &str,
         expected_len: u64,
         expected_digest: &ContentDigest,
-        required_guarantees: &BTreeSet<DurabilityGuarantee>,
+        durable: bool,
     ) -> Result<(), CoreError> {
-        self.verify_guarantees(required_guarantees)?;
         let final_path = self.resolve_publish_path(routed_relative_path)?;
         let parent_dir = final_path.parent().ok_or_else(|| {
             CoreError::new(
@@ -806,7 +797,6 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         tokio::fs::create_dir_all(parent_dir).await?;
 
         let staging_path = self.staging_file_path(staging_id)?;
-        let durable = required_guarantees.contains(&DurabilityGuarantee::PowerLossDurable);
         let staged_len = tokio::fs::metadata(&staging_path).await?.len();
         if staged_len != expected_len {
             return Err(CoreError::new(
@@ -821,10 +811,9 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         if durable {
             sync_directory_if_supported(parent_dir).await?;
         }
-        if required_guarantees.contains(&DurabilityGuarantee::ReadBackVerified)
-            && !self
-                .verify_published(routed_relative_path, expected_len, expected_digest)
-                .await?
+        if !self
+            .verify_published(routed_relative_path, expected_len, expected_digest)
+            .await?
         {
             return Err(CoreError::new(
                 ErrorCode::IntegrityFailure,

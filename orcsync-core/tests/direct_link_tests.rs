@@ -1,7 +1,6 @@
 mod common;
 
 use common::{exec_cmd, setup_agent};
-use orcsync_core::contracts::ReceivingCapabilityManifest;
 use orcsync_core::discovery::{
     is_wifi_direct_ipv4, process_incoming_discovery_datagram_with_ephemeral, DiscoveryPacket,
     DiscoveryPacketKind,
@@ -36,7 +35,6 @@ async fn ephemeral_endpoint_overrides_sqlite_and_reverts_cleanly() {
         agent_b.store().clone(),
         agent_b.identity_manager().clone(),
         agent_b.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
     .with_ephemeral_peer_endpoints(agent_b.ephemeral_peer_endpoints().clone());
@@ -116,20 +114,20 @@ async fn ephemeral_endpoint_overrides_sqlite_and_reverts_cleanly() {
         .unwrap();
     assert_eq!(stored_b.endpoint_addr.as_deref(), Some(stale_home_wifi.as_str()));
 
-    // QueryPeerCapabilities MUST succeed using the ephemeral endpoint override
+    // PingPeer MUST succeed using the ephemeral endpoint override
     match exec_cmd(
         &agent_a,
         &token_a,
-        ManagementRequest::QueryPeerCapabilities {
+        ManagementRequest::PingPeer {
             peer_device_id: id_b.metadata.device_id.clone(),
         },
     )
     .await
     {
-        ManagementResponse::PeerCapabilities {
-            target_device_id, ..
-        } => assert_eq!(target_device_id, id_b.metadata.device_id),
-        other => panic!("expected PeerCapabilities via ephemeral endpoint, got {other:?}"),
+        ManagementResponse::PeerPong {
+            peer_device_id, ..
+        } => assert_eq!(peer_device_id, id_b.metadata.device_id),
+        other => panic!("expected PeerPong via ephemeral endpoint, got {other:?}"),
     }
 
     // Clear ephemeral endpoint -> reverts cleanly to persisted SQLite address
@@ -743,7 +741,6 @@ async fn reconcile_contracts_exchanges_direct_link_credentials_bidirectionally_a
         agent_a.store().clone(),
         agent_a.identity_manager().clone(),
         agent_a.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024 * 1024,
     )
     .with_ephemeral_peer_endpoints(agent_a.ephemeral_peer_endpoints().clone());

@@ -9,7 +9,7 @@ pub use types::{
     RECOVERY_RECORD_SCHEMA_VERSION,
 };
 
-use crate::domain::{ContractId, CoreError, DeviceId, ErrorCode, MappingId};
+use crate::domain::{ContractId, CoreError, DeviceId, ErrorCode};
 use crate::migration::MigrationCoordinator;
 use crate::persistence::PersistenceStore;
 use crate::platform::{AndroidSafTargetAdapter, LocalFilesystemTargetAdapter, TargetAdapter};
@@ -207,18 +207,13 @@ impl ArchiveManager {
         &self.commit_revocation_gate
     }
 
-    /// Resolves the target adapter for a contract mapping's private local destination binding.
+    /// Resolves the target adapter for a contract's private local destination binding.
     /// Falls back to the default `target_adapter` when unset or `"default_archive"`.
-    pub(super) async fn resolve_target_adapter_for_mapping(
+    pub(super) async fn resolve_target_adapter_for_contract(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
     ) -> Result<Arc<dyn TargetAdapter>, CoreError> {
-        if let Some((_, Some(endpoint))) = self
-            .store
-            .get_contract_mapping_binding(contract_id, mapping_id)
-            .await?
-        {
+        if let Some((_, Some(endpoint))) = self.store.get_contract_binding(contract_id).await? {
             let trimmed = endpoint.trim();
             if !trimmed.is_empty()
                 && trimmed != "default_archive"

@@ -13,7 +13,7 @@ pub use types::{
 
 use crate::archive::{ArchiveManager, RECOVERY_RECORD_SCHEMA_VERSION};
 use crate::domain::{
-    ContentDigest, ContractId, CoreError, ErrorCode, MappingId, MigrationJobId, MigrationJobStatus,
+    ContentDigest, ContractId, CoreError, ErrorCode, MigrationJobId, MigrationJobStatus,
 };
 use crate::management::{CoreEventPayload, EventHub};
 use crate::persistence::{ArchiveEntryRecord, PersistenceStore};
@@ -125,16 +125,12 @@ impl MigrationEngine {
         }
     }
 
-    /// Resolves the active concrete destination root for `(contract_id, mapping_id)` from bindings.
+    /// Resolves the active concrete destination root for `contract_id` from bindings.
     pub async fn resolve_active_destination_root(
         &self,
         contract_id: &ContractId,
-        mapping_id: &MappingId,
     ) -> Result<String, CoreError> {
-        let binding = self
-            .store
-            .get_contract_mapping_binding(contract_id, mapping_id)
-            .await?;
+        let binding = self.store.get_contract_binding(contract_id).await?;
         let raw = binding.and_then(|(_, ep)| ep);
         Ok(self.resolve_concrete_root_str(raw.as_deref()))
     }
@@ -291,9 +287,6 @@ pub(super) fn build_v2_recovery_record(
         delivery_id: entry.delivery_id.as_str().to_string(),
         source_device_id: entry.source_device_id.as_str().to_string(),
         contract_id: entry.contract_id.as_str().to_string(),
-        contract_revision: entry.contract_revision,
-        contract_digest: entry.contract_digest.clone(),
-        mapping_id: entry.mapping_id.as_str().to_string(),
         source_relative_path: entry.source_relative_path.clone(),
         captured_version_id: entry.captured_version_id.as_str().to_string(),
         routed_relative_path: routed_relative_path.to_string(),

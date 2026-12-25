@@ -59,6 +59,54 @@ pub struct BackupOrganizationPresetRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupContractRow {
+    pub contract_id: String,
+    pub protocol_version: i64,
+    pub source_device_id: String,
+    pub target_device_id: String,
+    pub label: String,
+    pub selection_start_mode: String,
+    pub rename_policy: String,
+    pub include_extensions_json: String,
+    pub max_file_bytes: Option<i64>,
+    pub expires_at: Option<String>,
+    pub state: String,
+    pub source_approved_at: Option<String>,
+    pub target_approved_at: Option<String>,
+    pub activated_at_seq_no: i64,
+    pub shared_layout_preview: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupContractBindingRow {
+    pub contract_id: String,
+    pub source_collection_id: Option<String>,
+    pub target_endpoint_id: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupContractLocalPolicyRow {
+    pub contract_id: String,
+    pub preset_id: Option<String>,
+    pub routing_rule_json: String,
+    pub share_layout_preview_with_sender: i64,
+    pub collision_policy: String,
+    pub max_accepted_file_bytes: Option<i64>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupContractTombstoneV2Row {
+    pub contract_id: String,
+    pub source_device_id: String,
+    pub target_device_id: String,
+    pub terminal_state: String,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupContractRevisionRow {
     pub contract_id: String,
     pub revision: i64,
@@ -322,8 +370,19 @@ pub struct BackupDatabaseSnapshot {
     pub source_collections: Vec<BackupSourceCollectionRow>,
     pub file_type_mappings: Vec<BackupFileTypeMappingRow>,
     pub organization_presets: Vec<BackupOrganizationPresetRow>,
+    #[serde(default)]
+    pub contracts: Vec<BackupContractRow>,
+    #[serde(default)]
+    pub contract_bindings: Vec<BackupContractBindingRow>,
+    #[serde(default)]
+    pub contract_local_policies: Vec<BackupContractLocalPolicyRow>,
+    #[serde(default)]
+    pub contract_tombstones_v2: Vec<BackupContractTombstoneV2Row>,
+    #[serde(default)]
     pub contract_revisions: Vec<BackupContractRevisionRow>,
+    #[serde(default)]
     pub contract_local_bindings: Vec<BackupContractLocalBindingRow>,
+    #[serde(default)]
     pub contract_local_routing_policies: Vec<BackupContractLocalRoutingPolicyRow>,
     #[serde(default)]
     pub contract_aliases: Vec<BackupContractAliasRow>,
@@ -428,6 +487,86 @@ impl PersistenceStore {
             sort_order: r.get("sort_order"),
             created_at: r.get("created_at"),
             updated_at: r.get("updated_at"),
+        })
+        .collect();
+
+        let contracts = sqlx::query(
+            "SELECT contract_id, protocol_version, source_device_id, target_device_id, label,
+                    selection_start_mode, rename_policy, include_extensions_json, max_file_bytes,
+                    expires_at, state, source_approved_at, target_approved_at, activated_at_seq_no,
+                    shared_layout_preview, updated_at
+             FROM contracts ORDER BY contract_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|r| BackupContractRow {
+            contract_id: r.get("contract_id"),
+            protocol_version: r.get("protocol_version"),
+            source_device_id: r.get("source_device_id"),
+            target_device_id: r.get("target_device_id"),
+            label: r.get("label"),
+            selection_start_mode: r.get("selection_start_mode"),
+            rename_policy: r.get("rename_policy"),
+            include_extensions_json: r.get("include_extensions_json"),
+            max_file_bytes: r.get("max_file_bytes"),
+            expires_at: r.get("expires_at"),
+            state: r.get("state"),
+            source_approved_at: r.get("source_approved_at"),
+            target_approved_at: r.get("target_approved_at"),
+            activated_at_seq_no: r.get("activated_at_seq_no"),
+            shared_layout_preview: r.get("shared_layout_preview"),
+            updated_at: r.get("updated_at"),
+        })
+        .collect();
+
+        let contract_bindings = sqlx::query(
+            "SELECT contract_id, source_collection_id, target_endpoint_id, updated_at
+             FROM contract_bindings ORDER BY contract_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|r| BackupContractBindingRow {
+            contract_id: r.get("contract_id"),
+            source_collection_id: r.get("source_collection_id"),
+            target_endpoint_id: r.get("target_endpoint_id"),
+            updated_at: r.get("updated_at"),
+        })
+        .collect();
+
+        let contract_local_policies = sqlx::query(
+            "SELECT contract_id, preset_id, routing_rule_json, share_layout_preview_with_sender,
+                    collision_policy, max_accepted_file_bytes, updated_at
+             FROM contract_local_policies ORDER BY contract_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|r| BackupContractLocalPolicyRow {
+            contract_id: r.get("contract_id"),
+            preset_id: r.get("preset_id"),
+            routing_rule_json: r.get("routing_rule_json"),
+            share_layout_preview_with_sender: r.get("share_layout_preview_with_sender"),
+            collision_policy: r.get("collision_policy"),
+            max_accepted_file_bytes: r.get("max_accepted_file_bytes"),
+            updated_at: r.get("updated_at"),
+        })
+        .collect();
+
+        let contract_tombstones_v2 = sqlx::query(
+            "SELECT contract_id, source_device_id, target_device_id, terminal_state, recorded_at
+             FROM contract_tombstones_v2 ORDER BY contract_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|r| BackupContractTombstoneV2Row {
+            contract_id: r.get("contract_id"),
+            source_device_id: r.get("source_device_id"),
+            target_device_id: r.get("target_device_id"),
+            terminal_state: r.get("terminal_state"),
+            recorded_at: r.get("recorded_at"),
         })
         .collect();
 
@@ -805,6 +944,10 @@ impl PersistenceStore {
             source_collections,
             file_type_mappings,
             organization_presets,
+            contracts,
+            contract_bindings,
+            contract_local_policies,
+            contract_tombstones_v2,
             contract_revisions,
             contract_local_bindings,
             contract_local_routing_policies,
@@ -846,6 +989,10 @@ impl PersistenceStore {
             "contract_activation_baseline_state",
             "contract_storage_policy_history",
             "contract_aliases",
+            "contract_local_policies",
+            "contract_bindings",
+            "contracts",
+            "contract_tombstones_v2",
             "contract_local_routing_policies",
             "contract_local_bindings",
             "contract_revisions",
@@ -955,6 +1102,85 @@ impl PersistenceStore {
             .bind(r.sort_order)
             .bind(&r.created_at)
             .bind(&r.updated_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for r in &snapshot.contracts {
+            let activated_seq = if include_history {
+                r.activated_at_seq_no
+            } else {
+                0
+            };
+            sqlx::query(
+                "INSERT INTO contracts (
+                    contract_id, protocol_version, source_device_id, target_device_id, label,
+                    selection_start_mode, rename_policy, include_extensions_json, max_file_bytes,
+                    expires_at, state, source_approved_at, target_approved_at, activated_at_seq_no,
+                    shared_layout_preview, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&r.contract_id)
+            .bind(r.protocol_version)
+            .bind(&r.source_device_id)
+            .bind(&r.target_device_id)
+            .bind(&r.label)
+            .bind(&r.selection_start_mode)
+            .bind(&r.rename_policy)
+            .bind(&r.include_extensions_json)
+            .bind(r.max_file_bytes)
+            .bind(&r.expires_at)
+            .bind(&r.state)
+            .bind(&r.source_approved_at)
+            .bind(&r.target_approved_at)
+            .bind(activated_seq)
+            .bind(&r.shared_layout_preview)
+            .bind(&r.updated_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for r in &snapshot.contract_bindings {
+            sqlx::query(
+                "INSERT INTO contract_bindings (contract_id, source_collection_id, target_endpoint_id, updated_at)
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(&r.contract_id)
+            .bind(&r.source_collection_id)
+            .bind(&r.target_endpoint_id)
+            .bind(&r.updated_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for r in &snapshot.contract_local_policies {
+            sqlx::query(
+                "INSERT INTO contract_local_policies (
+                    contract_id, preset_id, routing_rule_json, share_layout_preview_with_sender,
+                    collision_policy, max_accepted_file_bytes, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&r.contract_id)
+            .bind(&r.preset_id)
+            .bind(&r.routing_rule_json)
+            .bind(r.share_layout_preview_with_sender)
+            .bind(&r.collision_policy)
+            .bind(r.max_accepted_file_bytes)
+            .bind(&r.updated_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for r in &snapshot.contract_tombstones_v2 {
+            sqlx::query(
+                "INSERT INTO contract_tombstones_v2 (contract_id, source_device_id, target_device_id, terminal_state, recorded_at)
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&r.contract_id)
+            .bind(&r.source_device_id)
+            .bind(&r.target_device_id)
+            .bind(&r.terminal_state)
+            .bind(&r.recorded_at)
             .execute(&mut *tx)
             .await?;
         }

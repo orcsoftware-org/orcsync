@@ -5,19 +5,13 @@
 mod common;
 
 use common::{exec_cmd, keep_folders_rule, setup_agent};
-use orcsync_core::contracts::{
-    ContractDocument, ReceivingCapabilityManifest, SourceMappingOffer, TargetMappingTerms,
-    CURRENT_CONTRACT_SCHEMA_VERSION, CURRENT_PROTOCOL_VERSION,
-};
 use orcsync_core::domain::{
-    CollectionId, ContractId, DeviceId, DurabilityGuarantee, MappingId, RenameHandlingPolicy,
-    SchedulerConfig, SelectionStartMode, TargetNamingPolicy,
+    CollectionId, ContractId, DeviceId, RenameHandlingPolicy, SchedulerConfig, SelectionStartMode,
 };
 use orcsync_core::management::{ManagementRequest, ManagementResponse, OrcsyncAgent};
 use orcsync_core::observation::ScanAndCaptureOptions;
 use orcsync_core::platform::{CancellationFlag, LocalFilesystemSourceAdapter};
 use orcsync_core::transfer::PeerTargetServer;
-use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
@@ -34,7 +28,6 @@ async fn spawn_peer_server(
         agent.store().clone(),
         agent.identity_manager().clone(),
         agent.archive_manager().clone(),
-        ReceivingCapabilityManifest::default(),
         1024,
     )
     .with_active_transfers(agent.active_transfers().clone())
@@ -130,38 +123,24 @@ async fn pair_and_activate_with_mode(
     };
 
     let cid = ContractId::generate();
-    let mid = MappingId::new("map_1").unwrap();
-    let proposal = ContractDocument {
-        schema_version: CURRENT_CONTRACT_SCHEMA_VERSION,
-        protocol_version: CURRENT_PROTOCOL_VERSION,
-        contract_id: cid.clone(),
-        revision: 1,
-        source_device_id: agent_a.current_identity().await.metadata.device_id,
-        target_device_id: id_b.metadata.device_id.clone(),
-        expires_at: None,
-        source_mappings: vec![SourceMappingOffer {
-            mapping_id: mid.clone(),
-            label: "WatchedFolder".to_string(),
-            selection_start_mode: start_mode,
-            rename_policy: RenameHandlingPolicy::RenameExisting,
-            include_extensions: Vec::new(),
-            max_file_bytes: None,
-            offered_metadata_fields: vec!["fs.mtime".to_string()],
-        }],
-        target_terms: BTreeMap::new(),
-    };
-
     assert!(matches!(
         exec_cmd(
             agent_a,
             tok_a,
             ManagementRequest::ProposeContract {
-                proposal: proposal.clone(),
-                local_source_bindings: BTreeMap::from([(mid.clone(), col_id.clone())]),
+                contract_id: Some(cid.clone()),
+                target_device_id: id_b.metadata.device_id.clone(),
+                source_collection_id: col_id.clone(),
+                label: "WatchedFolder".to_string(),
+                selection_start_mode: start_mode,
+                rename_policy: RenameHandlingPolicy::RenameExisting,
+                include_extensions: Vec::new(),
+                max_file_bytes: None,
+                expires_at: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
     assert!(matches!(
         exec_cmd(
@@ -169,54 +148,38 @@ async fn pair_and_activate_with_mode(
             tok_a,
             ManagementRequest::SubmitProposalToPeer {
                 contract_id: cid.clone(),
-                revision: 1,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
-
-    let target_terms = BTreeMap::from([(
-        mid.clone(),
-        TargetMappingTerms {
-            mapping_id: mid.clone(),
-            routing_rule: None,
-            naming_policy: TargetNamingPolicy::default(),
-            required_guarantees: BTreeSet::from([DurabilityGuarantee::AtomicVisibility]),
-            max_accepted_file_bytes: None,
-        },
-    )]);
     assert!(matches!(
         exec_cmd(
             agent_b,
             tok_b,
             ManagementRequest::TargetApproveContract {
-                proposal,
-                target_terms,
-                local_target_endpoints: BTreeMap::from([(
-                    mid.clone(),
-                    dst_dir.to_string_lossy().to_string(),
-                )]),
-                local_routing_rules: BTreeMap::from([(mid.clone(), keep_folders_rule())]),
+                contract_id: cid.clone(),
+                destination_root: Some(dst_dir.to_string_lossy().to_string()),
+                routing_rule: Some(keep_folders_rule()),
                 preset_id: None,
                 share_layout_preview_with_sender: false,
                 collision_policy: None,
+                max_accepted_file_bytes: None,
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
     assert!(matches!(
         exec_cmd(
             agent_a,
             tok_a,
-            ManagementRequest::SyncAndConfirmContractWithPeer {
-                contract_id: cid.clone(),
-                revision: 1,
+            ManagementRequest::ReconcilePeerContracts {
+                peer_device_id: Some(id_b.metadata.device_id.clone()),
             },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::ContractsReconciled { .. }
     ));
 
     (cid, col_id, id_b.metadata.device_id)
@@ -349,13 +312,10 @@ async fn os_watcher_syncs_burst_promptly_ignores_internal_and_detaches_on_pause(
         exec_cmd(
             &agent_a,
             &tok_a,
-            ManagementRequest::PauseContract {
-                contract_id: cid,
-                revision: 1,
-            },
+            ManagementRequest::PauseContract { contract_id: cid },
         )
         .await,
-        ManagementResponse::ContractRevision(_)
+        ManagementResponse::Contract(_)
     ));
 
     let detach_deadline = tokio::time::Instant::now() + Duration::from_secs(4);

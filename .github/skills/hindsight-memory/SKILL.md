@@ -1,6 +1,6 @@
 ---
 name: hindsight-memory
-description: 'Install and run self-hosted Hindsight AI (hindsight.ai) via Docker and use persistent project memory before and after coding tasks. Use BEFORE starting any non-trivial task to recall past decisions, conventions, gotchas, and context from Hindsight; use AFTER finishing work to retain learnings, outcomes, bug root causes, and preferences; and use whenever setting up, starting, configuring, or troubleshooting the Hindsight Docker container, CLI, or REST API.'
+description: 'ALWAYS invoke at the start and end of every new engineering task (features, bug fixes, refactors, plans, ADRs, architecture reviews, build/CI debugging). BEFORE starting work, recall past Orcsync decisions, conventions, gotchas, and context from persistent Hindsight memory; AFTER finishing work, retain outcomes, bug root causes, design trade-offs, and user preferences. Also covers Hindsight Docker setup and REST/CLI troubleshooting.'
 ---
 
 # Hindsight AI Project Memory (`orcsync`)

@@ -8,6 +8,11 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ### [Unreleased]
 
+- **Protocol v2 simplified contracts & 2-step handshake (`orcsync-core`, `orcsync-app`, `spec/contracts` — ADR-0009)**:
+  - Replaced the 9-state bilateral contract negotiation engine (`ContractDocument`, `MappingId`, contract revisions, `ReceivingCapabilityManifest`, `TargetMappingTerms`, RFC 8785 JCS canonical hashing, `NeedsConfirmation`/`TargetApproved`/`SuspendedCapabilityLoss`/`Expired` states) with flat 1:1 Protocol v2 contracts (`ContractProposal` / `ContractRecord`) and a 5-state lifecycle (`Proposed`, `Active`, `Paused`, `Rejected`, `Revoked`) with lazy expiry via `expires_at`.
+  - Replaced the 3-step handshake and capability RPCs with a 2-step 1-RT handshake (`ProposeContract` → `AcceptContract`), lightweight `Ping`/`Pong` peer reachability (`ManagementRequest::PingPeer`), and single-pass `ReconcileContracts` (handling offline-target proposal re-delivery, offline-source auto-activation, and opt-in `shared_layout_preview` propagation).
+  - Moved receiver-side `max_accepted_file_bytes` into private `contract_local_policies` enforced per-file via `ManifestAdmissionOutcome::Rejected` without bilateral renegotiation or batch aborts.
+  - Added append-only SQLite Migration v12 (`0012_protocol_v2_flat_contracts`: `contracts`, `contract_bindings`, `contract_local_policies`, `contract_tombstones_v2`) preserving existing v1–v11 data with zero loss, regenerated ADR-0004 Dart DTOs & `OrcsyncApiClient`, and removed legacy confirmation UI flows from `orcsync-app` (~4,100 net lines removed across core + app).
 - **Zero-behavior-change core & Flutter maintainability refactorings (`orcsync-core`, `orcsync-app`)**:
   - Decomposed the remaining Rust complexity hotspots into focused submodules: `orcsync-core/src/routing/` (`mod.rs`, `template.rs`, `naming.rs`, `tests.rs`), `orcsync-core/src/archive/` (`mod.rs`, `types.rs`, `collision.rs`, `admission.rs`, `publish.rs`, `recovery.rs`), and `orcsync-core/src/transfer/server/` (`mod.rs`, `pairing.rs`, `control_plane.rs`, `ingestion.rs`).
   - Dropped 21 pure 1-to-1 Dart DTO wrapper classes from `orcsync-app/lib/models/orcsync_models.dart` (1,456 → 585 lines) in favor of using generated `*Dto` wire types directly with UI helper extensions in `orcsync-app/lib/models/dto_extensions.dart`.

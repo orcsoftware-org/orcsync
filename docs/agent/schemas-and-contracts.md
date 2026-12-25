@@ -6,7 +6,7 @@ Compressed reference of SQLite tables, IPC/mTLS/FFI/Android interfaces, routing 
 
 ## 1. SQLite Schema (`orcsync-core/src/persistence.rs`)
 
-Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`. Migrations are **append-only** (currently **v1–v11**).
+Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`. Migrations are **append-only** (currently **v1–v12**).
 
 | Migration | Tables / Indexes Added | Key Columns & Notes |
 | --- | --- | --- |
@@ -20,7 +20,8 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 | **v8** (`0008_contract_refresh_requests`) | `contract_refresh_requests`, `contract_refresh_items`, plus `refresh_request_id` on `deliveries` and `target_staging_publications` | Durable receiver-initiated Refresh tracking, offline-sender pickup queue, and crash-safe refresh staging (ADR-0002 D5). |
 | **v9** (`0009_from_activation_baselines`) | `contract_activation_baseline_state`, `contract_activation_baselines`, plus `captured_versions.source_change_indicator` | Per-contract metadata-only baseline snapshot for `SelectionStartMode::FromActivation` ("New files only") syncs so unscanned pre-existing files are never captured or sent unless modified after activation. |
 | **v10** (`0010_collision_aliases_provenance_and_feed`) | `sync_feed_events` + `collision_policy` on `contract_local_routing_policies`, `effective_peer_name` on `contract_storage_policy_history`, `entry_state`/`superseded_by_entry_id`/`missing_acknowledged_at`/`provenance_hops_json` on `archive_entries`, `provenance_hops_json` on `deliveries` & `target_staging_publications`, `acknowledged_count` on `migration_jobs`, `local_alias` on `trusted_peers` | Receiver-local collision policies (`add_timestamp` / `rename_and_replace` / `replace`), permanent missing-file acknowledgement, custom peer aliases, multi-hop loop provenance, and persistent cursor-paginated Sync Feed (ADR-0006). |
-| **v11** (`0011_contract_local_alias`) | `contract_aliases` (`contract_id` PK, `local_alias`, `updated_at`) | Device-local custom alias for sync contracts (`SetContractAlias`, joined onto `StoredContractRevision.local_alias` & `ReceivedDestinationSummary.sync_name`). |
+| **v11** (`0011_contract_local_alias`) | `contract_aliases` (`contract_id` PK, `local_alias`, `updated_at`) | Device-local custom alias for sync contracts (`SetContractAlias`, joined onto `ContractRecord.local_alias` & `ReceivedDestinationSummary.sync_name`). |
+| **v12** (`0012_protocol_v2_flat_contracts`) | `contracts` (`contract_id` PK), `contract_bindings` (`contract_id` PK), `contract_local_policies` (`contract_id` PK, adds `max_accepted_file_bytes`), `contract_tombstones_v2` (`contract_id` PK) | Clean-cut ADR-0009 Protocol v2 flat 1:1 contracts (no revisions, no `MappingId`, no `document_json` / JCS digest). Idempotently migrates highest-revision rows from v1–v11 tables while keeping legacy tables untouched. |
 
 ---
 
@@ -33,11 +34,11 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 
 ### Command Groups (`ManagementRequest` variants → `cmd` snake_case)
 - **Diagnostics, Backup & Node**: `get_diagnostics`, `update_display_name`, `query_audit_events`, `get_recent_logs`, `rotate_device_credentials`, `revoke_management_token`, `export_database_backup`, `import_database_backup`, `shutdown_daemon`
-- **Pairing v2 & Peers**: `get_pairing_offer` (legacy), `start_pairing_session_v2`, `cancel_pairing_session_v2`, `list_pending_pairing_requests`, `approve_pending_pairing`, `reject_pending_pairing`, `initiate_qr_pairing_v2`, `initiate_sas_pairing_v2`, `poll_outbound_pairing_v2`, `approve_peer_pairing`, `revoke_peer_trust`, `delete_trusted_peer`, `list_trusted_peers`, `update_peer_endpoint`, `query_peer_capabilities`
+- **Pairing v2 & Peers**: `get_pairing_offer` (legacy), `start_pairing_session_v2`, `cancel_pairing_session_v2`, `list_pending_pairing_requests`, `approve_pending_pairing`, `reject_pending_pairing`, `initiate_qr_pairing_v2`, `initiate_sas_pairing_v2`, `poll_outbound_pairing_v2`, `approve_peer_pairing`, `revoke_peer_trust`, `delete_trusted_peer`, `list_trusted_peers`, `update_peer_endpoint`, `ping_peer`
 - **LAN Discovery**: `discover_lan_peers`, `set_lan_discovery_responder`, `list_discovered_peers`
 - **Source Collections**: `register_local_source_collection`, `list_source_collections`, `list_indexed_files`
 - **File Types & Organization Presets**: `list_file_type_mappings`, `upsert_file_type_mapping`, `delete_file_type_mapping`, `restore_default_file_type_mappings`, `list_organization_presets`, `upsert_organization_preset`, `delete_organization_preset`, `restore_default_organization_presets`, `preview_routing`
-- **Contracts & Local Policies**: `list_contracts`, `propose_contract`, `submit_proposal_to_peer`, `target_approve_contract`, `target_reject_contract`, `source_confirm_contract`, `target_activate_confirmed_contract`, `sync_and_confirm_contract_with_peer`, `fetch_peer_contract_revision`, `get_contract_bindings`, `update_contract_target_root`, `get_contract_local_policy`, `update_contract_local_policy`, `set_contract_alias`, `pause_contract`, `resume_contract`, `revoke_contract`, `delete_contract`, `reconcile_peer_contracts`
+- **Contracts & Local Policies**: `list_contracts`, `propose_contract`, `submit_proposal_to_peer`, `target_approve_contract`, `target_reject_contract`, `get_contract_bindings`, `update_contract_target_root`, `get_contract_local_policy`, `update_contract_local_policy`, `set_contract_alias`, `pause_contract`, `resume_contract`, `revoke_contract`, `delete_contract`, `reconcile_peer_contracts`
 - **Scanning, Transfers & Received Files**: `run_scan_and_capture`, `run_local_ingestion`, `run_remote_ingestion`, `get_active_transfers`, `cancel_active_transfers`, `get_contract_progress`, `list_deliveries`, `list_archive_catalog`, `query_received_destination_summaries`, `export_archive_entry`, `evict_spool_object`
 - **Destination Migration, Sender Refresh & Default Destination (ADR-0002 / ADR-0003)**: `validate_contract_destination`, `cancel_contract_migration`, `get_contract_migration_status`, `list_migration_statuses`, `request_contract_refresh`, `get_contract_refresh_status`, `get_default_destination_root`, `set_default_destination_root`, `resolve_saf_subfolder`
 - **Direct Link & Ephemeral Endpoints (ADR-0005)**: `set_ephemeral_peer_endpoint`, `clear_ephemeral_peer_endpoints`, `list_ephemeral_peer_endpoints`, `get_or_create_direct_link_credentials`, `rotate_direct_link_credentials`, `save_peer_direct_credentials`, `get_peer_direct_credentials`, `list_peer_direct_credential_ids`, `announce_direct_presence`
@@ -50,9 +51,9 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 
 - **Transport**: TCP + pinned `rustls` mTLS (`0.0.0.0:49210` default).
 - **Untrusted Pairing v2 isolation**: Only `PairV2Submit`, `PairV2SasHello`, and `PairV2PollStatus` are accepted without an existing trusted peer cert; all other requests require a non-revoked pinned peer.
-- **Trusted `PeerRequest` variants**:
-  - Capability & negotiation: `GetCapabilities`, `SubmitContractProposal`, `FetchContractRevision`, `ConfirmContractRevision`, `PushTargetApproval` (triggers ADR-0001 D3 auto-activation), `NotifyContractState`, `ReconcileContracts` (carries `sender_peer_port` for passive DHCP/port healing + optional `direct_link_credentials` for bidirectional 1-scan Android Direct Link credential exchange; `ReconcileContractsResult` also carries optional `pending_refresh_requests` for offline/Android sender Refresh pickup and `direct_link_credentials`).
-  - Ingestion, transfer & refresh: `BeginIngestionSession`, `OfferManifests` (optional `refresh_request_id` + `replaces_archive_entry_id`), `StreamDelivery` (raw unencoded binary stream, 256 KiB buffers — preferred), `TransferChunk` (legacy base64/JSON chunk path kept for compatibility), `FinalizeDelivery`, `RequestContractRefresh` → `RefreshPlanReport` (ADR-0002 D5, strictly gated on `IncludeExisting`).
+- **Trusted `PeerRequest` variants (Protocol v2 — `protocol_version: 2` enforced on all v2 RPCs)**:
+  - Reachability & contract control plane: `Ping` → `Pong { protocol_version, available_capacity_bytes }`, `ProposeContract` → `ProposalRecorded`, `AcceptContract { protocol_version, contract_id, shared_layout_preview }` → `ContractAccepted`, `NotifyContractState { protocol_version, contract_id, state }` → `ContractStateAcknowledged`, `ReconcileContracts` (carries `protocol_version`, `sender_peer_port` for passive DHCP/port healing, `known_contracts`, `pending_proposals` for offline-target re-delivery, and optional `direct_link_credentials`; `ReconcileContractsResult` returns peer `contracts` with `shared_layout_preview`, optional `pending_refresh_requests`, and `direct_link_credentials`).
+  - Ingestion, transfer & refresh: `BeginIngestionSession`, `OfferManifests` (flat `contract_id`, optional `refresh_request_id` + `replaces_archive_entry_id`), `StreamDelivery` (raw unencoded binary stream, 256 KiB buffers — preferred), `TransferChunk` (legacy base64/JSON chunk path kept for compatibility), `FinalizeDelivery`, `RequestContractRefresh` → `RefreshPlanReport` (ADR-0002 D5, strictly gated on `IncludeExisting`).
 - **LAN Discovery (`src/discovery.rs`)**: UDP port `42024`, multicast `239.255.42.24:42024` + broadcast + unicast, magic `"orcsync-disc-v1"`, `Probe`/`Announce` carrying `{device_id, display_name, protocol_version, peer_port, cert_fingerprint_blake3}` (max 1024 bytes).
 
 ---
@@ -98,7 +99,7 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 `{filename}`, `{stem}`, `{ext}`, `{rel_dir}`, `{category}`, `{yyyy}`, `{mm}`, `{dd}`, `{yyyy_mm}`, `{yyyy_mm_dd}`, `{peer_name}`, `{peer_id}`, `{sync_name}`, `{sync_id}` (max template length `512`; context components sanitized & capped at `64` bytes; reserved `.orcsync_internal` forbidden).
 
 ### Key Enums (`src/domain.rs`, serialized `snake_case`)
-- **`ContractState`**: `proposed`, `target_approved`, `needs_confirmation`, `active`, `rejected`, `expired`, `paused`, `revoked`, `suspended_capability_loss`
+- **`ContractState`**: `proposed`, `active`, `paused`, `rejected`, `revoked` (5 states; proposal expiry is evaluated lazily via `expires_at` rather than a persisted state)
 - **`DeliveryState`**: `pending`, `offered`, `transferring`, `committed`, `deferred_metadata`, `suspended_user_action`, `failed_terminal`, `skipped_missing`
 - **`SelectionStartMode`**: `include_existing` ("Existing & new files"), `from_activation` ("New files only")
 - **`ErrorCode`**: `unauthorized`, `unsupported_capability`, `missing_permission`, `unavailable_source`, `invalid_metadata`, `source_changed`, `insufficient_space`, `contract_mismatch`, `peer_unavailable`, `integrity_failure`, `validation_error`, `not_found`, `conflict`, `revoked`, `cancelled`, `internal_failure`

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -149,6 +150,45 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
 
   final List<Map<String, dynamic>> sentCommands = [];
   int cancelActiveTransfersCalls = 0;
+  SchedulerConfigDto schedulerConfig = const SchedulerConfigDto(
+    autoSyncEnabled: true,
+    fullReconcileIntervalSecs: 300,
+    watcherDebounceMs: 1500,
+    allowBackgroundLanDiscovery: false,
+  );
+  List<PeerReachabilitySnapshotDto> peerReachabilitySnapshots = [];
+  final StreamController<SequencedManagementEventDto> _eventsController =
+      StreamController<SequencedManagementEventDto>.broadcast();
+  int _nextEventSeq = 1;
+
+  @override
+  Stream<SequencedManagementEventDto> get events => _eventsController.stream;
+
+  void emitEvent(
+    CoreEventPayloadDto payload, {
+    String eventKind = 'test',
+    String summary = '',
+    int? seqNo,
+  }) {
+    if (_eventsController.isClosed) return;
+    final seq = seqNo ?? _nextEventSeq++;
+    _eventsController.add(
+      SequencedManagementEventDto(
+        seqNo: seq,
+        eventKind: eventKind,
+        summary: summary,
+        occurredAt: DateTime.now().toUtc().toIso8601String(),
+        payload: payload,
+      ),
+    );
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (!_eventsController.isClosed) {
+      await _eventsController.close();
+    }
+  }
 
   /// Optional per-command or catch-all override handler. Return a response map
   /// or call [defaultHandle] to fall through to standard fake behavior.
@@ -945,6 +985,49 @@ class FakeOrcsyncBackend extends OrcsyncBackend {
           contractsCount: contracts.length,
           historyEntriesCount: (parsed['history_entries_count'] as num?)?.toInt() ?? 0,
         ).toJson();
+      case 'get_scheduler_status':
+        return SchedulerStatusResponseDto(
+          config: schedulerConfig,
+          summary: SchedulerStatusSummaryDto(
+            autoSyncEnabled: schedulerConfig.autoSyncEnabled,
+            activeSyncCount: 0,
+            watcherActiveCollections: 0,
+          ),
+          peerReachability: peerReachabilitySnapshots,
+        ).toJson();
+      case 'update_scheduler_config':
+        if (req['config'] is Map) {
+          schedulerConfig = SchedulerConfigDto.fromJson(
+            Map<String, dynamic>.from(req['config'] as Map),
+          );
+        }
+        return SchedulerStatusResponseDto(
+          config: schedulerConfig,
+          summary: SchedulerStatusSummaryDto(
+            autoSyncEnabled: schedulerConfig.autoSyncEnabled,
+            activeSyncCount: 0,
+            watcherActiveCollections: 0,
+          ),
+          peerReachability: peerReachabilitySnapshots,
+        ).toJson();
+      case 'trigger_sync_now':
+        return SyncTriggeredResponseDto(
+          contractId: req['contract_id']?.toString() ?? '',
+          revision: (req['revision'] as num?)?.toInt() ?? 1,
+          alreadyRunning: false,
+        ).toJson();
+      case 'trigger_sync_all':
+        final outgoingIds = contracts
+            .where((c) =>
+                c['source_device_id'] == deviceId && c['state'] == 'active')
+            .map((c) => c['contract_id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty)
+            .toList();
+        return SyncAllTriggeredResponseDto(contractIds: outgoingIds).toJson();
+      case 'notify_network_state':
+      case 'set_app_foreground':
+      case 'notify_source_hint':
+        return const SchedulerAcknowledgedResponseDto().toJson();
       default:
         return {'status': 'ok'};
     }

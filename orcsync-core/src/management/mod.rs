@@ -848,7 +848,8 @@ impl OrcsyncAgent {
             | ManagementRequest::TriggerSyncNow { .. }
             | ManagementRequest::TriggerSyncAll
             | ManagementRequest::NotifyNetworkState { .. }
-            | ManagementRequest::SetAppForeground { .. }) => {
+            | ManagementRequest::SetAppForeground { .. }
+            | ManagementRequest::NotifySourceHint { .. }) => {
                 self.dispatch_scheduler(r, cancel).await
             }
         }

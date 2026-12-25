@@ -517,3 +517,110 @@ async fn reachability_backoff_network_loss_and_trigger_sync_now() {
 
     cancel_b.cancel();
 }
+
+#[tokio::test]
+async fn notify_source_hint_wakes_scheduler_for_media_store_and_path() {
+    let dir_a = tempdir().unwrap();
+    let dir_b = tempdir().unwrap();
+    let src_dir = dir_a.path().join("src");
+    let dst_dir = dir_b.path().join("dst");
+    tokio::fs::create_dir_all(&src_dir).await.unwrap();
+    tokio::fs::create_dir_all(&dst_dir).await.unwrap();
+
+    let (agent_a, _tgt_a, tok_a) = setup_agent(dir_a.path(), "Android-like Sender").await;
+    let (agent_b, _tgt_b, tok_b) = setup_agent(dir_b.path(), "Desktop Receiver").await;
+
+    let cancel_b = CancellationFlag::new();
+    let id_b = agent_b.current_identity().await;
+    let server_b = PeerTargetServer::new(
+        id_b.metadata.device_id.clone(),
+        agent_b.store().clone(),
+        agent_b.identity_manager().clone(),
+        agent_b.archive_manager().clone(),
+        ReceivingCapabilityManifest::default(),
+        1024,
+    )
+    .with_active_transfers(agent_b.active_transfers().clone())
+    .with_pairing_sessions(agent_b.pairing_sessions().clone())
+    .with_migration_coordinator(agent_b.migration_coordinator().clone())
+    .with_transfer_engine(agent_b.transfer_engine().clone())
+    .with_shared_identity(agent_b.shared_identity())
+    .with_event_hub(agent_b.event_hub().clone())
+    .with_reachability_tracker(agent_b.scheduler_state().reachability().clone());
+    let (bound_b, _hb) = server_b
+        .spawn_listener(&id_b, "127.0.0.1:0".parse().unwrap(), cancel_b.clone())
+        .await
+        .unwrap();
+
+    let (_cid, _col_id, _peer_b) = pair_and_activate(
+        &agent_a,
+        &tok_a,
+        &agent_b,
+        &tok_b,
+        &bound_b.to_string(),
+        &src_dir,
+        &dst_dir,
+    )
+    .await;
+
+    // Set a very long periodic reconcile interval so only NotifySourceHint can drive the sync.
+    assert!(matches!(
+        exec_cmd(
+            &agent_a,
+            &tok_a,
+            ManagementRequest::UpdateSchedulerConfig {
+                config: SchedulerConfig {
+                    auto_sync_enabled: true,
+                    full_reconcile_interval_secs: 3600,
+                    watcher_debounce_ms: 200,
+                    allow_background_lan_discovery: false,
+                },
+            },
+        )
+        .await,
+        ManagementResponse::SchedulerStatus { .. }
+    ));
+
+    let cancel_sched = CancellationFlag::new();
+    let _sched_handle = agent_a.start_scheduler(cancel_sched.clone());
+    // Detach desktop watcher so we isolate the Android-style NotifySourceHint path.
+    agent_a.watcher_manager().shutdown();
+
+    tokio::fs::write(src_dir.join("camera_shot.jpg"), b"synthetic-photo-bytes")
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        exec_cmd(
+            &agent_a,
+            &tok_a,
+            ManagementRequest::NotifySourceHint {
+                collection_id: None,
+                tree_uri: Some("media_store".to_string()),
+            },
+        )
+        .await,
+        ManagementResponse::SchedulerAcknowledged
+    ));
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let mut synced = false;
+    while tokio::time::Instant::now() < deadline {
+        let entries = agent_b.store().list_archive_entries().await.unwrap();
+        if entries
+            .iter()
+            .any(|e| e.source_relative_path == "camera_shot.jpg")
+        {
+            synced = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        synced,
+        "NotifySourceHint('media_store') must wake scheduler and sync camera_shot.jpg promptly"
+    );
+
+    cancel_sched.cancel();
+    cancel_b.cancel();
+}

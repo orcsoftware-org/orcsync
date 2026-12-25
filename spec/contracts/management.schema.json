@@ -3507,6 +3507,32 @@
         {
           "properties": {
             "cmd": {
+              "const": "notify_source_hint",
+              "type": "string"
+            },
+            "collection_id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tree_uri": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
               "const": "shutdown_daemon",
               "type": "string"
             }

@@ -6,18 +6,19 @@ import '../backend/orcsync_backend.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 
-/// Coordinates UI polling timers, app foreground/background gating, Android Wi-Fi
-/// connectivity events, passive foreground discovery responder, exponential auto-sync
-/// backoff, and Android foreground-service `highPower` locks for [AppController].
+/// Coordinates reactive OS lifecycle integration for [AppController] (ADR-0008 Phase 5).
+///
+/// All sync scheduling, exponential peer backoff, live transfer progress, and migration
+/// progress are now owned by `orcsync-core` and pushed over [OrcsyncBackend.events].
+/// This coordinator contains ZERO polling timers and is solely responsible for:
+/// - Forwarding app foreground/background transitions to `orcsync-core` (`SetAppForeground`)
+///   and toggling Android's foreground-only UDP 42024 responder.
+/// - Forwarding Android Wi-Fi connectivity events (`wifi_connected` / `wifi_lost`).
+/// - Forwarding Android `ContentObserver` source-change hints (`NotifySourceHint`) and
+///   keeping `SourceChangeObserver` registered only when active outgoing SAF URIs exist.
+/// - Mirroring core `PowerRequirementChanged` events onto Android's `OrcsyncSyncService`
+///   (`WakeLock` / `WifiLock` held strictly while `highPower == true`).
 class SyncLifecycleCoordinator {
-  static const List<Duration> autoSyncBackoffSteps = [
-    Duration(seconds: 45),
-    Duration(seconds: 90),
-    Duration(seconds: 180),
-    Duration(seconds: 300),
-    Duration(seconds: 600),
-  ];
-
   final OrcsyncBackend backend;
   final PlatformIoService platformIo;
   final bool enablePeriodicRefresh;
@@ -25,33 +26,28 @@ class SyncLifecycleCoordinator {
 
   final bool Function() isAutoSyncEnabled;
   final bool Function() isInitializing;
-  final bool Function() isUiIdleForLocalPoll;
-  final bool Function() hasLiveTransferActivity;
-  final bool Function() hasActiveMigrationOrRefresh;
   final bool Function() hasActiveOutgoingContracts;
+  final List<String> Function() activeOutgoingSafUris;
   final bool Function() isActivelyTransferring;
   final bool Function() isDirectLinkActive;
   final ContractMigrationStatusModel? Function() firstActiveMigration;
 
-  final Future<void> Function() onPollLocalState;
-  final Future<void> Function() onPollActiveTransfers;
-  final Future<void> Function() onPollMigrationsAndRefreshes;
-  final Future<void> Function() onRunAutoSyncTick;
   final Future<void> Function() onForegroundResumed;
   final void Function() onWifiLost;
   final Future<void> Function() onWifiConnected;
+  final Future<void> Function(String hint) onSourceChangeHint;
 
-  Timer? _pollTimer;
-  Timer? _liveTransferTimer;
-  Timer? _migrationPollTimer;
-  Timer? _autoSyncTimer;
   StreamSubscription<String>? _wifiEventSub;
+  StreamSubscription<String>? _sourceHintsSub;
 
   bool isAppForeground = true;
   bool disposed = false;
-  bool highPowerUploadActive = false;
   bool foregroundResponderActive = false;
-  int consecutiveBackgroundSyncFailures = 0;
+
+  bool _coreKeepAlive = false;
+  bool _coreHighPower = false;
+  String _coreStatusText = '';
+  List<String> _lastWatchedSafUris = const [];
 
   SyncLifecycleCoordinator({
     required this.backend,
@@ -60,138 +56,98 @@ class SyncLifecycleCoordinator {
     required this.wifiSettleDelay,
     required this.isAutoSyncEnabled,
     required this.isInitializing,
-    required this.isUiIdleForLocalPoll,
-    required this.hasLiveTransferActivity,
-    required this.hasActiveMigrationOrRefresh,
     required this.hasActiveOutgoingContracts,
+    required this.activeOutgoingSafUris,
     required this.isActivelyTransferring,
     this.isDirectLinkActive = _alwaysFalse,
     required this.firstActiveMigration,
-    required this.onPollLocalState,
-    required this.onPollActiveTransfers,
-    required this.onPollMigrationsAndRefreshes,
-    required this.onRunAutoSyncTick,
     required this.onForegroundResumed,
     required this.onWifiLost,
     required this.onWifiConnected,
+    required this.onSourceChangeHint,
   });
 
-  Duration get currentAutoSyncBackoff {
-    final idx = consecutiveBackgroundSyncFailures.clamp(
-      0,
-      autoSyncBackoffSteps.length - 1,
-    );
-    return autoSyncBackoffSteps[idx];
-  }
-
-  bool get hasActivePollTimer => _pollTimer?.isActive ?? false;
-  bool get hasActiveLiveTransferTimer => _liveTransferTimer?.isActive ?? false;
+  bool get highPowerActive =>
+      _coreHighPower || firstActiveMigration() != null;
 
   void startAfterInitialize() {
     if (!enablePeriodicRefresh || disposed) return;
     _wifiEventSub?.cancel();
     _wifiEventSub = platformIo.androidWifiEvents().listen((event) {
       if (event == 'wifi_connected' || event == 'wifi_available') {
-        onWifiConnected();
+        unawaited(onWifiConnected());
       } else if (event == 'wifi_lost') {
         onWifiLost();
       }
     });
-    startForegroundTimers();
-    configureAutoSyncScheduler();
-  }
 
-  void startForegroundTimers() {
-    _pollTimer?.cancel();
-    _pollTimer = null;
-    _liveTransferTimer?.cancel();
-    _liveTransferTimer = null;
-    if (!enablePeriodicRefresh || !isAppForeground || disposed) return;
-    _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (isAppForeground && isUiIdleForLocalPoll()) {
-        onPollLocalState();
+    _sourceHintsSub?.cancel();
+    _sourceHintsSub = platformIo.androidSourceChangeHints().listen((hint) {
+      if (!disposed && hint.isNotEmpty) {
+        unawaited(onSourceChangeHint(hint));
       }
     });
-    scheduleLiveTransferPoller();
-  }
 
-  void scheduleLiveTransferPoller() {
-    _liveTransferTimer?.cancel();
-    _liveTransferTimer = null;
-    if (!enablePeriodicRefresh || !isAppForeground || disposed) return;
-    final interval = hasLiveTransferActivity()
-        ? const Duration(milliseconds: 500)
-        : const Duration(milliseconds: 1800);
-    _liveTransferTimer = Timer(interval, () async {
-      if (!isAppForeground || disposed) return;
-      await onPollActiveTransfers();
-      if (isAppForeground && !disposed) {
-        scheduleLiveTransferPoller();
-      }
-    });
+    unawaited(_notifyCoreAppForeground(isAppForeground));
+    unawaited(syncWatchedSafUris());
+    unawaited(updateAndroidBackgroundService());
   }
 
   void setAppForeground(bool isForeground) {
     final wasForeground = isAppForeground;
     isAppForeground = isForeground;
+    unawaited(_notifyCoreAppForeground(isForeground));
+    unawaited(syncWatchedSafUris());
+
     if (!isForeground) {
-      _pollTimer?.cancel();
-      _pollTimer = null;
-      _liveTransferTimer?.cancel();
-      _liveTransferTimer = null;
-      _migrationPollTimer?.cancel();
-      _migrationPollTimer = null;
       unawaited(setForegroundDiscoveryResponder(false));
       return;
     }
 
-    resetPeerBackoff();
     unawaited(setForegroundDiscoveryResponder(true));
-    if (enablePeriodicRefresh) {
-      startForegroundTimers();
-    }
-    syncMigrationPollingTimer();
     if (!wasForeground && !isInitializing() && !disposed) {
       unawaited(onForegroundResumed());
     }
   }
 
-  void resetPeerBackoff() {
-    final wasBackedOff = consecutiveBackgroundSyncFailures > 0;
-    consecutiveBackgroundSyncFailures = 0;
-    if (wasBackedOff && enablePeriodicRefresh && isAutoSyncEnabled() && !disposed) {
-      configureAutoSyncScheduler();
+  Future<void> _notifyCoreAppForeground(bool foreground) async {
+    if (disposed) return;
+    try {
+      await OrcsyncApiClient(backend).setAppForeground(foreground: foreground);
+    } catch (_) {
+      // Lightweight test fakes may not implement set_app_foreground.
     }
   }
 
-  void recordBackgroundSyncOutcome({
-    required bool hadFailure,
-    required bool hadAnyAttempt,
-  }) {
-    if (hadFailure) {
-      consecutiveBackgroundSyncFailures =
-          (consecutiveBackgroundSyncFailures + 1).clamp(
-        0,
-        autoSyncBackoffSteps.length - 1,
-      );
-    } else if (hadAnyAttempt) {
-      consecutiveBackgroundSyncFailures = 0;
-    }
+  /// Mirrors `CoreEventPayload::PowerRequirementChanged` directly onto Android's
+  /// foreground service while preserving local Direct Link & migration guarantees.
+  Future<void> applyPowerRequirement({
+    required bool keepAlive,
+    required bool highPower,
+    required String statusText,
+  }) async {
+    _coreKeepAlive = keepAlive;
+    _coreHighPower = highPower;
+    _coreStatusText = statusText;
+    if (disposed) return;
+    await updateAndroidBackgroundService();
   }
 
-  void configureAutoSyncScheduler() {
-    _autoSyncTimer?.cancel();
-    _autoSyncTimer = null;
+  /// Keeps Android's `SourceChangeObserver` registered ONLY while the app is foregrounded
+  /// or background auto-sync is active with outgoing SAF collections.
+  Future<void> syncWatchedSafUris() async {
     if (!enablePeriodicRefresh || disposed) return;
-    if (isAutoSyncEnabled()) {
-      _autoSyncTimer = Timer(currentAutoSyncBackoff, () async {
-        await onRunAutoSyncTick();
-        if (!disposed && isAutoSyncEnabled() && enablePeriodicRefresh) {
-          configureAutoSyncScheduler();
-        }
-      });
-    }
-    updateAndroidBackgroundService();
+    final candidates = (isAppForeground || isAutoSyncEnabled())
+        ? activeOutgoingSafUris()
+            .map((u) => u.trim())
+            .where((u) => u.toLowerCase().startsWith('content://'))
+            .toSet()
+            .toList()
+        : <String>[];
+    candidates.sort();
+    if (_listsEqual(candidates, _lastWatchedSafUris)) return;
+    _lastWatchedSafUris = candidates;
+    await platformIo.setAndroidWatchedSafUris(candidates);
   }
 
   /// Android-only: enables a passive UDP 42024 responder + MulticastLock ONLY while the
@@ -214,42 +170,27 @@ class SyncLifecycleCoordinator {
     }
   }
 
-  void syncMigrationPollingTimer() {
-    if (disposed || !hasActiveMigrationOrRefresh()) {
-      cancelMigrationPollTimer();
-      if (!disposed) {
-        unawaited(updateAndroidBackgroundService());
-      }
-      return;
-    }
-    unawaited(updateAndroidBackgroundService());
-    if (!isAppForeground) {
-      cancelMigrationPollTimer();
-      return;
-    }
-    _migrationPollTimer ??= Timer.periodic(
-      const Duration(milliseconds: 500),
-      (_) => unawaited(onPollMigrationsAndRefreshes()),
-    );
-  }
-
-  void cancelMigrationPollTimer() {
-    _migrationPollTimer?.cancel();
-    _migrationPollTimer = null;
-  }
-
   static bool _alwaysFalse() => false;
+
+  static bool _listsEqual(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   Future<void> updateAndroidBackgroundService({
     String? activeStatus,
     bool? highPowerOverride,
   }) async {
-    if (!enablePeriodicRefresh) return;
+    if (!enablePeriodicRefresh || disposed) return;
     final activeMig = firstActiveMigration();
     final hasActiveMigration = activeMig != null;
     final directActive = isDirectLinkActive();
-    final highPower = highPowerOverride ?? (highPowerUploadActive || hasActiveMigration);
+    final highPower = highPowerOverride ?? (_coreHighPower || hasActiveMigration);
     final shouldKeepAlive = highPower ||
+        _coreKeepAlive ||
         isActivelyTransferring() ||
         hasActiveMigration ||
         directActive ||
@@ -261,9 +202,11 @@ class SyncLifecycleCoordinator {
         ? migrationStatusText
         : directActive
             ? (highPower ? 'Syncing files over Direct Link…' : 'Direct Link active')
-            : (highPower
-                ? 'Syncing files over Wi-Fi…'
-                : 'Waiting for Wi-Fi (low power)');
+            : (_coreStatusText.isNotEmpty
+                ? _coreStatusText
+                : (highPower
+                    ? 'Syncing files over Wi-Fi…'
+                    : 'Waiting for Wi-Fi (low power)'));
     await platformIo.setAndroidBackgroundSyncService(
       active: shouldKeepAlive,
       highPower: highPower,
@@ -273,15 +216,13 @@ class SyncLifecycleCoordinator {
 
   void dispose() {
     disposed = true;
-    _pollTimer?.cancel();
-    _pollTimer = null;
-    _liveTransferTimer?.cancel();
-    _liveTransferTimer = null;
-    _migrationPollTimer?.cancel();
-    _migrationPollTimer = null;
-    _autoSyncTimer?.cancel();
-    _autoSyncTimer = null;
     _wifiEventSub?.cancel();
     _wifiEventSub = null;
+    _sourceHintsSub?.cancel();
+    _sourceHintsSub = null;
+    if (_lastWatchedSafUris.isNotEmpty) {
+      _lastWatchedSafUris = const [];
+      unawaited(platformIo.setAndroidWatchedSafUris(const []));
+    }
   }
 }

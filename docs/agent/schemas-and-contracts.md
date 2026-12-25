@@ -42,6 +42,7 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 - **Destination Migration, Sender Refresh & Default Destination (ADR-0002 / ADR-0003)**: `validate_contract_destination`, `cancel_contract_migration`, `get_contract_migration_status`, `list_migration_statuses`, `request_contract_refresh`, `get_contract_refresh_status`, `get_default_destination_root`, `set_default_destination_root`, `resolve_saf_subfolder`
 - **Direct Link & Ephemeral Endpoints (ADR-0005)**: `set_ephemeral_peer_endpoint`, `clear_ephemeral_peer_endpoints`, `list_ephemeral_peer_endpoints`, `get_or_create_direct_link_credentials`, `rotate_direct_link_credentials`, `save_peer_direct_credentials`, `get_peer_direct_credentials`, `list_peer_direct_credential_ids`, `announce_direct_presence`
 - **Aliases, Missing-File Acknowledgement & Sync Feed (ADR-0006)**: `set_peer_alias`, `acknowledge_missing_entries`, `query_sync_feed`, `dismiss_feed_event` (plus `collision_policy` on `target_approve_contract` / `update_contract_local_policy`, `overlapping_outbound_contract_ids` on `default_destination_root`)
+- **Core Scheduler, Push Events & Source Hints (ADR-0008)**: `subscribe_events` (persistent framed stream of `SequencedManagementEvent`), `get_scheduler_status`, `update_scheduler_config`, `trigger_sync_now`, `trigger_sync_all`, `notify_network_state`, `set_app_foreground`, `notify_source_hint`
 
 ---
 
@@ -62,12 +63,14 @@ Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`.
 - `orcsync_core_init(data_dir, display_name, peer_bind) -> *mut c_char`
 - `orcsync_core_init_android(data_dir, display_name, peer_bind, saf_addr, saf_token) -> *mut c_char` (idempotent if canonical `data_dir` matches active node; refreshes SAF bridge without duplicating Tokio runtime)
 - `orcsync_core_execute_json(envelope_json) -> *mut c_char`
+- `orcsync_core_poll_events(auth_token, after_seq, timeout_ms, max_events) -> *mut c_char` (blocking long-poll draining up to `max_events` `SequencedManagementEvent`s; wakes immediately with `closed: true` on shutdown)
 - `orcsync_core_shutdown()`
 - `orcsync_core_free_string(ptr)` — **Caller MUST free** every returned `*mut c_char`.
 
 ### Kotlin Channels (`orcsync-app/android/.../MainActivity.kt`)
-- **MethodChannel `com.orcsync.app/platform`**: `getAppEnvironment`, `pickSafFolder` (optional `writable: true` for persisted `READ | WRITE` destination grants), `exportTextFile`, `exportBackupFile`, `pickBackupFile`, `shareFile`, `scanQrCode`, `setBackgroundSyncService`, `setMulticastLock`, `isIgnoringBatteryOptimizations`, `requestBackgroundPermissions`, `openFolder`, `openFolderDetailed` (`{opened, reason: opened|app_private_inaccessible|permission_denied|no_handler}`).
+- **MethodChannel `com.orcsync.app/platform`**: `getAppEnvironment`, `pickSafFolder` (optional `writable: true` for persisted `READ | WRITE` destination grants), `exportTextFile`, `exportBackupFile`, `pickBackupFile`, `shareFile`, `scanQrCode`, `setBackgroundSyncService`, `setMulticastLock`, `setWatchedSafUris`, `isIgnoringBatteryOptimizations`, `requestBackgroundPermissions`, `openFolder`, `openFolderDetailed` (`{opened, reason: opened|app_private_inaccessible|permission_denied|no_handler}`).
 - **EventChannel `com.orcsync.app/network_events`**: emits `"wifi_connected"` (suppresses initial redundant launch callback if already on Wi-Fi) and `"wifi_lost"` (suppressed while Direct Link is active).
+- **EventChannel `com.orcsync.app/source_hints`**: emits debounced (`2500ms`) SAF tree URI strings or `"media_store"` from `SourceChangeObserver.kt`.
 - **MethodChannel `com.orcsync.app/wifi_direct`** (`WifiDirectManager.kt`, ADR-0005): `hasPermissions`, `requestPermissions`, `startDirectHost`, `stopDirectHost`, `joinDirectGroup`, `leaveDirectGroup`, `stopAll`, `getState`.
 - **EventChannel `com.orcsync.app/wifi_direct_events`**: emits state maps `{state: idle|hosting|joining|connected|disconnected|error, role, ssid, passphrase, host_ip, local_ip, client_count, error}`.
 

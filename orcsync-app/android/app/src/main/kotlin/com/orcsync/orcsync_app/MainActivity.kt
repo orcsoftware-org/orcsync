@@ -35,6 +35,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.orcsync.app/platform"
         private const val NETWORK_EVENTS_CHANNEL = "com.orcsync.app/network_events"
+        private const val SOURCE_HINTS_EVENTS_CHANNEL = "com.orcsync.app/source_hints"
         private const val WIFI_DIRECT_CHANNEL = "com.orcsync.app/wifi_direct"
         private const val WIFI_DIRECT_EVENTS_CHANNEL = "com.orcsync.app/wifi_direct_events"
         private const val REQ_PICK_SAF_FOLDER = 4101
@@ -66,6 +67,7 @@ class MainActivity : FlutterActivity() {
     private val lanCallbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
     private val activeLanNetworks = ConcurrentHashMap.newKeySet<Network>()
     private var wifiDirectManager: WifiDirectManager? = null
+    private var sourceChangeObserver: SourceChangeObserver? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -74,6 +76,20 @@ class MainActivity : FlutterActivity() {
         val directMgr = wifiDirectManager ?: WifiDirectManager(this).also {
             wifiDirectManager = it
         }
+        val sourceObs = sourceChangeObserver ?: SourceChangeObserver(applicationContext).also {
+            sourceChangeObserver = it
+        }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, SOURCE_HINTS_EVENTS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    sourceObs.setEventSink(events)
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    sourceObs.setEventSink(null)
+                }
+            })
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, WIFI_DIRECT_EVENTS_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -335,6 +351,13 @@ class MainActivity : FlutterActivity() {
                     "setMulticastLock" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: false
                         setMulticastLock(enabled)
+                        result.success(null)
+                    }
+
+                    "setWatchedSafUris" -> {
+                        val uris = (call.argument<List<*>>("uris") ?: emptyList<Any>())
+                            .mapNotNull { it?.toString() }
+                        sourceObs.setWatchedUris(uris)
                         result.success(null)
                     }
 
@@ -763,6 +786,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        sourceChangeObserver?.dispose()
+        sourceChangeObserver = null
         wifiDirectManager?.dispose()
         wifiDirectManager = null
         unregisterWifiCallback()

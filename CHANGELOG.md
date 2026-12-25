@@ -6,6 +6,15 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [Unreleased]
+
+- **Core-owned autonomous sync scheduler, typed push event stream & OS filesystem watchers (`orcsync-core`, `orcsync-app`, Android — ADR-0008 Phases 1–5)**:
+  - Added typed `EventHub` (512 broadcast / 256 replay ring) and 13-variant `CoreEventPayload` (`TransferProgress`, `ContractSyncStateChanged`, `PeerReachabilityChanged`, `MigrationProgress`, `SyncFeedUpdated`, `PowerRequirementChanged`, `SchedulerStateChanged`, `ResyncRequired`, etc.) exported through ADR-0004 schemars/Dart codegen.
+  - Added persistent framed `SubscribeEvents` streaming on Desktop `LoopbackManagementServer` (`DesktopIpcBackend`) and dedicated long-polling `orcsync_core_poll_events` FFI transport (`AndroidCoreBackend`).
+  - Moved autonomous sync scheduling, batched execution (`SyncRunner` with zero-work short-circuit and RAII `HighPowerGuard`), and verified-mTLS peer reachability + exponential backoff (`45s`–`600s`) into `orcsync-core/src/scheduler/` so `orcsync-daemon` syncs headlessly even when the GUI is closed.
+  - Added desktop OS filesystem watchers (`notify = "=8.2.0"`, gated off Android) in `orcsync-core/src/watcher.rs` and targeted dirty-path scanning (`ObservationEngine::run_targeted_scan_and_capture`) with `FromActivation` baseline safety, `.orcsync_internal` filtering, and transient Windows file-lock retries.
+  - Added Android debounced `ContentObserver` source hints (`SourceChangeObserver.kt`, `com.orcsync.app/source_hints`, `ManagementRequest::NotifySourceHint`) and migrated `AppController` & `SyncLifecycleCoordinator` to a timer-free reactive architecture driven by `backend.events` and `api.triggerSyncNow`.
+
 ### [0.4.4] — 2026-12-19
 
 UX clarity & LAN discovery release for `orcsync-app` (`0.4.4+12`) and `orcsync-core` (`0.4.4`):

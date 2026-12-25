@@ -48,6 +48,7 @@
     "list_source_collections": "source_collections",
     "list_trusted_peers": "trusted_peers",
     "notify_network_state": "scheduler_acknowledged",
+    "notify_source_hint": "scheduler_acknowledged",
     "pause_contract": "contract_revision",
     "poll_outbound_pairing_v2": "outbound_pairing_status",
     "preview_routing": "routing_preview",
@@ -1086,6 +1087,11 @@
     {
       "cmd": "set_app_foreground",
       "foreground": true
+    },
+    {
+      "cmd": "notify_source_hint",
+      "collection_id": "col_1",
+      "tree_uri": "content://com.android.externalstorage.documents/tree/primary%3ADCIM"
     },
     {
       "cmd": "shutdown_daemon"

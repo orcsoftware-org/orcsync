@@ -50,6 +50,8 @@ class PlatformIoService {
   static const MethodChannel _androidChannel = MethodChannel('com.orcsync.app/platform');
   static const EventChannel _networkEventsChannel =
       EventChannel('com.orcsync.app/network_events');
+  static const EventChannel _sourceHintsChannel =
+      EventChannel('com.orcsync.app/source_hints');
 
   final bool Function() _isAndroid;
   final Future<String?> Function({String? confirmButtonText}) _getDirectoryPath;
@@ -325,6 +327,30 @@ class PlatformIoService {
     if (!Platform.isAndroid) return const Stream<String>.empty();
     try {
       return _networkEventsChannel
+          .receiveBroadcastStream()
+          .map((e) => e?.toString() ?? '')
+          .where((s) => s.isNotEmpty);
+    } catch (_) {
+      return const Stream<String>.empty();
+    }
+  }
+
+  /// Registers or clears Android SAF `content://` source tree URIs watched by `SourceChangeObserver`.
+  /// Passing an empty list unconditionally unregisters all ContentObservers (zero idle battery drain).
+  Future<void> setAndroidWatchedSafUris(List<String> uris) async {
+    if (!_isAndroid()) return;
+    try {
+      await _androidChannel.invokeMethod<void>('setWatchedSafUris', {
+        'uris': uris,
+      });
+    } catch (_) {}
+  }
+
+  /// Stream of debounced Android `ContentObserver` source-change hints (SAF tree URI or `"media_store"`).
+  Stream<String> androidSourceChangeHints() {
+    if (!_isAndroid()) return const Stream<String>.empty();
+    try {
+      return _sourceHintsChannel
           .receiveBroadcastStream()
           .map((e) => e?.toString() ?? '')
           .where((s) => s.isNotEmpty);

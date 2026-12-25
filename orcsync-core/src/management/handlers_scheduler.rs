@@ -1,10 +1,13 @@
 //! Management command handlers for core-owned sync scheduling, network state notifications,
 //! and peer reachability inspection (ADR-0008 Phase 3).
 
+use super::location::{OverlapKind, normalize_location_key, roots_overlap};
 use super::{ManagementRequest, ManagementResponse, OrcsyncAgent};
-use crate::domain::{ContractId, ContractState, CoreError, ErrorCode};
+use crate::contracts::ContractManager;
+use crate::domain::{CollectionId, ContractId, ContractState, CoreError, ErrorCode};
 use crate::platform::CancellationFlag;
 use crate::scheduler::{SchedulerWakeEvent, SyncRunRequest};
+use std::collections::BTreeSet;
 use tokio::sync::oneshot;
 
 pub(super) const SETTING_KEY_SCHEDULER_CONFIG: &str = "scheduler_config";
@@ -73,6 +76,18 @@ impl OrcsyncAgent {
                 let state = self.scheduler_state();
                 let already_running = state.runner().is_contract_syncing(&contract_id, revision);
                 if already_running {
+                    if await_completion {
+                        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+                        while state.runner().is_contract_syncing(&contract_id, revision)
+                            && !cancel.is_cancelled()
+                            && tokio::time::Instant::now() < deadline
+                        {
+                            tokio::select! {
+                                _ = cancel.cancelled() => break,
+                                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+                            }
+                        }
+                    }
                     return Ok(ManagementResponse::SyncTriggered {
                         contract_id,
                         revision,
@@ -210,6 +225,63 @@ impl OrcsyncAgent {
                 let woke = state.notify_wake(SchedulerWakeEvent::AppForegroundChanged { foreground });
                 if !woke {
                     state.apply_app_foreground_immediate(foreground);
+                }
+                Ok(ManagementResponse::SchedulerAcknowledged)
+            }
+            ManagementRequest::NotifySourceHint {
+                collection_id,
+                tree_uri,
+            } => {
+                let mut matched_collections = BTreeSet::<CollectionId>::new();
+                if let Some(cid) = collection_id {
+                    matched_collections.insert(cid);
+                }
+                let raw_uri = tree_uri.as_deref().map(str::trim).unwrap_or("");
+                if !raw_uri.is_empty() && raw_uri != "media_store" {
+                    let target_key = normalize_location_key(raw_uri);
+                    let paths = self.local_source_paths.read().await;
+                    for (cid, stored_path) in paths.iter() {
+                        let stored_key = normalize_location_key(stored_path);
+                        if stored_key == target_key
+                            || roots_overlap(stored_path, raw_uri) != OverlapKind::None
+                        {
+                            matched_collections.insert(cid.clone());
+                        }
+                    }
+                }
+                // Broad Android MediaStore hint (or empty hint): wake all active outgoing source collections.
+                if matched_collections.is_empty()
+                    && (raw_uri.is_empty() || raw_uri == "media_store")
+                {
+                    let local_id = self.current_identity().await.metadata.device_id;
+                    let active = self.store.list_all_active_contracts().await?;
+                    for rev in active {
+                        if rev.source_device_id != local_id {
+                            continue;
+                        }
+                        let Ok(doc) = ContractManager::parse_stored_document(&rev) else {
+                            continue;
+                        };
+                        for mapping in &doc.source_mappings {
+                            if let Ok(Some((Some(cid), _))) = self
+                                .store
+                                .get_contract_mapping_binding(&rev.contract_id, &mapping.mapping_id)
+                                .await
+                            {
+                                matched_collections.insert(cid);
+                            }
+                        }
+                    }
+                }
+
+                let state = self.scheduler_state();
+                for cid in matched_collections {
+                    self.observation.invalidate_enumeration_cache(&cid).await;
+                    state.notify_wake(SchedulerWakeEvent::DirtyCollection {
+                        collection_id: cid,
+                        dirty_paths: Vec::new(),
+                        full_scan: true,
+                    });
                 }
                 Ok(ManagementResponse::SchedulerAcknowledged)
             }

@@ -4029,6 +4029,8 @@ sealed class ManagementRequestDto {
         return NotifyNetworkStateRequestDto.fromJson(json);
       case 'set_app_foreground':
         return SetAppForegroundRequestDto.fromJson(json);
+      case 'notify_source_hint':
+        return NotifySourceHintRequestDto.fromJson(json);
       case 'shutdown_daemon':
         return ShutdownDaemonRequestDto.fromJson(json);
       default:
@@ -6497,6 +6499,30 @@ final class SetAppForegroundRequestDto extends ManagementRequestDto {
   Map<String, dynamic> toJson() => {
     'cmd': 'set_app_foreground',
     'foreground': foreground,
+  };
+}
+
+final class NotifySourceHintRequestDto extends ManagementRequestDto {
+  final String? collectionId;
+  final String? treeUri;
+
+  const NotifySourceHintRequestDto({this.collectionId, this.treeUri});
+
+  @override
+  String get cmd => 'notify_source_hint';
+
+  factory NotifySourceHintRequestDto.fromJson(Map<String, dynamic> json) {
+    return NotifySourceHintRequestDto(
+      collectionId: json['collection_id']?.toString(),
+      treeUri: json['tree_uri']?.toString(),
+    );
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'cmd': 'notify_source_hint',
+    if (collectionId != null) 'collection_id': collectionId,
+    if (treeUri != null) 'tree_uri': treeUri,
   };
 }
 

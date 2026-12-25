@@ -510,6 +510,12 @@ pub enum ManagementRequest {
     SetAppForeground {
         foreground: bool,
     },
+    NotifySourceHint {
+        #[serde(default)]
+        collection_id: Option<CollectionId>,
+        #[serde(default)]
+        tree_uri: Option<String>,
+    },
     ShutdownDaemon,
 }
 

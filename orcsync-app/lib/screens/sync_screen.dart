@@ -223,7 +223,9 @@ class _SyncScreenState extends State<SyncScreen> {
       if (mounted) {
         final msg = result.deliveriesCommitted == 0
             ? '"${contract.mappingLabel}" is up to date'
-            : 'Synced ${result.deliveriesCommitted} files (${formatBytes(result.bytesSent)})';
+            : result.bytesSent > 0
+                ? 'Synced ${result.deliveriesCommitted} files (${formatBytes(result.bytesSent)})'
+                : 'Synced ${result.deliveriesCommitted} files';
         showAppSnack(context, msg);
       }
     } catch (e) {

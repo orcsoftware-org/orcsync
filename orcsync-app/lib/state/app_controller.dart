@@ -173,6 +173,8 @@ class AppController extends ChangeNotifier {
   bool autoSyncEnabled = true;
   ThemeMode themeMode = ThemeMode.dark;
   int? fixedPeerPort;
+  SchedulerConfigDto? schedulerConfig;
+  SchedulerStatusSummaryDto? schedulerStatus;
 
   // Android Wi-Fi Direct ("Direct Link") runtime state (ADR-0005 D2–D6)
   WifiDirectState directLinkState = const WifiDirectState.idle();
@@ -184,9 +186,6 @@ class AppController extends ChangeNotifier {
   StreamSubscription<WifiDirectState>? _directLinkEventSub;
   Timer? _directLinkIdleTimer;
 
-  static const List<Duration> autoSyncBackoffSteps =
-      SyncLifecycleCoordinator.autoSyncBackoffSteps;
-
   @visibleForTesting
   final Duration wifiSettleDelay;
   @visibleForTesting
@@ -197,14 +196,16 @@ class AppController extends ChangeNotifier {
       MethodChannel('com.orcsync.app/desktop_tray');
   int _lastRuntimeLogSeq = 0;
   int _lastAuditSeq = 0;
-  bool _autoSyncRunning = false;
   bool _pollingTransfers = false;
-  bool _pollingMigrations = false;
   bool _hadActiveDownloads = false;
   bool _isSyncingControlPlane = false;
+  bool _schedulerPrefsMigrated = false;
+  bool? _loadedAutoSyncPref;
+  StreamSubscription<SequencedManagementEventDto>? _coreEventSub;
+  Timer? _domainRefreshDebounce;
+  Timer? _feedRefreshDebounce;
   Future<void>? _activeRefreshFuture;
   bool _pendingForceRefresh = false;
-  final Set<String> _syncedCleanContractKeys = {};
   final Map<String, ({bool readyToConfirm, String? pendingTemplate, String? sharedPreview})>
       _remoteContractHints = {};
   final Map<String, String> _optimisticContractStates = {};
@@ -242,13 +243,12 @@ class AppController extends ChangeNotifier {
       wifiSettleDelay: wifiSettleDelay,
       isAutoSyncEnabled: () => autoSyncEnabled,
       isInitializing: () => isInitializing,
-      isUiIdleForLocalPoll: () =>
-          !isRefreshing && !isSyncingAll && syncingContractKeys.isEmpty,
-      hasLiveTransferActivity: () =>
-          activeTransfersByContractKey.isNotEmpty || syncingContractKeys.isNotEmpty,
-      hasActiveMigrationOrRefresh: () => hasActiveMigrationOrRefresh,
       hasActiveOutgoingContracts: () => activeOutgoingContracts.isNotEmpty,
-      isActivelyTransferring: () => syncingContractKeys.isNotEmpty || isSyncingAll,
+      activeOutgoingSafUris: _activeOutgoingSafUris,
+      isActivelyTransferring: () =>
+          syncingContractKeys.isNotEmpty ||
+          isSyncingAll ||
+          activeTransfersByContractKey.isNotEmpty,
       isDirectLinkActive: () => isDirectLinkActive,
       firstActiveMigration: () {
         for (final m in migrationStatusByContractId.values) {
@@ -256,32 +256,20 @@ class AppController extends ChangeNotifier {
         }
         return null;
       },
-      onPollLocalState: () => refreshLocalState(silent: true),
-      onPollActiveTransfers: pollActiveTransfers,
-      onPollMigrationsAndRefreshes: _pollActiveMigrationsAndRefreshes,
-      onRunAutoSyncTick: _runBackgroundAutoSyncTick,
       onForegroundResumed: () async {
         await refreshAll(silent: true);
         unawaited(refreshPeerReachability());
       },
       onWifiLost: _onWifiLost,
       onWifiConnected: _onWifiConnected,
+      onSourceChangeHint: _onAndroidSourceChangeHint,
     );
   }
 
   bool get isAppForeground => _lifecycle.isAppForeground;
-  int get consecutiveBackgroundSyncFailures =>
-      _lifecycle.consecutiveBackgroundSyncFailures;
-  Duration get currentAutoSyncBackoff => _lifecycle.currentAutoSyncBackoff;
 
   @visibleForTesting
-  bool get hasActivePollTimer => _lifecycle.hasActivePollTimer;
-
-  @visibleForTesting
-  bool get hasActiveLiveTransferTimer => _lifecycle.hasActiveLiveTransferTimer;
-
-  @visibleForTesting
-  bool get isHighPowerUploadActive => _lifecycle.highPowerUploadActive;
+  bool get isHighPowerUploadActive => _lifecycle.highPowerActive;
 
   String get myDeviceId => diagnostics?.deviceId ?? '';
   String get myDisplayName => diagnostics?.displayName ?? 'This Device';
@@ -907,12 +895,15 @@ class AppController extends ChangeNotifier {
       }
       logStore.addAppLog(LogLevel.info, 'app', 'Starting ORCSync (${backend.backendLabel})…');
       await backend.initialize(fixedPeerPort: fixedPeerPort);
+      _coreEventSub?.cancel();
+      _coreEventSub = backend.events.listen(_handleCoreEvent);
       await _loadLocalSettings();
       await suggestionCache.loadFromDisk();
       isIgnoringBatteryOptimizations = await platformIo.isIgnoringBatteryOptimizations();
       // Local-first startup: load SQLite/local state ONLY so UI becomes interactive in <150ms
       // even when offline or after switching to a Wi-Fi AP where peers are unreachable.
       await refreshLocalState();
+      await _hydrateAndMigrateSchedulerConfig();
       logStore.addAppLog(
         LogLevel.info,
         'app',
@@ -939,13 +930,255 @@ class AppController extends ChangeNotifier {
   }
 
   /// Updates app lifecycle state (called from [HomeShell.didChangeAppLifecycleState]).
-  /// Pauses UI polling timers completely while backgrounded to save battery, and restarts
-  /// them with a fresh refresh + backoff reset when returning to foreground.
+  /// Forwards foreground/background transitions to `orcsync-core` and toggles Android's
+  /// foreground discovery responder without holding any UI polling timers.
   void setAppForeground(bool isForeground) =>
       _lifecycle.setAppForeground(isForeground);
 
-  /// Resets background exponential backoff so the next check/sync runs promptly.
-  void resetPeerBackoff() => _lifecycle.resetPeerBackoff();
+  List<String> _activeOutgoingSafUris() {
+    final activeColIds = <String>{
+      for (final c in activeOutgoingContracts)
+        if (c.localSourceCollectionId != null &&
+            c.localSourceCollectionId!.isNotEmpty)
+          c.localSourceCollectionId!,
+    };
+    final uris = <String>[];
+    for (final col in collections) {
+      if (!activeColIds.contains(col.collectionId)) continue;
+      final path = col.localPath?.trim() ?? '';
+      if (path.toLowerCase().startsWith('content://')) {
+        uris.add(path);
+      }
+    }
+    return uris;
+  }
+
+  Future<void> _hydrateAndMigrateSchedulerConfig() async {
+    if (_disposed) return;
+    try {
+      final status = await api.getSchedulerStatus();
+      schedulerConfig = status.config;
+      schedulerStatus = status.summary;
+      for (final snap in status.peerReachability) {
+        _applyCorePeerReachability(
+          snap.peerDeviceId,
+          snap.reachability,
+          endpointAddr: snap.endpointAddr,
+          lastVerifiedAt: snap.lastVerifiedAt,
+        );
+      }
+
+      // One-time migration of legacy app_prefs.json auto_sync_enabled into core SchedulerConfig.
+      if (!_schedulerPrefsMigrated && _loadedAutoSyncPref != null) {
+        final desired = _loadedAutoSyncPref!;
+        if (desired != status.config.autoSyncEnabled) {
+          final updated = await api.updateSchedulerConfig(
+            config: SchedulerConfigDto(
+              autoSyncEnabled: desired,
+              fullReconcileIntervalSecs: status.config.fullReconcileIntervalSecs,
+              watcherDebounceMs: status.config.watcherDebounceMs,
+              allowBackgroundLanDiscovery:
+                  status.config.allowBackgroundLanDiscovery,
+            ),
+          );
+          schedulerConfig = updated.config;
+          schedulerStatus = updated.summary;
+        }
+        autoSyncEnabled = schedulerConfig?.autoSyncEnabled ?? desired;
+        _schedulerPrefsMigrated = true;
+        await _saveLocalSettings();
+      } else {
+        autoSyncEnabled = status.config.autoSyncEnabled;
+      }
+    } catch (_) {
+      // Minimal test backends without scheduler commands keep local defaults.
+    }
+  }
+
+  void _handleCoreEvent(SequencedManagementEventDto event) {
+    if (_disposed) return;
+    final payload = event.payload;
+    if (payload == null) return;
+
+    switch (payload) {
+      case CoreEventPayloadTransferProgressDto(:final transfers):
+        final nextMap = <String, ActiveTransferModel>{};
+        var hasDownloadsNow = false;
+        for (final dto in transfers) {
+          final model = ActiveTransferModel.fromDto(dto);
+          nextMap[model.contractKey] = model;
+          if (model.isDownloading) hasDownloadsNow = true;
+        }
+        activeTransfersByContractKey
+          ..clear()
+          ..addAll(nextMap);
+        if (nextMap.isNotEmpty && isDirectLinkActive) {
+          _resetDirectLinkIdleTimer();
+        }
+        if (_hadActiveDownloads && !hasDownloadsNow) {
+          _hadActiveDownloads = false;
+          _scheduleDebouncedLocalRefresh();
+        } else {
+          _hadActiveDownloads = hasDownloadsNow;
+        }
+        notifyListeners();
+      case CoreEventPayloadContractSyncStateChangedDto(
+        :final contractId,
+        :final revision,
+        :final phase,
+        :final statusText,
+        :final error,
+      ):
+        final key = '$contractId:$revision';
+        if (phase == SyncRunPhaseDto.scanning ||
+            phase == SyncRunPhaseDto.uploading ||
+            phase == SyncRunPhaseDto.retrying ||
+            phase == SyncRunPhaseDto.waitingForWifi) {
+          syncingContractKeys.add(key);
+          syncStatusByContractKey[key] =
+              statusText.isNotEmpty ? statusText : 'Syncing…';
+        } else {
+          syncingContractKeys.remove(key);
+          syncStatusByContractKey.remove(key);
+          activeTransfersByContractKey.remove(key);
+          if (error != null) {
+            logStore.addAppLog(
+              LogLevel.warn,
+              'sync',
+              'Sync $contractId: ${error.message}',
+            );
+          }
+          _scheduleDebouncedLocalRefresh();
+        }
+        notifyListeners();
+      case CoreEventPayloadPeerReachabilityChangedDto(
+        :final peerDeviceId,
+        :final reachability,
+        :final endpointAddr,
+        :final lastVerifiedAt,
+      ):
+        if (_applyCorePeerReachability(
+          peerDeviceId,
+          reachability,
+          endpointAddr: endpointAddr,
+          lastVerifiedAt: lastVerifiedAt,
+        )) {
+          notifyListeners();
+        }
+      case CoreEventPayloadMigrationProgressDto(
+        :final contractId,
+        :final summary,
+      ):
+        final model = ContractMigrationStatusModel.fromSummaryDto(summary);
+        migrationStatusByContractId[contractId] = model;
+        notifyListeners();
+        unawaited(_updateAndroidBackgroundService());
+        if (!model.isActive) {
+          _scheduleDebouncedLocalRefresh();
+        }
+      case CoreEventPayloadSyncFeedUpdatedDto(:final openAttentionCount):
+        openFeedAttentionCount = openAttentionCount;
+        notifyListeners();
+        _scheduleDebouncedFeedRefresh();
+      case CoreEventPayloadContractsChangedDto():
+      case CoreEventPayloadPeersChangedDto():
+      case CoreEventPayloadCollectionsChangedDto():
+      case CoreEventPayloadPairingRequestsChangedDto():
+        _scheduleDebouncedLocalRefresh();
+      case CoreEventPayloadSchedulerStateChangedDto(:final status):
+        schedulerStatus = status;
+        autoSyncEnabled = status.autoSyncEnabled;
+        notifyListeners();
+      case CoreEventPayloadPowerRequirementChangedDto(
+        :final keepAlive,
+        :final highPower,
+        :final statusText,
+      ):
+        unawaited(
+          _lifecycle.applyPowerRequirement(
+            keepAlive: keepAlive,
+            highPower: highPower,
+            statusText: statusText,
+          ),
+        );
+      case CoreEventPayloadResyncRequiredDto():
+        unawaited(refreshLocalState(silent: true));
+      case CoreEventPayloadGenericDto():
+        break;
+    }
+  }
+
+  bool _applyCorePeerReachability(
+    String peerDeviceId,
+    PeerReachabilityStateDto reachability, {
+    String? endpointAddr,
+    String? lastVerifiedAt,
+  }) {
+    final isRevoked =
+        peers.any((p) => p.deviceId == peerDeviceId && p.revoked);
+    if (isRevoked) return false;
+
+    final verifiedAt = lastVerifiedAt != null
+        ? DateTime.tryParse(lastVerifiedAt)?.toUtc()
+        : null;
+
+    switch (reachability) {
+      case PeerReachabilityStateDto.onlineDirect:
+        final ep = (endpointAddr?.trim().isNotEmpty ?? false)
+            ? endpointAddr!.trim()
+            : (_directLinkEndpointsByPeerId[peerDeviceId] ??
+                '192.168.49.1:49210');
+        final prev = peerReachabilityById[peerDeviceId];
+        final next = (prev ??
+                PeerReachabilityInfo(
+                  state: PeerReachabilityState.directLink,
+                  hasDirectCredentials:
+                      peerIdsWithDirectCredentials.contains(peerDeviceId),
+                ))
+            .copyWith(
+          state: PeerReachabilityState.directLink,
+          activeEndpoint: ep,
+          lastCheckedAt: verifiedAt ?? DateTime.now().toUtc(),
+          hasDirectCredentials:
+              peerIdsWithDirectCredentials.contains(peerDeviceId),
+        );
+        final changed = prev == null ||
+            prev.state != next.state ||
+            prev.activeEndpoint != next.activeEndpoint;
+        peerReachabilityById[peerDeviceId] = next;
+        return changed;
+      case PeerReachabilityStateDto.onlineWifi:
+        return _recordPeerReachable(
+          peerDeviceId,
+          activeEndpoint: endpointAddr,
+        );
+      case PeerReachabilityStateDto.offline:
+      case PeerReachabilityStateDto.authFailed:
+        return _recordPeerOffline(peerDeviceId);
+      case PeerReachabilityStateDto.unknown:
+        return false;
+    }
+  }
+
+  void _scheduleDebouncedLocalRefresh() {
+    if (_disposed) return;
+    _domainRefreshDebounce?.cancel();
+    _domainRefreshDebounce = Timer(const Duration(milliseconds: 150), () {
+      if (!_disposed) {
+        unawaited(refreshLocalState(silent: true));
+      }
+    });
+  }
+
+  void _scheduleDebouncedFeedRefresh() {
+    if (_disposed) return;
+    _feedRefreshDebounce?.cancel();
+    _feedRefreshDebounce = Timer(const Duration(milliseconds: 150), () {
+      if (!_disposed) {
+        unawaited(_fetchSyncFeedPage(reset: true, silent: true));
+      }
+    });
+  }
 
   Future<void> _loadLocalSettings() async {
     if (backend.dataDir.isEmpty) return;
@@ -955,7 +1188,11 @@ class AppController extends ChangeNotifier {
         final raw = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         fixedPeerPort = (raw['fixed_peer_port'] as num?)?.toInt();
         if (raw['auto_sync_enabled'] is bool) {
-          autoSyncEnabled = raw['auto_sync_enabled'] as bool;
+          _loadedAutoSyncPref = raw['auto_sync_enabled'] as bool;
+          autoSyncEnabled = _loadedAutoSyncPref!;
+        }
+        if (raw['scheduler_prefs_migrated'] is bool) {
+          _schedulerPrefsMigrated = raw['scheduler_prefs_migrated'] as bool;
         }
         final rawTheme = raw['theme_mode']?.toString();
         if (rawTheme == 'light') {
@@ -977,6 +1214,7 @@ class AppController extends ChangeNotifier {
       await f.writeAsString(jsonEncode({
         'fixed_peer_port': fixedPeerPort,
         'auto_sync_enabled': autoSyncEnabled,
+        'scheduler_prefs_migrated': _schedulerPrefsMigrated,
         'theme_mode': switch (themeMode) {
           ThemeMode.light => 'light',
           ThemeMode.system => 'system',
@@ -993,8 +1231,6 @@ class AppController extends ChangeNotifier {
     await _saveLocalSettings();
   }
 
-  void _configureAutoSyncScheduler() => _lifecycle.configureAutoSyncScheduler();
-
   Future<void> _onStartupDiscoveryAndSync() async {
     if (_disposed) return;
     if (Platform.isAndroid && _isAppForeground) {
@@ -1003,11 +1239,6 @@ class AppController extends ChangeNotifier {
     await discoverLanPeers(reason: 'startup', triggerRefresh: false);
     if (_disposed) return;
     await refreshLocalState(silent: true);
-    await syncPeerControlPlane();
-    if (_disposed) return;
-    if (autoSyncEnabled && activeOutgoingContracts.isNotEmpty) {
-      await _runBackgroundAutoSyncTick();
-    }
   }
 
   /// Android-only: enables a passive UDP 42024 responder + MulticastLock ONLY while the app UI
@@ -1015,6 +1246,24 @@ class AppController extends ChangeNotifier {
   /// stops the responder and releases the lock the instant the app moves to background.
   Future<void> setForegroundDiscoveryResponder(bool active) =>
       _lifecycle.setForegroundDiscoveryResponder(active);
+
+  Future<void> _notifyCoreNetworkState({
+    required bool online,
+    required NetworkTransportKindDto transport,
+  }) async {
+    try {
+      await api.notifyNetworkState(online: online, transport: transport);
+    } catch (_) {
+      // Lightweight test fakes may not implement notify_network_state.
+    }
+  }
+
+  Future<void> _onAndroidSourceChangeHint(String hint) async {
+    if (_disposed) return;
+    try {
+      await api.notifySourceHint(treeUri: hint);
+    } catch (_) {}
+  }
 
   void _onWifiLost() {
     if (_disposed) return;
@@ -1031,6 +1280,12 @@ class AppController extends ChangeNotifier {
       'network',
       'Wi-Fi lost — cancelling active transfers and releasing high-power locks',
     );
+    unawaited(
+      _notifyCoreNetworkState(
+        online: false,
+        transport: NetworkTransportKindDto.none,
+      ),
+    );
     unawaited(backend.cancelActiveTransfers());
     activeTransfersByContractKey.clear();
     for (final key in syncingContractKeys) {
@@ -1041,11 +1296,11 @@ class AppController extends ChangeNotifier {
         _recordPeerOffline(peer.deviceId);
       }
     }
-    _lifecycle.highPowerUploadActive = false;
     unawaited(
-      _updateAndroidBackgroundService(
-        highPowerOverride: false,
-        activeStatus: 'Waiting for Wi-Fi (low power)',
+      _lifecycle.applyPowerRequirement(
+        keepAlive: autoSyncEnabled && activeOutgoingContracts.isNotEmpty,
+        highPower: false,
+        statusText: 'Waiting for Wi-Fi (low power)',
       ),
     );
     notifyListeners();
@@ -1053,24 +1308,26 @@ class AppController extends ChangeNotifier {
 
   Future<void> _onWifiConnected() async {
     if (_disposed) return;
-    resetPeerBackoff();
     logStore.addAppLog(
       LogLevel.info,
       'network',
-      'Wi-Fi connected — discovering devices on UDP 42024…',
+      'Wi-Fi connected — notifying core scheduler and discovering devices…',
     );
     // Allow DHCP IPv4 address assignment to settle briefly before probing
     if (wifiSettleDelay > Duration.zero) {
       await Future<void>.delayed(wifiSettleDelay);
     }
     if (_disposed) return;
-    await discoverLanPeers(reason: 'wifi_connected', triggerRefresh: false);
+    await _notifyCoreNetworkState(
+      online: true,
+      transport: NetworkTransportKindDto.wifi,
+    );
     if (_disposed) return;
-    await refreshLocalState(silent: true);
-    await syncPeerControlPlane(force: true);
-    if (_disposed) return;
-    if (autoSyncEnabled && activeOutgoingContracts.isNotEmpty) {
-      await _runBackgroundAutoSyncTick();
+    if (_isAppForeground) {
+      await discoverLanPeers(reason: 'wifi_connected', triggerRefresh: false);
+      if (_disposed) return;
+      await refreshLocalState(silent: true);
+      await syncPeerControlPlane(force: true);
     }
   }
 
@@ -1164,76 +1421,45 @@ class AppController extends ChangeNotifier {
     return false;
   }
 
-  @visibleForTesting
-  Future<void> runBackgroundAutoSyncTickForTest() => _runBackgroundAutoSyncTick();
-
-  Future<void> _runBackgroundAutoSyncTick() async {
-    if (_disposed ||
-        !autoSyncEnabled ||
-        _autoSyncRunning ||
-        isSyncingAll ||
-        syncingContractKeys.isNotEmpty ||
-        activeOutgoingContracts.isEmpty) {
-      return;
-    }
-    final reachableOutgoing = activeOutgoingContracts
-        .where((c) => isPeerReachableForAutoSync(c.targetDeviceId))
-        .toList(growable: false);
-    if (reachableOutgoing.isEmpty) {
-      return;
-    }
-    _autoSyncRunning = true;
-    var hadFailure = false;
-    var hadAnyAttempt = false;
-    try {
-      logStore.addAppLog(LogLevel.info, 'autosync', 'Running automatic background sync…');
-      for (final contract in reachableOutgoing) {
-        if (!autoSyncEnabled || _disposed) break;
-        if (!isPeerReachableForAutoSync(contract.targetDeviceId)) continue;
-        hadAnyAttempt = true;
-        try {
-          await syncNow(contract, isBackgroundAutoSync: true);
-        } catch (e) {
-          hadFailure = true;
-          logStore.addAppLog(
-            LogLevel.warn,
-            'autosync',
-            'Background sync for "${contract.mappingLabel}" deferred: $e',
-          );
-        }
-      }
-      _lifecycle.recordBackgroundSyncOutcome(
-        hadFailure: hadFailure,
-        hadAnyAttempt: hadAnyAttempt,
-      );
-    } finally {
-      _autoSyncRunning = false;
-      await _updateAndroidBackgroundService();
-    }
-  }
-
   Future<void> setAutoSyncEnabled(bool enabled) async {
     autoSyncEnabled = enabled;
+    _schedulerPrefsMigrated = true;
     await _saveLocalSettings();
-    _configureAutoSyncScheduler();
+    try {
+      final base = schedulerConfig ??
+          const SchedulerConfigDto(
+            autoSyncEnabled: true,
+            fullReconcileIntervalSecs: 300,
+            watcherDebounceMs: 1500,
+            allowBackgroundLanDiscovery: false,
+          );
+      final resp = await api.updateSchedulerConfig(
+        config: SchedulerConfigDto(
+          autoSyncEnabled: enabled,
+          fullReconcileIntervalSecs: base.fullReconcileIntervalSecs,
+          watcherDebounceMs: base.watcherDebounceMs,
+          allowBackgroundLanDiscovery: base.allowBackgroundLanDiscovery,
+        ),
+      );
+      schedulerConfig = resp.config;
+      schedulerStatus = resp.summary;
+    } catch (_) {
+      // Lightweight test fakes may not implement update_scheduler_config.
+    }
+    unawaited(_lifecycle.syncWatchedSafUris());
+    unawaited(_updateAndroidBackgroundService());
     logStore.addAppLog(
       LogLevel.info,
       'settings',
       enabled ? 'Enabled automatic background sync' : 'Disabled automatic background sync',
     );
     notifyListeners();
-    if (enabled && enablePeriodicRefresh && activeOutgoingContracts.isNotEmpty) {
-      _runBackgroundAutoSyncTick();
-    }
   }
 
   /// Refreshes local state immediately (coalescing/chaining non-silent calls during an active
   /// refresh so post-mutation snapshots are never dropped), and kicks off a non-blocking
   /// remote peer control-plane sync when appropriate.
   Future<void> refreshAll({bool silent = false}) async {
-    if (!silent) {
-      resetPeerBackoff();
-    }
     await refreshLocalState(silent: silent);
     if (!_disposed && (!silent || _isAppForeground)) {
       unawaited(syncPeerControlPlane(force: !silent));
@@ -1396,7 +1622,8 @@ class AppController extends ChangeNotifier {
         rawCollections,
         liveBoundCollectionIds: liveBoundColIds,
       );
-      _updateAndroidBackgroundService();
+      unawaited(_lifecycle.syncWatchedSafUris());
+      unawaited(_updateAndroidBackgroundService());
 
       try {
         final pendingDtos = await api.listPendingPairingRequests();
@@ -1433,7 +1660,7 @@ class AppController extends ChangeNotifier {
         migrationStatusByContractId
           ..clear()
           ..addEntries(list.map((m) => MapEntry(m.contractId, m)));
-        _syncMigrationPollingTimer();
+        unawaited(_updateAndroidBackgroundService());
       } catch (_) {}
 
       // Pull incremental core runtime logs & audit events
@@ -1939,7 +2166,6 @@ class AppController extends ChangeNotifier {
       _optimisticContractStates.remove(k);
       syncStatusByContractKey.remove(k);
       activeTransfersByContractKey.remove(k);
-      _syncedCleanContractKeys.remove(k);
     }
     peerReachabilityById.remove(peer.deviceId);
     _directLinkEndpointsByPeerId.remove(peer.deviceId);
@@ -1984,7 +2210,6 @@ class AppController extends ChangeNotifier {
     _optimisticContractStates.clear();
     syncStatusByContractKey.clear();
     activeTransfersByContractKey.clear();
-    _syncedCleanContractKeys.clear();
     _directLinkEndpointsByPeerId.clear();
     _coreEphemeralPeerIds.clear();
     peerReachabilityById.clear();
@@ -2382,7 +2607,7 @@ class AppController extends ChangeNotifier {
     if (resp.migration != null) {
       migration = ContractMigrationStatusModel.fromSummaryDto(resp.migration!);
       migrationStatusByContractId[contract.contractId] = migration;
-      _syncMigrationPollingTimer();
+      unawaited(_updateAndroidBackgroundService());
     }
     logStore.addAppLog(
       LogLevel.info,
@@ -2521,7 +2746,7 @@ class AppController extends ChangeNotifier {
         migration =
             ContractMigrationStatusModel.fromSummaryDto(resp.migration!);
         migrationStatusByContractId[contract.contractId] = migration;
-        _syncMigrationPollingTimer();
+        unawaited(_updateAndroidBackgroundService());
       }
       logStore.addAppLog(
         LogLevel.info,
@@ -2558,53 +2783,6 @@ class AppController extends ChangeNotifier {
       migrationStatusByContractId.values.any((m) => m.isActive) ||
       refreshStatusByContractId.values.any((r) => r.request?.isActive ?? false);
 
-  void _syncMigrationPollingTimer() => _lifecycle.syncMigrationPollingTimer();
-
-  Future<void> _pollActiveMigrationsAndRefreshes() async {
-    if (_disposed || _pollingMigrations) return;
-    _pollingMigrations = true;
-    try {
-      final wasActive = hasActiveMigrationOrRefresh;
-      final migDtos = await api.listMigrationStatuses();
-      final list = migDtos
-          .map(ContractMigrationStatusModel.fromSummaryDto)
-          .toList();
-      migrationStatusByContractId
-        ..clear()
-        ..addEntries(list.map((m) => MapEntry(m.contractId, m)));
-
-      final activeRefreshCids = refreshStatusByContractId.entries
-          .where((e) => e.value.request?.isActive ?? false)
-          .map((e) => e.key)
-          .toList();
-      for (final cid in activeRefreshCids) {
-        try {
-          final rDto = await api.getContractRefreshStatus(contractId: cid);
-          refreshStatusByContractId[cid] =
-              ContractRefreshStatusModel.fromDto(rDto);
-        } catch (_) {}
-      }
-
-      if (!_disposed) {
-        notifyListeners();
-      }
-      final stillActive = hasActiveMigrationOrRefresh;
-      if (!stillActive) {
-        _lifecycle.cancelMigrationPollTimer();
-        if (wasActive && !_disposed) {
-          unawaited(_updateAndroidBackgroundService());
-          unawaited(refreshLocalState(silent: true));
-        }
-      } else if (!_disposed) {
-        unawaited(_updateAndroidBackgroundService());
-      }
-    } catch (_) {
-      // Best-effort poll; stops automatically when idle
-    } finally {
-      _pollingMigrations = false;
-    }
-  }
-
   Future<ContractMigrationStatusModel> validateContractDestination(
     ContractModel contract, {
     bool deepVerify = false,
@@ -2617,7 +2795,7 @@ class AppController extends ChangeNotifier {
     );
     final status = ContractMigrationStatusModel.fromResponseDto(resp);
     migrationStatusByContractId[contract.contractId] = status;
-    _syncMigrationPollingTimer();
+    unawaited(_updateAndroidBackgroundService());
     notifyListeners();
     return status;
   }
@@ -2630,7 +2808,7 @@ class AppController extends ChangeNotifier {
     );
     final status = ContractMigrationStatusModel.fromResponseDto(resp);
     migrationStatusByContractId[contract.contractId] = status;
-    _syncMigrationPollingTimer();
+    unawaited(_updateAndroidBackgroundService());
     notifyListeners();
     return status;
   }
@@ -2646,7 +2824,7 @@ class AppController extends ChangeNotifier {
     );
     final status = ContractMigrationStatusModel.fromResponseDto(resp);
     migrationStatusByContractId[contract.contractId] = status;
-    _syncMigrationPollingTimer();
+    unawaited(_updateAndroidBackgroundService());
     notifyListeners();
     unawaited(refreshLocalState(silent: true));
     return status;
@@ -2662,7 +2840,7 @@ class AppController extends ChangeNotifier {
     );
     final status = ContractMigrationStatusModel.fromResponseDto(resp);
     migrationStatusByContractId[contractId] = status;
-    _syncMigrationPollingTimer();
+    unawaited(_updateAndroidBackgroundService());
     notifyListeners();
     return status;
   }
@@ -2677,7 +2855,7 @@ class AppController extends ChangeNotifier {
     );
     final status = ContractRefreshStatusModel.fromDto(dto);
     refreshStatusByContractId[contract.contractId] = status;
-    _syncMigrationPollingTimer();
+    unawaited(_updateAndroidBackgroundService());
     logStore.addAppLog(
       LogLevel.info,
       'refresh',
@@ -2691,7 +2869,7 @@ class AppController extends ChangeNotifier {
     final dto = await api.getContractRefreshStatus(contractId: contractId);
     final status = ContractRefreshStatusModel.fromDto(dto);
     refreshStatusByContractId[contractId] = status;
-    _syncMigrationPollingTimer();
+    unawaited(_updateAndroidBackgroundService());
     notifyListeners();
     return status;
   }
@@ -2717,11 +2895,6 @@ class AppController extends ChangeNotifier {
         revision: contract.revision,
       );
       await refreshAll();
-      if (autoSyncEnabled && enablePeriodicRefresh) {
-        Future<void>.delayed(const Duration(seconds: 1), () {
-          _runBackgroundAutoSyncTick();
-        });
-      }
       return const ConfirmSyncResult(
         activatedLocally: true,
         confirmedOnPeer: true,
@@ -2737,11 +2910,6 @@ class AppController extends ChangeNotifier {
           'contract',
           'Activated "${contract.mappingLabel}" locally, but peer confirmation failed: $e',
         );
-        if (autoSyncEnabled && enablePeriodicRefresh) {
-          Future<void>.delayed(const Duration(seconds: 1), () {
-            _runBackgroundAutoSyncTick();
-          });
-        }
         return ConfirmSyncResult(
           activatedLocally: true,
           confirmedOnPeer: false,
@@ -2752,174 +2920,52 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Unified one-tap batched sync with fast initial batch (5 files / 16 MiB),
-  /// ramped subsequent batches (50 files / 256 MiB), deferred high-power lock acquisition
-  /// (only acquired right before uploading pending deliveries), and automatic reconnect/resume.
+  /// Delegates manual sync execution to `orcsync-core`'s [SyncRunner] via `TriggerSyncNow`
+  /// (ADR-0008 Phase 5). Live batch progress, power requirements, and peer reachability are
+  /// streamed back reactively over [OrcsyncBackend.events].
   Future<SyncRunResult> syncNow(
     ContractModel contract, {
     bool isBackgroundAutoSync = false,
   }) async {
-    if (!isBackgroundAutoSync) {
-      resetPeerBackoff();
-    }
     syncingContractKeys.add(contract.key);
-    syncStatusByContractKey[contract.key] = 'Checking for changes…';
+    syncStatusByContractKey[contract.key] = 'Syncing "${contract.mappingLabel}"…';
     notifyListeners();
 
-    const maxBatches = 500;
-
     try {
-      final boundColId = contract.localSourceCollectionId ??
-          _knownContractBindings[contract.contractId];
-      final collectionsToScan = boundColId != null
-          ? [boundColId]
-          : collections.map((c) => c.collectionId).toList();
+      logStore.addAppLog(
+        LogLevel.info,
+        'sync',
+        'Triggering core sync for "${contract.mappingLabel}"…',
+      );
+      await api.triggerSyncNow(
+        contractId: contract.contractId,
+        revision: contract.revision,
+        awaitCompletion: true,
+      );
 
-      var totalScanned = 0;
-      var totalCaptured = 0;
-      var totalBytesSent = 0;
       var latestCommitted = 0;
-
-      for (var batchNum = 1; batchNum <= maxBatches; batchNum++) {
-        // First batch is small so files appear on the target within 1-2 seconds;
-        // subsequent batches scale up for high throughput over raw binary mTLS streaming.
-        final batchMaxEntries = batchNum == 1 ? 5 : 50;
-        final batchMaxBytes = batchNum == 1 ? 16 * 1024 * 1024 : 256 * 1024 * 1024;
-        var batchHasMore = false;
-        var batchCaptured = 0;
-
-        for (final colId in collectionsToScan) {
-          final status = batchNum == 1
-              ? 'Preparing first files from "${collectionNameFor(colId)}"…'
-              : 'Batch $batchNum: scanning next files… ($latestCommitted backed up)';
-          syncStatusByContractKey[contract.key] = status;
-          notifyListeners();
-
-          logStore.addAppLog(
-            LogLevel.info,
-            'sync',
-            'Batch $batchNum: scanning "${collectionNameFor(colId)}"…',
-          );
-          final scanSummary = await api.runScanAndCapture(
-            collectionId: colId,
-            options: ScanAndCaptureOptionsDto(
-              forceContentVerification: false,
-              maxSpoolBytes: 2147483648,
-              captureEnabled: true,
-              renamePolicy:
-                  RenameHandlingPolicyDto.fromWire(contract.renamePolicy),
-              directStreamNoSpool: true,
-              maxCaptureEntries: batchMaxEntries,
-              maxCaptureBytes: batchMaxBytes,
-              reuseCachedEnumeration: batchNum > 1,
-            ),
-          );
-          totalScanned = scanSummary.entriesEnumerated;
-          final capturedNow = scanSummary.versionsCaptured;
-          batchCaptured += capturedNow;
-          totalCaptured += capturedNow;
-          if (scanSummary.outcome == ScanOutcomeDto.partial) {
-            batchHasMore = true;
-          }
-        }
-
-        // Check whether there are actually pending files/deliveries before acquiring
-        // WakeLock/WifiLock or opening an mTLS connection to the peer.
-        var hasPendingWork = batchCaptured > 0 || batchHasMore;
-        if (!hasPendingWork) {
-          try {
-            final pDto = await api.getContractProgress(
-              contractId: contract.contractId,
-              revision: contract.revision,
-            );
-            final prog = ContractProgressModel.fromDto(pDto);
-            latestCommitted = prog.committedCount;
-            if (prog.pendingCount + prog.inFlightCount > 0) {
-              hasPendingWork = true;
-            } else if (prog.committedCount == 0 &&
-                !_syncedCleanContractKeys.contains(contract.key)) {
-              final capturedInCols = collections
-                  .where((c) => collectionsToScan.contains(c.collectionId))
-                  .fold<int>(0, (sum, c) => sum + c.capturedVersionsCount);
-              hasPendingWork = capturedInCols > 0;
-            }
-          } catch (_) {
-            hasPendingWork = !isBackgroundAutoSync;
-          }
-        }
-
-        if (!hasPendingWork) {
-          _syncedCleanContractKeys.add(contract.key);
-          break;
-        }
-
-        _syncedCleanContractKeys.remove(contract.key);
-
-        final targetName = peerNameFor(contract.targetDeviceId);
-        final sendStatus = batchNum == 1
-            ? 'Uploading batch 1 to $targetName…'
-            : 'Uploading batch $batchNum to $targetName… ($latestCommitted backed up)';
-        syncStatusByContractKey[contract.key] = sendStatus;
-        notifyListeners();
-
-        // Acquire high-power WakeLock + low-latency WifiLock ONLY right before uploading.
-        _lifecycle.highPowerUploadActive = true;
-        await _updateAndroidBackgroundService(activeStatus: sendStatus);
-
-        logStore.addAppLog(
-          LogLevel.info,
-          'sync',
-          'Batch $batchNum: transferring "${contract.mappingLabel}" to $targetName…',
+      try {
+        final pDto = await api.getContractProgress(
+          contractId: contract.contractId,
+          revision: contract.revision,
         );
+        latestCommitted = ContractProgressModel.fromDto(pDto).committedCount;
+      } catch (_) {}
 
-        // Poll live batch progress every 400ms ONLY while UI is in foreground.
-        final Timer? batchProgressTimer = _isAppForeground
-            ? Timer.periodic(
-                const Duration(milliseconds: 400),
-                (_) => pollActiveTransfers(),
-              )
-            : null;
-        late final TransferRunSummaryDto xferResp;
-        try {
-          // Automatic reconnect & resume on transient Wi-Fi / peer connection drops
-          xferResp = await _runRemoteIngestionWithRetry(
-            contract: contract,
-            targetName: targetName,
-            allowLanDiscoveryRetry: _isAppForeground && !isBackgroundAutoSync,
-          );
-        } finally {
-          batchProgressTimer?.cancel();
-          activeTransfersByContractKey.remove(contract.key);
-        }
-
-        latestCommitted = xferResp.deliveriesCommitted;
-        final batchBytesSent = xferResp.bytesSentInSession;
-        totalBytesSent += batchBytesSent;
-
-        logStore.addAppLog(
-          LogLevel.info,
-          'sync',
-          'Batch $batchNum finished: committed=$latestCommitted, batch_sent=${formatBytes(batchBytesSent)}',
-        );
-
-        await refreshLocalState(silent: true);
-
-        if (!batchHasMore || (batchCaptured == 0 && batchBytesSent == 0)) {
-          if (batchCaptured == 0 && batchBytesSent == 0) {
-            _syncedCleanContractKeys.add(contract.key);
-          }
-          break;
-        }
-      }
+      await refreshLocalState(silent: true);
 
       return SyncRunResult(
-        scannedFiles: totalScanned,
-        newlyCaptured: totalCaptured,
+        scannedFiles: 0,
+        newlyCaptured: 0,
         deliveriesCommitted: latestCommitted,
-        bytesSent: totalBytesSent,
+        bytesSent: 0,
       );
     } catch (e) {
-      logStore.addAppLog(LogLevel.error, 'sync', 'Sync "${contract.mappingLabel}" failed: $e');
+      logStore.addAppLog(
+        LogLevel.error,
+        'sync',
+        'Sync "${contract.mappingLabel}" failed: $e',
+      );
       if (e is OrcsyncBackendException && e.code == 'revoked') {
         await refreshLocalState(silent: true);
       } else {
@@ -2927,60 +2973,11 @@ class AppController extends ChangeNotifier {
       }
       rethrow;
     } finally {
-      _lifecycle.highPowerUploadActive = false;
       syncingContractKeys.remove(contract.key);
       syncStatusByContractKey.remove(contract.key);
       activeTransfersByContractKey.remove(contract.key);
       if (!_disposed) notifyListeners();
-      await _updateAndroidBackgroundService();
     }
-  }
-
-  Future<TransferRunSummaryDto> _runRemoteIngestionWithRetry({
-    required ContractModel contract,
-    required String targetName,
-    required bool allowLanDiscoveryRetry,
-  }) async {
-    // In background auto-sync, fail fast without MulticastLock / UDP discovery storms so
-    // exponential backoff handles unreachable peers cleanly.
-    final backoffSeconds = allowLanDiscoveryRetry ? const [1, 2, 4] : const <int>[];
-    Object? lastError;
-
-    for (var attempt = 0; attempt <= backoffSeconds.length; attempt++) {
-      try {
-        final summary = await api.runRemoteIngestion(
-          targetAddr: '',
-          contractId: contract.contractId,
-          revision: contract.revision,
-        );
-        if (_recordPeerReachable(contract.targetDeviceId) && !_disposed) {
-          notifyListeners();
-        }
-        return summary;
-      } catch (e) {
-        lastError = e;
-        final isRetryable = _isRetryableNetworkError(e);
-        if (!isRetryable || attempt >= backoffSeconds.length) {
-          if (isRetryable && _recordPeerOffline(contract.targetDeviceId) && !_disposed) {
-            notifyListeners();
-          }
-          rethrow;
-        }
-        final waitSec = backoffSeconds[attempt];
-        final retryMsg = attempt == 0
-            ? 'Could not reach $targetName — rediscovering address on Wi-Fi…'
-            : 'Connection to $targetName interrupted — reconnecting in ${waitSec}s (${attempt + 1}/${backoffSeconds.length})…';
-        syncStatusByContractKey[contract.key] = retryMsg;
-        logStore.addAppLog(LogLevel.warn, 'network', retryMsg);
-        if (!_disposed) notifyListeners();
-        if (attempt == 0 && allowLanDiscoveryRetry) {
-          await discoverLanPeers(reason: 'sync_retry', triggerRefresh: false);
-        } else {
-          await Future<void>.delayed(Duration(seconds: waitSec));
-        }
-      }
-    }
-    throw lastError!;
   }
 
   bool _isRetryableNetworkError(Object e) {
@@ -3857,6 +3854,12 @@ class AppController extends ChangeNotifier {
         _desktopTrayChannel.setMethodCallHandler(null);
       } catch (_) {}
     }
+    _domainRefreshDebounce?.cancel();
+    _domainRefreshDebounce = null;
+    _feedRefreshDebounce?.cancel();
+    _feedRefreshDebounce = null;
+    _coreEventSub?.cancel();
+    _coreEventSub = null;
     _cancelDirectLinkIdleTimer();
     _directLinkEventSub?.cancel();
     _directLinkEventSub = null;

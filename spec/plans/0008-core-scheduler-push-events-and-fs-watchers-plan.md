@@ -1,6 +1,6 @@
 # Implementation Plan — ADR-0008: Core-Owned Sync Scheduler, Push Event Stream & OS Filesystem Watchers
 
-- **Status**: Proposed
+- **Status**: Completed (Phases 1–5)
 - **Scope**: Move auto-sync scheduling, peer reachability tracking, and batched sync orchestration from Flutter into `orcsync-core`; replace UI polling loops with a typed push event stream over IPC and Android FFI; add OS filesystem watchers (`notify` on desktop, `ContentObserver` hints on Android) with targeted dirty-path scanning in `ObservationEngine`.
 - **Verification Gate**: Run `make gen-contracts` whenever management wire DTOs/commands/events change, and verify every phase independently with `make check` (`flutter analyze`, `check-contracts`, `cargo test`, `flutter test`) and `make daemon` before committing.
 

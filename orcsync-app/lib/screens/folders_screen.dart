@@ -219,7 +219,9 @@ class _FoldersScreenState extends State<FoldersScreen> {
           context,
           res.deliveriesCommitted == 0
               ? '"${contract.mappingLabel}" is up to date'
-              : 'Synced ${res.deliveriesCommitted} files (${formatBytes(res.bytesSent)})',
+              : res.bytesSent > 0
+                  ? 'Synced ${res.deliveriesCommitted} files (${formatBytes(res.bytesSent)})'
+                  : 'Synced ${res.deliveriesCommitted} files',
         );
       }
     } catch (e) {

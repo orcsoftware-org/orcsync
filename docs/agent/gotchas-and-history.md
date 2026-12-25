@@ -24,8 +24,9 @@ Compressed memory of real-world bugs already solved (do not regress them!) and t
 - **Battery drain prevention**:
   - `OrcsyncSyncService` must acquire `PARTIAL_WAKE_LOCK` + `WifiLock` **only** when `highPower == true` (active transfers) and release them immediately when idle.
   - `MulticastLock` is acquired **only** during bounded (~1.8s) on-demand LAN discovery bursts (startup, Wi-Fi connect, manual scan, unreachable-peer recovery) — never left held continuously.
-  - `HomeShell` (`WidgetsBindingObserver`) notifies `AppController.setAppForeground(bool)`: backgrounding MUST pause `_pollTimer` and `_liveTransferTimer`; resuming restarts them.
-  - `AutoSync` uses exponential backoff on repeated failures (`45s`, `90s`, `180s`, `300s`, `600s`) and `run_remote_ingestion` skips TCP/mTLS connection entirely when there are 0 pending deliveries.
+  - `HomeShell` (`WidgetsBindingObserver`) notifies `AppController.setAppForeground(bool)`: forwards `set_app_foreground` to `orcsync-core`, releases Android's foreground UDP responder on background, and keeps zero UI polling timers (`SyncLifecycleCoordinator` is strictly event-driven via `backend.events`).
+  - Core `SyncScheduler` owns exponential peer backoff (`45s`, `90s`, `180s`, `300s`, `600s`), zero-work short-circuit before TCP/mTLS or `high_power: true`, and RAII `HighPowerGuard` power release.
+  - `AndroidCoreBackend.restartWithPeerPort()` uses internal `_shutdownCoreOnly()` instead of `dispose()` so the broadcast `_eventController` stays open across peer-port restarts.
 - **Wi-Fi AP switch startup hang**:
   - `AppController.initialize()` MUST stay strictly local-first — never block UI readiness on network discovery or unreachable peers.
   - On `wifi_lost` from `com.orcsync.app/network_events`, immediately invoke `cancelActiveTransfers()` (high-priority FFI lane) and release `highPower` locks.
@@ -48,6 +49,7 @@ Compressed memory of real-world bugs already solved (do not regress them!) and t
 - **Stale daemon auto-replacement**: `orcsync-daemon` writes `pid` and `binary_mtime_ms` into `<data_dir>/daemon_info.json`. `DesktopIpcBackend` compares `binary_mtime_ms` against the resolved daemon binary and terminates/respawns outdated daemons automatically.
 - **Release daemon preference**: `DesktopIpcBackend` and `scripts/run-ubuntu-instance.sh` prefer `target/release/orcsync-daemon` for full streaming throughput (256 KiB raw binary `StreamDelivery`, zero base64 inflation).
 - **Linux GUI env**: Launchers set `GDK_BACKEND=${GDK_BACKEND:-x11}`.
+- **Desktop OS filesystem watcher MSRV**: `orcsync-core/Cargo.toml` pins `notify = "=8.2.0"` (MSRV 1.77, compatible with Rust 1.85 / edition 2024; `notify 9.x` requires Rust 1.91) under `[target.'cfg(not(target_os = "android"))'.dependencies]` so Android `.so` builds carry zero unused watcher crate overhead.
 - **Target free space caveat**: `LocalFilesystemTargetAdapter::available_space_bytes()` currently returns a placeholder `10 GiB`; ADR-0002 Phase 1 replaces this with real OS `statvfs` / Windows free-space queries.
 
 

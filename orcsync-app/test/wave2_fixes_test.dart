@@ -76,8 +76,10 @@ FakeOrcsyncBackend _makeWave2Backend({
 class _Wave2PlatformIo extends PlatformIoService {
   Future<PickedFolderResult?> Function()? onPickFolder;
   final StreamController<String> wifiEventsController = StreamController<String>.broadcast();
+  final StreamController<String> sourceHintsController = StreamController<String>.broadcast();
   final List<({bool active, bool highPower, String statusText})> bgServiceCalls = [];
   final List<bool> multicastLockCalls = [];
+  final List<List<String>> watchedSafUrisCalls = [];
 
   _Wave2PlatformIo({this.onPickFolder});
 
@@ -92,6 +94,14 @@ class _Wave2PlatformIo extends PlatformIoService {
 
   @override
   Stream<String> androidWifiEvents() => wifiEventsController.stream;
+
+  @override
+  Stream<String> androidSourceChangeHints() => sourceHintsController.stream;
+
+  @override
+  Future<void> setAndroidWatchedSafUris(List<String> uris) async {
+    watchedSafUrisCalls.add(List<String>.of(uris));
+  }
 
   @override
   Future<void> setAndroidBackgroundSyncService({
@@ -109,6 +119,7 @@ class _Wave2PlatformIo extends PlatformIoService {
 
   void close() {
     wifiEventsController.close();
+    sourceHintsController.close();
   }
 }
 
@@ -937,7 +948,7 @@ void main() {
       },
     );
 
-    testWidgets('Background lifecycle pauses _pollTimer & _liveTransferTimer and resume restarts them',
+    testWidgets('Background lifecycle forwards setAppForeground to core without polling timers',
         (tester) async {
       final backend = _makeWave2Backend();
       final platformIo = _Wave2PlatformIo();
@@ -956,27 +967,34 @@ void main() {
       await tester.pump();
 
       expect(controller.isAppForeground, isTrue);
-      expect(controller.hasActivePollTimer, isTrue);
-      expect(controller.hasActiveLiveTransferTimer, isTrue);
 
-      // App moves to background -> both UI polling timers stop immediately.
+      backend.sentCommands.clear();
+      // App moves to background -> notifies core via set_app_foreground(false).
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
 
       expect(controller.isAppForeground, isFalse);
-      expect(controller.hasActivePollTimer, isFalse);
-      expect(controller.hasActiveLiveTransferTimer, isFalse);
+      expect(
+        backend.sentCommands.any(
+          (c) => c['cmd'] == 'set_app_foreground' && c['foreground'] == false,
+        ),
+        isTrue,
+      );
 
-      // App returns to foreground -> both UI polling timers restart cleanly.
+      // App returns to foreground -> notifies core via set_app_foreground(true).
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
 
       expect(controller.isAppForeground, isTrue);
-      expect(controller.hasActivePollTimer, isTrue);
-      expect(controller.hasActiveLiveTransferTimer, isTrue);
+      expect(
+        backend.sentCommands.any(
+          (c) => c['cmd'] == 'set_app_foreground' && c['foreground'] == true,
+        ),
+        isTrue,
+      );
     });
 
-    test('wifi_lost immediately invokes cancelActiveTransfers and releases highPower lock',
+    test('wifi_lost immediately invokes cancelActiveTransfers, notify_network_state(false), and releases highPower lock',
         () async {
       final backend = _makeWave2Backend();
       final platformIo = _Wave2PlatformIo();
@@ -1009,10 +1027,17 @@ void main() {
       );
 
       platformIo.bgServiceCalls.clear();
+      backend.sentCommands.clear();
       platformIo.wifiEventsController.add('wifi_lost');
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
       expect(backend.cancelActiveTransfersCalls, greaterThanOrEqualTo(1));
+      expect(
+        backend.sentCommands.any(
+          (c) => c['cmd'] == 'notify_network_state' && c['online'] == false,
+        ),
+        isTrue,
+      );
       expect(controller.activeTransfersByContractKey, isEmpty);
       expect(controller.syncStatusByContractKey['ctr_1:1'], equals('Waiting for Wi-Fi…'));
       expect(controller.isHighPowerUploadActive, isFalse);
@@ -1020,15 +1045,8 @@ void main() {
     });
 
     test(
-      'syncNow defers highPower lock when idle, acquires only before upload, and background backoff escalates & resets',
+      'PowerRequirementChanged mirrors highPower lock and syncNow delegates to trigger_sync_now',
       () async {
-        var versionsCaptured = 0;
-        var uploadShouldFail = false;
-        String failureCode = 'peer_unavailable';
-        String failureDisposition = 'retryable';
-        String failureMessage = 'Peer timed out';
-        final commandTimeline = <String>[];
-
         final backend = _makeWave2Backend(
           peers: [
             {
@@ -1046,7 +1064,7 @@ void main() {
               'collection_id': 'col_1',
               'label': 'Screenshots',
               'adapter_kind': 'local_filesystem',
-              'local_path': '/storage/Screenshots',
+              'local_path': 'content://com.android.externalstorage.documents/tree/primary%3AScreenshots',
               'latest_generation': 1,
               'indexed_files_count': 5,
               'captured_versions_count': 5,
@@ -1082,52 +1100,6 @@ void main() {
         final platformIo = _Wave2PlatformIo();
         addTearDown(platformIo.close);
 
-        backend.handler = (req) async {
-          final cmd = req['cmd']?.toString() ?? '';
-          if (cmd == 'run_scan_and_capture') {
-            commandTimeline.add('scan:highPower=${platformIo.bgServiceCalls.any((c) => c.highPower)}');
-            return ScanCompletedResponseDto(
-              ScanSummaryDto(
-                scanRunId: 'scn_1',
-                collectionId: req['collection_id']?.toString() ?? 'col_1',
-                generation: 1,
-                outcome: ScanOutcomeDto.complete,
-                entriesEnumerated: 5,
-                newlyDiscovered: versionsCaptured,
-                modifiedDetected: 0,
-                renamedDetected: 0,
-                disappearedDetected: 0,
-                versionsCaptured: versionsCaptured,
-                capturesMissed: 0,
-                skippedSymlinks: 0,
-                skippedSpecialFiles: 0,
-              ),
-            ).toJson();
-          }
-          if (cmd == 'run_remote_ingestion') {
-            commandTimeline.add('upload:highPower=${platformIo.bgServiceCalls.last.highPower}');
-            if (uploadShouldFail) {
-              throw OrcsyncBackendException(
-                code: failureCode,
-                disposition: failureDisposition,
-                message: failureMessage,
-              );
-            }
-            return TransferCompletedResponseDto(
-              TransferRunSummaryDto(
-                contractId: req['contract_id']?.toString() ?? 'ctr_1',
-                contractRevision: (req['revision'] as num?)?.toInt() ?? 1,
-                deliveriesPlanned: 1,
-                deliveriesCommitted: 1,
-                deliveriesDeferred: 0,
-                deliveriesRejected: 0,
-                bytesSentInSession: 2048,
-              ),
-            ).toJson();
-          }
-          return backend.defaultHandle(req);
-        };
-
         final controller = AppController(
           backend: backend,
           platformIo: platformIo,
@@ -1136,81 +1108,60 @@ void main() {
         );
         await controller.initialize();
         addTearDown(controller.dispose);
-        // Wait for startup discovery microtask to finish before checking lock calls.
         await Future<void>.delayed(const Duration(milliseconds: 30));
 
-        // 1. Idle scan (0 captured, 0 pending) -> NEVER acquires highPower: true and skips mTLS upload!
+        // Core PowerRequirementChanged controls Android highPower WakeLock/WifiLock.
         platformIo.bgServiceCalls.clear();
-        commandTimeline.clear();
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(platformIo.bgServiceCalls.any((c) => c.highPower), isFalse);
-        expect(commandTimeline, equals(['scan:highPower=false']));
-
-        // 2. New file captured + unreachable peer in background:
-        //    - highPower is FALSE during scan, TRUE right before upload, FALSE in finally
-        //    - NO MulticastLock / discover_lan_peers retry storm in background
-        //    - Exponential backoff escalates: 45s -> 90s -> 180s -> 300s -> 600s (capped)
-        controller.setAppForeground(false);
-        versionsCaptured = 1;
-        uploadShouldFail = true;
-        platformIo.bgServiceCalls.clear();
-        platformIo.multicastLockCalls.clear();
-        backend.sentCommands.clear();
-        commandTimeline.clear();
-
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 45)));
-
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(commandTimeline, equals(['scan:highPower=false', 'upload:highPower=true']));
-        expect(platformIo.bgServiceCalls.last.highPower, isFalse);
-        expect(controller.isHighPowerUploadActive, isFalse);
-        expect(platformIo.multicastLockCalls.any((v) => v), isFalse);
-        expect(
-          backend.sentCommands.where((c) => c['cmd'] == 'discover_lan_peers'),
-          isEmpty,
+        backend.emitEvent(
+          const CoreEventPayloadPowerRequirementChangedDto(
+            keepAlive: true,
+            highPower: true,
+            statusText: 'Syncing files over Wi-Fi…',
+          ),
         );
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 90)));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(controller.isHighPowerUploadActive, isTrue);
+        expect(platformIo.bgServiceCalls.last.active, isTrue);
+        expect(platformIo.bgServiceCalls.last.highPower, isTrue);
 
-        // Once peer_unavailable marks dev_laptop offline, subsequent ticks skip it cleanly!
-        commandTimeline.clear();
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(commandTimeline, isEmpty);
+        backend.emitEvent(
+          const CoreEventPayloadPowerRequirementChangedDto(
+            keepAlive: true,
+            highPower: false,
+            statusText: 'Waiting for Wi-Fi (low power)',
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(controller.isHighPowerUploadActive, isFalse);
+        expect(platformIo.bgServiceCalls.last.highPower, isFalse);
 
-        // When peer comes back online and hits a non-network transient error, backoff escalates
-        await controller.syncPeerControlPlane(force: true);
-        failureCode = 'internal_failure';
-        failureDisposition = 'permanent';
-        failureMessage = 'Target storage busy';
+        // Manual syncNow delegates to core trigger_sync_now(await_completion: true).
+        backend.sentCommands.clear();
+        final res = await controller.syncNow(controller.contracts.first);
+        expect(res.deliveriesCommitted, equals(5));
+        expect(
+          backend.sentCommands.any(
+            (c) =>
+                c['cmd'] == 'trigger_sync_now' &&
+                c['contract_id'] == 'ctr_bg' &&
+                c['await_completion'] == true,
+          ),
+          isTrue,
+        );
 
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 180)));
-
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 300)));
-
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 600)));
-
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 600)));
-
-        // 3. Emitting 'wifi_available' resets backoff immediately!
-        uploadShouldFail = false;
-        versionsCaptured = 0;
+        // Emitting 'wifi_available' forwards notify_network_state(online: true, wifi) to core.
+        backend.sentCommands.clear();
         platformIo.wifiEventsController.add('wifi_available');
         await Future<void>.delayed(const Duration(milliseconds: 40));
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 45)));
-        expect(controller.consecutiveBackgroundSyncFailures, equals(0));
-
-        // 4. Escalate once again and verify manual syncNow resets backoff immediately.
-        versionsCaptured = 1;
-        uploadShouldFail = true;
-        await controller.runBackgroundAutoSyncTickForTest();
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 90)));
-
-        uploadShouldFail = false;
-        await controller.syncNow(controller.contracts.first);
-        expect(controller.currentAutoSyncBackoff, equals(const Duration(seconds: 45)));
+        expect(
+          backend.sentCommands.any(
+            (c) =>
+                c['cmd'] == 'notify_network_state' &&
+                c['online'] == true &&
+                c['transport'] == 'wifi',
+          ),
+          isTrue,
+        );
       },
     );
 

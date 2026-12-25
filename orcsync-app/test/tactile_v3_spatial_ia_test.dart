@@ -855,10 +855,13 @@ void main() {
       expect(controller.isPeerReachableForAutoSync('dev_offline'), isFalse);
 
       backend.sentCommands.clear();
-      await controller.runBackgroundAutoSyncTickForTest();
       final committed = await controller.syncAllActive();
 
       expect(committed, equals(0));
+      expect(
+        backend.sentCommands.where((c) => c['cmd'] == 'trigger_sync_now'),
+        isEmpty,
+      );
       expect(
         backend.sentCommands.where((c) => c['cmd'] == 'run_remote_ingestion'),
         isEmpty,

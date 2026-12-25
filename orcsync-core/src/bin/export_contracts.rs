@@ -420,6 +420,7 @@ fn expected_response_status(req: &ManagementRequest) -> &'static str {
         ManagementRequest::TriggerSyncAll => "sync_all_triggered",
         ManagementRequest::NotifyNetworkState { .. } => "scheduler_acknowledged",
         ManagementRequest::SetAppForeground { .. } => "scheduler_acknowledged",
+        ManagementRequest::NotifySourceHint { .. } => "scheduler_acknowledged",
         ManagementRequest::ShutdownDaemon => "daemon_shutting_down",
     }
 }
@@ -876,6 +877,12 @@ fn build_all_golden_requests() -> Vec<ManagementRequest> {
             transport: NetworkTransportKind::Wifi,
         },
         ManagementRequest::SetAppForeground { foreground: true },
+        ManagementRequest::NotifySourceHint {
+            collection_id: Some(CollectionId::new("col_1").unwrap()),
+            tree_uri: Some(
+                "content://com.android.externalstorage.documents/tree/primary%3ADCIM".to_string(),
+            ),
+        },
         ManagementRequest::ShutdownDaemon,
     ]
 }

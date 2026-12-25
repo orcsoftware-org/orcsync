@@ -1173,6 +1173,13 @@ class OrcsyncApiClient {
     );
   }
 
+  Future<void> notifySourceHint({String? collectionId, String? treeUri}) async {
+    await _execute<SchedulerAcknowledgedResponseDto>(
+      NotifySourceHintRequestDto(collectionId: collectionId, treeUri: treeUri),
+      'scheduler_acknowledged',
+    );
+  }
+
   Future<void> shutdownDaemon() async {
     await _execute<DaemonShuttingDownResponseDto>(
       const ShutdownDaemonRequestDto(),

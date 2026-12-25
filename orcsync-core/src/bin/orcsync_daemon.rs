@@ -253,6 +253,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     wait_for_shutdown_signal(&cancel).await;
     cancel.cancel();
     agent.cancel_active_transfers();
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        agent.store().checkpoint_wal_passive(),
+    )
+    .await;
     agent.log_buffer().flush();
     let _ = tokio::fs::remove_file(data_dir.join("daemon_info.json")).await;
     Ok(())

@@ -360,7 +360,7 @@ Suggested entities:
 
 Use foreign keys, uniqueness constraints, explicit schema migrations, and short transactions. WAL mode is appropriate for supported local filesystem deployments; the database MUST NOT be placed on a network share or synchronized as a live file.
 
-A coordinated writer SHOULD serialize state changes. Database operations MUST NOT block async executor threads. Durability settings MUST support the acknowledgement contract; in WAL mode this normally requires FULL synchronous behavior for critical commits.
+A coordinated writer SHOULD serialize state changes. Database operations MUST NOT block async executor threads. Durability settings MUST support the acknowledgement contract: WAL mode with `PRAGMA synchronous = NORMAL` is crash-safe against database corruption and satisfies the acknowledgement contract because received files and v3 recovery sidecars are durably synced on disk before SQLite commit (with startup sidecar recovery) and sender delivery retries are idempotent; clean daemon/FFI shutdown SHOULD run a best-effort `PRAGMA wal_checkpoint(PASSIVE)`.
 
 Migration failure MUST prevent normal startup and preserve recoverable existing data. Release procedures must test upgrades from supported prior schemas.
 

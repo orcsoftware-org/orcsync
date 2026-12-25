@@ -6,7 +6,7 @@ Compressed reference of SQLite tables, IPC/mTLS/FFI/Android interfaces, routing 
 
 ## 1. SQLite Schema (`orcsync-core/src/persistence.rs`)
 
-Journal mode: `WAL`, synchronous: `FULL`. Tracking table: `_orcsync_migrations`. Migrations are **append-only** (currently **v1–v12**).
+Journal mode: `WAL`, synchronous: `NORMAL` (crash-safe in WAL mode; received files + v3 recovery sidecars are synced before SQLite commit, plus best-effort `PRAGMA wal_checkpoint(PASSIVE)` on clean shutdown). Tracking table: `_orcsync_migrations`. Migrations are **append-only** (currently **v1–v12**).
 
 | Migration | Tables / Indexes Added | Key Columns & Notes |
 | --- | --- | --- |

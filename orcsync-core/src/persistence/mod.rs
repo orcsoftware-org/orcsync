@@ -33,7 +33,7 @@ pub struct PersistenceStore {
 }
 
 impl PersistenceStore {
-    /// Opens a file-backed SQLite database in WAL + FULL synchronous mode and applies verified migrations.
+    /// Opens a file-backed SQLite database in WAL + NORMAL synchronous mode and applies verified migrations.
     pub async fn open(db_path: &Path) -> Result<Self, CoreError> {
         if let Some(parent) = db_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
@@ -44,7 +44,7 @@ impl PersistenceStore {
             .create_if_missing(true)
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(SqliteSynchronous::Full)
+            .synchronous(SqliteSynchronous::Normal)
             .busy_timeout(std::time::Duration::from_secs(5));
 
         let pool = SqlitePoolOptions::new()
@@ -65,7 +65,7 @@ impl PersistenceStore {
         let opts = SqliteConnectOptions::from_str("sqlite::memory:")
             .map_err(|e| CoreError::new(ErrorCode::InternalFailure, format!("Invalid DB URL: {e}")))?
             .foreign_keys(true)
-            .synchronous(SqliteSynchronous::Full);
+            .synchronous(SqliteSynchronous::Normal);
 
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -82,6 +82,16 @@ impl PersistenceStore {
 
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
+    }
+
+    /// Best-effort passive WAL checkpoint used on clean daemon/FFI shutdown so
+    /// uncheckpointed frames are flushed into the main database file without
+    /// blocking concurrent readers.
+    pub async fn checkpoint_wal_passive(&self) {
+        let _guard = self.writer_lock.lock().await;
+        let _ = sqlx::query("PRAGMA wal_checkpoint(PASSIVE)")
+            .execute(&self.pool)
+            .await;
     }
 
     pub async fn set_node_setting<T: Serialize>(
@@ -261,4 +271,41 @@ pub(super) fn parse_dt(raw: &str) -> Result<DateTime<Utc>, CoreError> {
     DateTime::parse_from_rfc3339(raw)
         .map(|dt| dt.with_timezone(&Utc))
         .map_err(|e| CoreError::new(ErrorCode::InternalFailure, format!("Invalid DB timestamp: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn file_store_uses_wal_normal_and_passive_checkpoint() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("orcsync.db");
+        let store = PersistenceStore::open(&db_path).await.expect("open db");
+
+        let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(store.pool())
+            .await
+            .expect("journal_mode");
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+
+        // SQLite PRAGMA synchronous: 0 = OFF, 1 = NORMAL, 2 = FULL, 3 = EXTRA
+        let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+            .fetch_one(store.pool())
+            .await
+            .expect("synchronous");
+        assert_eq!(synchronous, 1);
+
+        store
+            .set_node_setting("checkpoint_test", &"ok")
+            .await
+            .expect("write setting");
+        store.checkpoint_wal_passive().await;
+
+        let loaded: Option<String> = store
+            .get_node_setting("checkpoint_test")
+            .await
+            .expect("read setting");
+        assert_eq!(loaded.as_deref(), Some("ok"));
+    }
 }

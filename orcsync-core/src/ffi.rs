@@ -37,6 +37,16 @@ fn state_slot() -> &'static Mutex<Option<EmbeddedNodeState>> {
 fn shutdown_embedded_state(prev: EmbeddedNodeState) {
     prev.cancel.cancel();
     prev.agent.cancel_active_transfers();
+    let store = prev.agent.store().clone();
+    if tokio::runtime::Handle::try_current().is_err() {
+        let _ = prev.runtime.block_on(async {
+            let _ = tokio::time::timeout(
+                Duration::from_millis(1500),
+                store.checkpoint_wal_passive(),
+            )
+            .await;
+        });
+    }
     prev.agent.log_buffer().flush();
     let EmbeddedNodeState {
         runtime,

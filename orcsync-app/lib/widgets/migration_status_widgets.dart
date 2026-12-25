@@ -4,7 +4,7 @@ import '../models/orcsync_models.dart';
 import '../widgets/common_widgets.dart';
 
 class LiveBatchProgressView extends StatelessWidget {
-  final ActiveTransferModel transfer;
+  final ActiveTransferSnapshotDto transfer;
 
   const LiveBatchProgressView({super.key, required this.transfer});
 
@@ -208,7 +208,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
   final ContractModel contract;
   final String peerName;
   final ContractMigrationStatusModel? migrationStatus;
-  final ContractRefreshStatusModel? refreshStatus;
+  final ContractRefreshStatusSummaryDto? refreshStatus;
   final VoidCallback onCheckAndReorganize;
   final VoidCallback onCancelMove;
   final void Function(int missingCount) onRequestRefresh;
@@ -430,21 +430,22 @@ class DestinationMigrationStatusCard extends StatelessWidget {
     );
   }
 
-  String _refreshSummaryText(ContractRefreshRequestModel req, String peerName) {
-    if (req.status == 'queued_for_peer') {
+  String _refreshSummaryText(ContractRefreshRequestRecordDto req, String peerName) {
+    if (req.status == RefreshRequestStatusDto.queuedForPeer) {
       return 'Refresh queued for $peerName (${req.totalRequested} missing files) — will start automatically when $peerName reconnects.';
     }
-    if (req.status == 'in_progress' || req.status == 'requested') {
+    if (req.status == RefreshRequestStatusDto.inProgress ||
+        req.status == RefreshRequestStatusDto.requested) {
       return 'Refreshing from $peerName • ${req.refreshedCount} / ${req.availableOnSender > 0 ? req.availableOnSender : req.totalRequested} restored…';
     }
-    if (req.status == 'completed') {
+    if (req.status == RefreshRequestStatusDto.completed) {
       return 'Refreshed all ${req.refreshedCount} missing files from $peerName.';
     }
     final notOnSender = req.unavailableOnSender + req.modifiedOnSender;
     if (notOnSender > 0) {
       return 'Refreshed ${req.refreshedCount} of ${req.totalRequested} missing files • $notOnSender no longer unchanged on $peerName.';
     }
-    return 'Refresh status: ${req.status}';
+    return 'Refresh status: ${req.status.wireValue}';
   }
 }
 

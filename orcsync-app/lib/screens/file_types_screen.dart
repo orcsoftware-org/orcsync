@@ -12,7 +12,7 @@ class FileTypesScreen extends StatelessWidget {
 
   Future<void> _openEditor(
     BuildContext context, {
-    FileTypeMappingModel? existing,
+    FileTypeMappingRecordDto? existing,
   }) async {
     final isEdit = existing != null;
     final isFallback = existing?.isSystemFallback == true;
@@ -159,7 +159,7 @@ class FileTypesScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _confirmDelete(BuildContext context, FileTypeMappingModel item) async {
+  Future<void> _confirmDelete(BuildContext context, FileTypeMappingRecordDto item) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

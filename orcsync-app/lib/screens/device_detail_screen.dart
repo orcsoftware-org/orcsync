@@ -34,7 +34,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   bool _refreshingStatus = false;
   bool _showFullFingerprint = false;
 
-  TrustedPeerModel? _findPeer() {
+  TrustedPeerRecordDto? _findPeer() {
     for (final p in widget.controller.peers) {
       if (p.deviceId == widget.peerDeviceId) return p;
     }
@@ -67,7 +67,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     }
   }
 
-  Future<void> _editAlias(TrustedPeerModel peer) async {
+  Future<void> _editAlias(TrustedPeerRecordDto peer) async {
     final ctrl = TextEditingController(text: peer.localAlias ?? '');
     final result = await showDialog<String>(
       context: context,
@@ -112,7 +112,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     await _applyAliasChange(peer, result.isEmpty ? null : result);
   }
 
-  Future<void> _applyAliasChange(TrustedPeerModel peer, String? nextAlias) async {
+  Future<void> _applyAliasChange(TrustedPeerRecordDto peer, String? nextAlias) async {
     try {
       final res = await widget.controller.setPeerAlias(peer.deviceId, nextAlias);
       if (!mounted) return;
@@ -193,7 +193,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     }
   }
 
-  Future<void> _editAddress(TrustedPeerModel peer) async {
+  Future<void> _editAddress(TrustedPeerRecordDto peer) async {
     final ctrl = TextEditingController(text: peer.endpointAddr ?? '');
     final updated = await showDialog<String>(
       context: context,
@@ -237,7 +237,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     }
   }
 
-  Future<void> _confirmRevoke(TrustedPeerModel peer) async {
+  Future<void> _confirmRevoke(TrustedPeerRecordDto peer) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -277,7 +277,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     }
   }
 
-  Future<void> _confirmDelete(TrustedPeerModel peer) async {
+  Future<void> _confirmDelete(TrustedPeerRecordDto peer) async {
     final myId = widget.controller.myDeviceId;
     final peerContracts = widget.controller.contracts
         .where((c) =>
@@ -369,7 +369,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
-  void _openShareWithPeer(TrustedPeerModel peer) {
+  void _openShareWithPeer(TrustedPeerRecordDto peer) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => NewSyncWizardScreen(

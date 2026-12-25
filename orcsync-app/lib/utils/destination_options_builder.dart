@@ -7,9 +7,9 @@ import 'folder_display_utils.dart';
 List<FolderDestinationOption> buildSaveDestinationOptions({
   required bool requireSafTargetsOnly,
   required String myDeviceId,
-  required List<ReceivedDestinationSummaryModel> receivedDestinations,
+  required List<ReceivedDestinationSummaryDto> receivedDestinations,
   required ContractSuggestionCache suggestionCache,
-  required List<OrganizationPresetModel> organizationPresets,
+  required List<OrganizationPresetRecordDto> organizationPresets,
   required List<ContractModel> contracts,
   required String? effectiveDefaultDestinationRoot,
   String? currentDestination,
@@ -53,11 +53,11 @@ List<FolderDestinationOption> buildSaveDestinationOptions({
   );
 }
 
-List<SourceCollectionModel> deduplicateSourceCollectionsHelper(
-  List<SourceCollectionModel> rawCollections, {
+List<SourceCollectionOverviewDto> deduplicateSourceCollectionsHelper(
+  List<SourceCollectionOverviewDto> rawCollections, {
   Set<String> liveBoundCollectionIds = const {},
 }) {
-  int compareTuple(SourceCollectionModel a, SourceCollectionModel b) {
+  int compareTuple(SourceCollectionOverviewDto a, SourceCollectionOverviewDto b) {
     final aBound = liveBoundCollectionIds.contains(a.collectionId) ? 1 : 0;
     final bBound = liveBoundCollectionIds.contains(b.collectionId) ? 1 : 0;
     if (aBound != bBound) return aBound.compareTo(bBound);
@@ -70,41 +70,41 @@ List<SourceCollectionModel> deduplicateSourceCollectionsHelper(
     return a.capturedVersionsCount.compareTo(b.capturedVersionsCount);
   }
 
-  return deduplicateByLocation<SourceCollectionModel>(
+  return deduplicateByLocation<SourceCollectionOverviewDto>(
     rawCollections,
     (c) => c.localPath ?? '',
     prefer: compareTuple,
   );
 }
 
-int _receivedStateRank(String state) {
+int _receivedStateRank(ContractStateDto state) {
   switch (state) {
-    case 'active':
+    case ContractStateDto.active:
       return 4;
-    case 'paused':
+    case ContractStateDto.paused:
       return 3;
-    case 'target_approved':
+    case ContractStateDto.targetApproved:
       return 2;
-    case 'needs_confirmation':
+    case ContractStateDto.needsConfirmation:
       return 1;
     default:
       return 0;
   }
 }
 
-List<ReceivedDestinationSummaryModel> deduplicateReceivedDestinationsHelper(
-  List<ReceivedDestinationSummaryModel> rawItems,
+List<ReceivedDestinationSummaryDto> deduplicateReceivedDestinationsHelper(
+  List<ReceivedDestinationSummaryDto> rawItems,
 ) {
-  final result = <ReceivedDestinationSummaryModel>[];
+  final result = <ReceivedDestinationSummaryDto>[];
   final idxByKey = <String, int>{};
 
   for (final item in rawItems) {
-    if (item.contractState == 'proposed' ||
-        item.contractState == 'rejected' ||
-        item.contractState == 'expired') {
+    if (item.contractState == ContractStateDto.proposed ||
+        item.contractState == ContractStateDto.rejected ||
+        item.contractState == ContractStateDto.expired) {
       continue;
     }
-    if (item.contractState == 'revoked' && item.totalFiles == 0) {
+    if (item.contractState == ContractStateDto.revoked && item.totalFiles == 0) {
       continue;
     }
 
@@ -148,7 +148,7 @@ List<ReceivedDestinationSummaryModel> deduplicateReceivedDestinationsHelper(
               ? existing.migrationStatus
               : item.migrationStatus);
 
-      result[existingIdx] = ReceivedDestinationSummaryModel(
+      result[existingIdx] = ReceivedDestinationSummaryDto(
         contractId: winner.contractId,
         contractRevision: winner.contractRevision,
         syncName: winner.syncName,

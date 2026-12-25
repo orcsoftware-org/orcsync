@@ -31,7 +31,7 @@ class NewSyncWizardScreen extends StatefulWidget {
 class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
   String? _selectedPeerId;
   String? _selectedCollectionId;
-  SourceCollectionModel? _pickedCollectionInSession;
+  SourceCollectionOverviewDto? _pickedCollectionInSession;
   final TextEditingController _titleCtrl = TextEditingController();
   final TextEditingController _customExtCtrl = TextEditingController();
 
@@ -64,7 +64,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
     _renamePolicy = widget.controller.suggestionCache.lastRenamePolicy;
   }
 
-  String _resolvedFolderTitle(SourceCollectionModel col, {String? disambiguated}) {
+  String _resolvedFolderTitle(SourceCollectionOverviewDto col, {String? disambiguated}) {
     final path = col.localPath?.trim() ?? '';
     if (path.isNotEmpty) {
       final base = folderBaseName(path, fallbackLabel: col.label);
@@ -251,14 +251,14 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       ...widget.controller.activeSourceCollections,
       ?_pickedCollectionInSession,
     ]);
-    final colLabels = disambiguateFolderLabels<SourceCollectionModel>(
+    final colLabels = disambiguateFolderLabels<SourceCollectionOverviewDto>(
       cols,
       pathOf: (c) => c.localPath ?? '',
       baseNameOf: (c) => c.label,
     );
     final cache = widget.controller.suggestionCache;
     final extSuggestions = cache.extensionSuggestions();
-    SourceCollectionModel? selectedCol;
+    SourceCollectionOverviewDto? selectedCol;
     for (final col in cols) {
       if (col.collectionId == _selectedCollectionId) {
         selectedCol = col;

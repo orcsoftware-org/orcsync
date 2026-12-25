@@ -90,7 +90,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
-  void _openDeviceDetail(BuildContext context, TrustedPeerModel peer) {
+  void _openDeviceDetail(BuildContext context, TrustedPeerRecordDto peer) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => DeviceDetailScreen(
@@ -101,7 +101,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
-  void _openShareWithPeer(BuildContext context, TrustedPeerModel peer) {
+  void _openShareWithPeer(BuildContext context, TrustedPeerRecordDto peer) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => NewSyncWizardScreen(
@@ -140,7 +140,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
   Future<void> _connectDirectFromCard(
     BuildContext context,
-    TrustedPeerModel peer,
+    TrustedPeerRecordDto peer,
   ) async {
     try {
       await controller.connectDirectToPeer(peer);
@@ -159,7 +159,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
   Future<void> _confirmDeletePeer(
     BuildContext context,
-    TrustedPeerModel peer,
+    TrustedPeerRecordDto peer,
   ) async {
     final myId = controller.myDeviceId;
     final peerContracts = controller.contracts
@@ -318,7 +318,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   bool _isPeerExpanded(
-    TrustedPeerModel peer,
+    TrustedPeerRecordDto peer,
     List<ContractModel> peerContracts,
     PeerReachabilityInfo reachability,
     String? firstOnlinePeerId,
@@ -365,7 +365,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       };
 
   String _peerSubtitle(
-    TrustedPeerModel peer,
+    TrustedPeerRecordDto peer,
     List<ContractModel> activeContracts,
   ) {
     if (peer.revoked) return 'Trust removed';
@@ -473,7 +473,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         child: Row(
                           children: [
                             Icon(
-                              req.mode == 'lan_sas'
+                              req.mode == PendingPairingModeDto.lanSas
                                   ? Icons.wifi
                                   : Icons.qr_code_scanner,
                               color: t.amberText,
@@ -636,7 +636,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
   Widget _buildPeerAccordionCard(
     BuildContext context,
-    TrustedPeerModel peer,
+    TrustedPeerRecordDto peer,
     String? firstOnlinePeerId,
   ) {
     final t = context.orc;

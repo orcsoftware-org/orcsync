@@ -10,48 +10,100 @@ import 'cycle_overlap_banner.dart';
 import 'preset_widgets.dart';
 import 'tactile/tactile_widgets.dart';
 
-const List<OrganizationPresetModel> kFallbackStarterPresets = [
-  OrganizationPresetModel(
+const List<OrganizationPresetRecordDto> kFallbackStarterPresets = [
+  OrganizationPresetRecordDto(
     presetId: 'preset_keep_folders',
     name: 'Keep Folders',
     subtitle: 'Original folders',
     iconKey: 'folder_copy',
-    template: '{rel_dir}/{filename}',
-    fallbackTemplate: 'UNSORTED/{rel_dir}/{filename}',
+    sortOrder: 10,
+    createdAt: '',
+    updatedAt: '',
+    routingRule: RoutingRuleDto(
+      templateVersion: 2,
+      template: '{rel_dir}/{filename}',
+      primaryTimestampField: 'exif_datetime_original',
+      fallbackTimestampFields: ['media_creation_time', 'filesystem_mtime'],
+      naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+      calendarTimezone: 'UTC',
+      missingMetadataPolicy: MissingMetadataPolicyRouteToFallbackDirDto(
+        value: 'UNSORTED/{rel_dir}/{filename}',
+      ),
+      categoryOverrides: {},
+    ),
   ),
-  OrganizationPresetModel(
+  OrganizationPresetRecordDto(
     presetId: 'preset_by_date',
     name: 'By Date',
     subtitle: 'Year / Month',
     iconKey: 'calendar_month',
-    template: '{yyyy}/{yyyy}-{mm}/{filename}',
-    fallbackTemplate: 'UNSORTED/{filename}',
+    sortOrder: 20,
+    createdAt: '',
+    updatedAt: '',
+    routingRule: RoutingRuleDto(
+      templateVersion: 2,
+      template: '{yyyy}/{yyyy}-{mm}/{filename}',
+      primaryTimestampField: 'exif_datetime_original',
+      fallbackTimestampFields: ['media_creation_time', 'filesystem_mtime'],
+      naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+      calendarTimezone: 'UTC',
+      missingMetadataPolicy: MissingMetadataPolicyRouteToFallbackDirDto(
+        value: 'UNSORTED/{filename}',
+      ),
+      categoryOverrides: {},
+    ),
   ),
-  OrganizationPresetModel(
+  OrganizationPresetRecordDto(
     presetId: 'preset_type_date',
     name: 'Type & Date',
     subtitle: 'PHOTO / 2026-11',
     iconKey: 'perm_media',
-    template: '{category}/{yyyy}-{mm}/{filename}',
-    fallbackTemplate: '{category}/UNSORTED/{filename}',
+    sortOrder: 30,
+    createdAt: '',
+    updatedAt: '',
+    routingRule: RoutingRuleDto(
+      templateVersion: 2,
+      template: '{category}/{yyyy}-{mm}/{filename}',
+      primaryTimestampField: 'exif_datetime_original',
+      fallbackTimestampFields: ['media_creation_time', 'filesystem_mtime'],
+      naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+      calendarTimezone: 'UTC',
+      missingMetadataPolicy: MissingMetadataPolicyRouteToFallbackDirDto(
+        value: '{category}/UNSORTED/{filename}',
+      ),
+      categoryOverrides: {},
+    ),
   ),
-  OrganizationPresetModel(
+  OrganizationPresetRecordDto(
     presetId: 'preset_sender_date',
     name: 'By Sender & Date',
     subtitle: 'Device / Month',
     iconKey: 'group',
-    template: '{peer_name}/{yyyy}-{mm}/{filename}',
-    fallbackTemplate: '{peer_name}/UNSORTED/{filename}',
+    sortOrder: 40,
+    createdAt: '',
+    updatedAt: '',
+    routingRule: RoutingRuleDto(
+      templateVersion: 2,
+      template: '{peer_name}/{yyyy}-{mm}/{filename}',
+      primaryTimestampField: 'exif_datetime_original',
+      fallbackTimestampFields: ['media_creation_time', 'filesystem_mtime'],
+      naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+      calendarTimezone: 'UTC',
+      missingMetadataPolicy: MissingMetadataPolicyRouteToFallbackDirDto(
+        value: '{peer_name}/UNSORTED/{filename}',
+      ),
+      categoryOverrides: {},
+    ),
   ),
 ];
 
-List<OrganizationPresetModel> resolveIncomingPresets(AppController controller) {
+List<OrganizationPresetRecordDto> resolveIncomingPresets(AppController controller) {
   final live = controller.organizationPresets;
   return live.isNotEmpty ? live : kFallbackStarterPresets;
 }
 
 String? resolveMatchingPresetId({
-  required List<OrganizationPresetModel> presets,
+  required List<OrganizationPresetRecordDto> presets,
   String? explicitPresetId,
   required String template,
   required String fallbackTemplate,
@@ -293,12 +345,12 @@ class IncomingDestinationSection extends StatelessWidget {
 }
 
 class IncomingOrganizationSection extends StatelessWidget {
-  final List<OrganizationPresetModel> presets;
+  final List<OrganizationPresetRecordDto> presets;
   final String? selectedPresetId;
   final String template;
   final RoutingPreviewResult? preview;
   final String? previewError;
-  final ValueChanged<OrganizationPresetModel> onSelectPreset;
+  final ValueChanged<OrganizationPresetRecordDto> onSelectPreset;
   final VoidCallback onOpenCustomize;
 
   const IncomingOrganizationSection({

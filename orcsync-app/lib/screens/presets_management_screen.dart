@@ -14,7 +14,7 @@ class PresetsManagementScreen extends StatelessWidget {
 
   Future<void> _openEditor(
     BuildContext context, {
-    OrganizationPresetModel? existing,
+    OrganizationPresetRecordDto? existing,
   }) async {
     final res = await Navigator.of(context).push<PresetEditorResult>(
       MaterialPageRoute<PresetEditorResult>(
@@ -35,7 +35,7 @@ class PresetsManagementScreen extends StatelessWidget {
 
   Future<void> _confirmDelete(
     BuildContext context,
-    OrganizationPresetModel preset,
+    OrganizationPresetRecordDto preset,
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,

@@ -326,7 +326,7 @@ class _SyncScreenState extends State<SyncScreen> {
     }
   }
 
-  Future<void> _dismissEvent(SyncFeedEventModel ev) async {
+  Future<void> _dismissEvent(SyncFeedEventRecordDto ev) async {
     try {
       await widget.controller.dismissFeedEvent(ev.eventId);
       if (mounted) {

@@ -37,7 +37,7 @@ IconData iconForPresetKey(String key) {
 
 /// Visual icon card representing an Organization Preset (Mockup A + Mockup B hybrid).
 class PresetIconCard extends StatelessWidget {
-  final OrganizationPresetModel preset;
+  final OrganizationPresetRecordDto preset;
   final bool selected;
   final VoidCallback onTap;
 

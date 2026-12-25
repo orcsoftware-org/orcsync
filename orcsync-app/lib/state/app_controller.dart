@@ -121,19 +121,19 @@ class AppController extends ChangeNotifier {
   FriendlyError? bannerError;
 
   NodeDiagnostics? diagnostics;
-  PairingOfferModel? myPairingOffer;
-  List<TrustedPeerModel> peers = const [];
-  List<DiscoveredPeerModel> discoveredPeers = const [];
-  List<PendingPairingRequestModel> pendingPairingRequests = const [];
-  List<SourceCollectionModel> collections = const [];
+  PairingOfferDto? myPairingOffer;
+  List<TrustedPeerRecordDto> peers = const [];
+  List<PeerDiscoveryBeaconDto> discoveredPeers = const [];
+  List<PendingPairingRequestDto> pendingPairingRequests = const [];
+  List<SourceCollectionOverviewDto> collections = const [];
   List<ContractModel> contracts = const [];
-  List<ArchiveEntryModel> archiveEntries = const [];
-  List<ReceivedDestinationSummaryModel> receivedDestinations = const [];
-  List<FileTypeMappingModel> fileTypeMappings = const [];
-  List<OrganizationPresetModel> organizationPresets = const [];
+  List<ArchiveEntryRecordDto> archiveEntries = const [];
+  List<ReceivedDestinationSummaryDto> receivedDestinations = const [];
+  List<FileTypeMappingRecordDto> fileTypeMappings = const [];
+  List<OrganizationPresetRecordDto> organizationPresets = const [];
 
   // Persistent cursor-paginated Sync Feed state (ADR-0006 D5, ADR-0007 D3)
-  List<SyncFeedEventModel> feedEvents = const [];
+  List<SyncFeedEventRecordDto> feedEvents = const [];
   int? feedNextBeforeSeq;
   bool feedHasMore = false;
   bool isLoadingFeed = false;
@@ -144,9 +144,9 @@ class AppController extends ChangeNotifier {
 
   final Set<String> syncingContractKeys = {};
   final Map<String, String> syncStatusByContractKey = {};
-  final Map<String, ActiveTransferModel> activeTransfersByContractKey = {};
+  final Map<String, ActiveTransferSnapshotDto> activeTransfersByContractKey = {};
   final Map<String, ContractMigrationStatusModel> migrationStatusByContractId = {};
-  final Map<String, ContractRefreshStatusModel> refreshStatusByContractId = {};
+  final Map<String, ContractRefreshStatusSummaryDto> refreshStatusByContractId = {};
   final Map<String, PeerReachabilityInfo> peerReachabilityById = {};
   Set<String> peerIdsWithDirectCredentials = const {};
   final Map<String, String> _directLinkEndpointsByPeerId = {};
@@ -274,11 +274,11 @@ class AppController extends ChangeNotifier {
   String get myDeviceId => diagnostics?.deviceId ?? '';
   String get myDisplayName => diagnostics?.displayName ?? 'This Device';
 
-  List<TrustedPeerModel> get activePeers =>
+  List<TrustedPeerRecordDto> get activePeers =>
       peers.where((p) => !p.revoked).toList(growable: false);
 
   /// Returns live reachability metadata for [peer] (always non-null).
-  PeerReachabilityInfo peerReachabilityFor(TrustedPeerModel peer) {
+  PeerReachabilityInfo peerReachabilityFor(TrustedPeerRecordDto peer) {
     if (peer.revoked) {
       return const PeerReachabilityInfo(
         state: PeerReachabilityState.revoked,
@@ -540,7 +540,8 @@ class AppController extends ChangeNotifier {
       final match = peers.where((p) => p.deviceId == beacon.deviceId);
       if (match.isEmpty || match.first.revoked) continue;
       final observedRaw = beacon.observedAt;
-      final observed = observedRaw != null ? DateTime.tryParse(observedRaw)?.toUtc() : null;
+      final observed =
+          observedRaw.isNotEmpty ? DateTime.tryParse(observedRaw)?.toUtc() : null;
       if (observed == null || now.difference(observed) > const Duration(seconds: 60)) {
         continue;
       }
@@ -594,7 +595,7 @@ class AppController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
 
     var stateChanged = false;
-    final probeList = <TrustedPeerModel>[];
+    final probeList = <TrustedPeerRecordDto>[];
     for (final peer in targets) {
       final hasEndpoint = (peer.endpointAddr?.trim().isNotEmpty ?? false) ||
           _directLinkEndpointsByPeerId.containsKey(peer.deviceId);
@@ -611,7 +612,7 @@ class AppController extends ChangeNotifier {
     try {
       if (probeList.isEmpty) return;
       var retryableFailure = false;
-      final failedPeers = <TrustedPeerModel>[];
+      final failedPeers = <TrustedPeerRecordDto>[];
 
       await Future.wait(
         probeList.map((peer) async {
@@ -695,7 +696,7 @@ class AppController extends ChangeNotifier {
       .toList(growable: false);
 
   /// Source folders currently used by at least one live (non-deletable) outgoing sync rule.
-  List<SourceCollectionModel> get activeSourceCollections {
+  List<SourceCollectionOverviewDto> get activeSourceCollections {
     final liveColIds = <String>{
       for (final c in contracts)
         if (c.isSourceFor(myDeviceId) &&
@@ -864,8 +865,8 @@ class AppController extends ChangeNotifier {
         suggestedDefault: suggestedDefault,
       );
 
-  static List<SourceCollectionModel> deduplicateSourceCollections(
-    List<SourceCollectionModel> rawCollections, {
+  static List<SourceCollectionOverviewDto> deduplicateSourceCollections(
+    List<SourceCollectionOverviewDto> rawCollections, {
     Set<String> liveBoundCollectionIds = const {},
   }) =>
       deduplicateSourceCollectionsHelper(
@@ -873,8 +874,8 @@ class AppController extends ChangeNotifier {
         liveBoundCollectionIds: liveBoundCollectionIds,
       );
 
-  static List<ReceivedDestinationSummaryModel> deduplicateReceivedDestinations(
-    List<ReceivedDestinationSummaryModel> rawItems,
+  static List<ReceivedDestinationSummaryDto> deduplicateReceivedDestinations(
+    List<ReceivedDestinationSummaryDto> rawItems,
   ) =>
       deduplicateReceivedDestinationsHelper(rawItems);
 
@@ -1002,12 +1003,11 @@ class AppController extends ChangeNotifier {
 
     switch (payload) {
       case CoreEventPayloadTransferProgressDto(:final transfers):
-        final nextMap = <String, ActiveTransferModel>{};
+        final nextMap = <String, ActiveTransferSnapshotDto>{};
         var hasDownloadsNow = false;
         for (final dto in transfers) {
-          final model = ActiveTransferModel.fromDto(dto);
-          nextMap[model.contractKey] = model;
-          if (model.isDownloading) hasDownloadsNow = true;
+          nextMap[dto.contractKey] = dto;
+          if (dto.isDownloading) hasDownloadsNow = true;
         }
         activeTransfersByContractKey
           ..clear()
@@ -1351,14 +1351,14 @@ class AppController extends ChangeNotifier {
         timeoutMs: 1800,
         discoveryPort: 42024,
       );
-      discoveredPeers = summary.peersDiscovered
-          .map(DiscoveredPeerModel.fromDto)
-          .toList(growable: false);
+      discoveredPeers = List<PeerDiscoveryBeaconDto>.unmodifiable(
+        summary.peersDiscovered,
+      );
       for (final beacon in discoveredPeers) {
         final match = peers.where((p) => p.deviceId == beacon.deviceId);
         if (match.isNotEmpty && !match.first.revoked) {
-          final observed = beacon.observedAt != null
-              ? DateTime.tryParse(beacon.observedAt!)?.toUtc()
+          final observed = beacon.observedAt.isNotEmpty
+              ? DateTime.tryParse(beacon.observedAt)?.toUtc()
               : null;
           _recordPeerUdpHint(
             beacon.deviceId,
@@ -1506,13 +1506,11 @@ class AppController extends ChangeNotifier {
         dataDir: backend.dataDir,
       );
 
-      final offerDto = await api.getPairingOffer(
+      myPairingOffer = await api.getPairingOffer(
         endpointAddr: diagnostics?.peerListenAddr,
       );
-      myPairingOffer = PairingOfferModel.fromDto(offerDto);
 
-      final peerDtos = await api.listTrustedPeers();
-      peers = peerDtos.map(TrustedPeerModel.fromDto).toList();
+      peers = await api.listTrustedPeers();
 
       try {
         final credIds = await api.listPeerDirectCredentialIds();
@@ -1523,17 +1521,12 @@ class AppController extends ChangeNotifier {
 
       // Pull peers recently observed by the passive UDP 42024 responder (local only)
       try {
-        final discDtos = await api.listDiscoveredPeers();
-        discoveredPeers = discDtos
-            .map(DiscoveredPeerModel.fromDto)
-            .toList(growable: false);
+        discoveredPeers = await api.listDiscoveredPeers();
       } catch (_) {}
 
       _syncReachabilityMetadataFromLocalState();
 
-      final colDtos = await api.listSourceCollections();
-      final rawCollections =
-          colDtos.map(SourceCollectionModel.fromDto).toList();
+      final rawCollections = await api.listSourceCollections();
 
       final rawContracts = await api.listContracts();
       final loadedContracts = <ContractModel>[];
@@ -1544,14 +1537,13 @@ class AppController extends ChangeNotifier {
         final state = raw.state.wireValue;
         final key = '$cid:$rev';
 
-        ContractProgressModel? prog;
+        ContractProgressSummaryDto? prog;
         if (state == 'active' || state == 'paused' || state == 'revoked') {
           try {
-            final pDto = await api.getContractProgress(
+            prog = await api.getContractProgress(
               contractId: cid,
               revision: rev,
             );
-            prog = ContractProgressModel.fromDto(pDto);
           } catch (_) {}
         }
 
@@ -1626,30 +1618,22 @@ class AppController extends ChangeNotifier {
       unawaited(_updateAndroidBackgroundService());
 
       try {
-        final pendingDtos = await api.listPendingPairingRequests();
-        pendingPairingRequests =
-            pendingDtos.map(PendingPairingRequestModel.fromDto).toList();
+        pendingPairingRequests = await api.listPendingPairingRequests();
       } catch (_) {}
 
-      final catDtos = await api.listArchiveCatalog();
-      archiveEntries = catDtos.map(ArchiveEntryModel.fromDto).toList();
+      archiveEntries = await api.listArchiveCatalog();
 
       try {
         final destDtos = await api.queryReceivedDestinationSummaries();
-        receivedDestinations = deduplicateReceivedDestinations(
-          destDtos.map(ReceivedDestinationSummaryModel.fromDto).toList(),
-        );
+        receivedDestinations = deduplicateReceivedDestinations(destDtos);
       } catch (_) {}
 
       try {
-        final ftDtos = await api.listFileTypeMappings();
-        fileTypeMappings = ftDtos.map(FileTypeMappingModel.fromDto).toList();
+        fileTypeMappings = await api.listFileTypeMappings();
       } catch (_) {}
 
       try {
-        final presetDtos = await api.listOrganizationPresets();
-        organizationPresets =
-            presetDtos.map(OrganizationPresetModel.fromDto).toList();
+        organizationPresets = await api.listOrganizationPresets();
       } catch (_) {}
 
       try {
@@ -1871,28 +1855,27 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> pairPeer(PairingOfferModel offer) async {
+  Future<void> pairPeer(PairingOfferDto offer) async {
     logStore.addAppLog(
       LogLevel.info,
       'pairing',
       'Trusting device "${offer.displayName}" (${offer.endpointAddr ?? "no address"})',
     );
     await api.approvePeerPairing(
-      offer: offer.toDto(),
+      offer: offer,
       expectedFingerprintBlake3: offer.certFingerprintBlake3,
     );
     await refreshAll();
   }
 
-  Future<PairingOfferV2Model> startPairingSessionV2({
+  Future<PairingOfferV2Dto> startPairingSessionV2({
     String? endpointAddr,
     int ttlSecs = 300,
   }) async {
-    final dto = await api.startPairingSessionV2(
+    return api.startPairingSessionV2(
       endpointAddr: endpointAddr,
       ttlSecs: ttlSecs,
     );
-    return PairingOfferV2Model.fromDto(dto);
   }
 
   Future<void> cancelPairingSessionV2() async {
@@ -1901,10 +1884,8 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<List<PendingPairingRequestModel>> fetchPendingPairingRequests() async {
-    final dtos = await api.listPendingPairingRequests();
-    pendingPairingRequests =
-        dtos.map(PendingPairingRequestModel.fromDto).toList();
+  Future<List<PendingPairingRequestDto>> fetchPendingPairingRequests() async {
+    pendingPairingRequests = await api.listPendingPairingRequests();
     notifyListeners();
     return pendingPairingRequests;
   }
@@ -1921,14 +1902,14 @@ class AppController extends ChangeNotifier {
   }
 
   Future<OutboundPairingSessionModel> initiateQrPairingV2(
-    PairingOfferV2Model offer,
+    PairingOfferV2Dto offer,
   ) async {
     logStore.addAppLog(
       LogLevel.info,
       'pairing',
       'Connecting to ${offer.displayName} (${offer.endpointAddr}) via QR v2…',
     );
-    final dto = await api.initiateQrPairingV2(offer: offer.toDto());
+    final dto = await api.initiateQrPairingV2(offer: offer);
     return OutboundPairingSessionModel.fromDto(dto, isSasMode: false);
   }
 
@@ -1962,7 +1943,7 @@ class AppController extends ChangeNotifier {
     return st;
   }
 
-  Future<String> testPeerConnection(TrustedPeerModel peer) async {
+  Future<String> testPeerConnection(TrustedPeerRecordDto peer) async {
     logStore.addAppLog(LogLevel.info, 'network', 'Testing mTLS connection to ${peer.displayName}…');
     PeerCapabilitiesResponseDto resp;
     try {
@@ -2037,9 +2018,7 @@ class AppController extends ChangeNotifier {
         limit: 30,
         filter: activeFeedFilter,
       );
-      final incoming = resp.items
-          .map(SyncFeedEventModel.fromDto)
-          .toList(growable: false);
+      final incoming = List<SyncFeedEventRecordDto>.unmodifiable(resp.items);
       if (reset) {
         feedEvents = incoming;
       } else {
@@ -2066,8 +2045,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> dismissFeedEvent(String eventId) async {
-    final updatedDto = await api.dismissFeedEvent(eventId: eventId);
-    final updated = SyncFeedEventModel.fromDto(updatedDto);
+    final updated = await api.dismissFeedEvent(eventId: eventId);
     feedEvents = feedEvents
         .map((e) => e.eventId == eventId ? updated : e)
         .where((e) =>
@@ -2080,16 +2058,15 @@ class AppController extends ChangeNotifier {
     await refreshLocalState(silent: true);
   }
 
-  Future<PeerAliasUpdateResult> setPeerAlias(
+  Future<PeerAliasUpdatedResponseDto> setPeerAlias(
     String peerDeviceId,
     String? alias,
   ) async {
     final trimmed = alias?.trim();
-    final resp = await api.setPeerAlias(
+    final result = await api.setPeerAlias(
       peerDeviceId: peerDeviceId,
       alias: (trimmed != null && trimmed.isNotEmpty) ? trimmed : null,
     );
-    final result = PeerAliasUpdateResult.fromDto(resp);
     peers = peers
         .map((p) => p.deviceId == peerDeviceId ? result.peer : p)
         .toList(growable: false);
@@ -2153,7 +2130,7 @@ class AppController extends ChangeNotifier {
     await refreshAll();
   }
 
-  Future<void> deletePeer(TrustedPeerModel peer) async {
+  Future<void> deletePeer(TrustedPeerRecordDto peer) async {
     final removedKeys = contracts
         .where((c) =>
             c.sourceDeviceId == peer.deviceId ||
@@ -2229,14 +2206,13 @@ class AppController extends ChangeNotifier {
     return res;
   }
 
-  Future<SourceCollectionModel> addSourceFolder(String label, String path) async {
+  Future<SourceCollectionOverviewDto> addSourceFolder(String label, String path) async {
     try {
-      final dto = await api.registerLocalSourceCollection(
+      final col = await api.registerLocalSourceCollection(
         label: label.trim(),
         path: path.trim(),
       );
-      final col = SourceCollectionModel.fromDto(dto);
-      logStore.addAppLog(LogLevel.info, 'files', 'Added source folder "${col.label}"');
+      logStore.addAppLog(LogLevel.info, 'files', 'Added source folder "${col.safeLabel}"');
       await refreshAll();
       return col;
     } catch (e) {
@@ -2274,9 +2250,8 @@ class AppController extends ChangeNotifier {
     return summary;
   }
 
-  Future<List<IndexedFileModel>> listFolderFiles(String collectionId) async {
-    final dtos = await api.listIndexedFiles(collectionId: collectionId);
-    return dtos.map(IndexedFileModel.fromDto).toList();
+  Future<List<IndexedFileRecordDto>> listFolderFiles(String collectionId) async {
+    return api.listIndexedFiles(collectionId: collectionId);
   }
 
   Future<ProposeSyncResult> proposeSync({
@@ -2476,21 +2451,18 @@ class AppController extends ChangeNotifier {
       mimeTypes: mimeTypes,
       reassignConflicts: reassignConflicts,
     );
-    final ftDtos = await api.listFileTypeMappings();
-    fileTypeMappings = ftDtos.map(FileTypeMappingModel.fromDto).toList();
+    fileTypeMappings = await api.listFileTypeMappings();
     notifyListeners();
   }
 
   Future<void> deleteFileTypeMapping(String categoryName) async {
     await api.deleteFileTypeMapping(categoryName: categoryName);
-    final ftDtos = await api.listFileTypeMappings();
-    fileTypeMappings = ftDtos.map(FileTypeMappingModel.fromDto).toList();
+    fileTypeMappings = await api.listFileTypeMappings();
     notifyListeners();
   }
 
   Future<void> restoreDefaultFileTypeMappings() async {
-    final ftDtos = await api.restoreDefaultFileTypeMappings();
-    fileTypeMappings = ftDtos.map(FileTypeMappingModel.fromDto).toList();
+    fileTypeMappings = await api.restoreDefaultFileTypeMappings();
     notifyListeners();
   }
 
@@ -2521,7 +2493,7 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<OrganizationPresetModel> saveOrganizationPreset({
+  Future<OrganizationPresetRecordDto> saveOrganizationPreset({
     String? presetId,
     required String name,
     required String subtitle,
@@ -2551,25 +2523,19 @@ class AppController extends ChangeNotifier {
       maxAcceptedFileBytes: maxAcceptedFileBytes,
       sortOrder: sortOrder,
     );
-    final listDtos = await api.listOrganizationPresets();
-    organizationPresets =
-        listDtos.map(OrganizationPresetModel.fromDto).toList();
+    organizationPresets = await api.listOrganizationPresets();
     notifyListeners();
-    return OrganizationPresetModel.fromDto(dto);
+    return dto;
   }
 
   Future<void> deleteOrganizationPreset(String presetId) async {
     await api.deleteOrganizationPreset(presetId: presetId);
-    final listDtos = await api.listOrganizationPresets();
-    organizationPresets =
-        listDtos.map(OrganizationPresetModel.fromDto).toList();
+    organizationPresets = await api.listOrganizationPresets();
     notifyListeners();
   }
 
   Future<void> restoreDefaultOrganizationPresets() async {
-    final listDtos = await api.restoreDefaultOrganizationPresets();
-    organizationPresets =
-        listDtos.map(OrganizationPresetModel.fromDto).toList();
+    organizationPresets = await api.restoreDefaultOrganizationPresets();
     notifyListeners();
   }
 
@@ -2627,20 +2593,19 @@ class AppController extends ChangeNotifier {
   }
 
   /// Updates the app-wide Default Destination Folder (applies to new incoming syncs only, ADR-0003 D3).
-  Future<DefaultDestinationModel> setDefaultDestinationRoot(
+  Future<DefaultDestinationRootResponseDto> setDefaultDestinationRoot(
     String destinationRoot,
   ) async {
     final dto = await api.setDefaultDestinationRoot(
       destinationRoot: destinationRoot.trim(),
     );
-    final model = DefaultDestinationModel.fromDto(dto);
     logStore.addAppLog(
       LogLevel.info,
       'storage',
-      'Updated default destination folder (configured=${model.isConfigured})',
+      'Updated default destination folder (configured=${dto.isConfigured})',
     );
     await refreshLocalState();
-    return model;
+    return dto;
   }
 
   /// Creates or resolves an immediate subfolder under an Android SAF destination root.
@@ -2845,15 +2810,14 @@ class AppController extends ChangeNotifier {
     return status;
   }
 
-  Future<ContractRefreshStatusModel> requestContractRefresh(
+  Future<ContractRefreshStatusSummaryDto> requestContractRefresh(
     ContractModel contract, {
     List<String>? archiveEntryIds,
   }) async {
-    final dto = await api.requestContractRefresh(
+    final status = await api.requestContractRefresh(
       contractId: contract.contractId,
       archiveEntryIds: archiveEntryIds,
     );
-    final status = ContractRefreshStatusModel.fromDto(dto);
     refreshStatusByContractId[contract.contractId] = status;
     unawaited(_updateAndroidBackgroundService());
     logStore.addAppLog(
@@ -2865,9 +2829,8 @@ class AppController extends ChangeNotifier {
     return status;
   }
 
-  Future<ContractRefreshStatusModel> fetchRefreshStatus(String contractId) async {
-    final dto = await api.getContractRefreshStatus(contractId: contractId);
-    final status = ContractRefreshStatusModel.fromDto(dto);
+  Future<ContractRefreshStatusSummaryDto> fetchRefreshStatus(String contractId) async {
+    final status = await api.getContractRefreshStatus(contractId: contractId);
     refreshStatusByContractId[contractId] = status;
     unawaited(_updateAndroidBackgroundService());
     notifyListeners();
@@ -2949,7 +2912,7 @@ class AppController extends ChangeNotifier {
           contractId: contract.contractId,
           revision: contract.revision,
         );
-        latestCommitted = ContractProgressModel.fromDto(pDto).committedCount;
+        latestCommitted = pDto.committedCount;
       } catch (_) {}
 
       await refreshLocalState(silent: true);
@@ -3120,9 +3083,8 @@ class AppController extends ChangeNotifier {
     if (_pollingTransfers) return;
     _pollingTransfers = true;
     try {
-      final dtos = await api.getActiveTransfers();
-      final items = dtos.map(ActiveTransferModel.fromDto).toList();
-      final nextMap = <String, ActiveTransferModel>{};
+      final items = await api.getActiveTransfers();
+      final nextMap = <String, ActiveTransferSnapshotDto>{};
       var hasDownloadsNow = false;
       for (final item in items) {
         nextMap[item.contractKey] = item;
@@ -3165,7 +3127,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<String?> exportArchiveEntry(ArchiveEntryModel entry) async {
+  Future<String?> exportArchiveEntry(ArchiveEntryRecordDto entry) async {
     final dest = await platformIo.pickExportFilePath(
       suggestedFilename: entry.filename,
       fallbackDir: joinLocalFolder(backend.dataDir, 'exports'),
@@ -3257,7 +3219,7 @@ class AppController extends ChangeNotifier {
   bool get isDirectLinkActive => directLinkState.isActive;
 
   /// Paired non-revoked peers that have cached Direct Link credentials for 1-tap reconnect.
-  List<TrustedPeerModel> get directLinkReconnectPeers => peers
+  List<TrustedPeerRecordDto> get directLinkReconnectPeers => peers
       .where((p) => !p.revoked && peerIdsWithDirectCredentials.contains(p.deviceId))
       .toList(growable: false);
 
@@ -3561,7 +3523,7 @@ class AppController extends ChangeNotifier {
       );
     }
 
-    TrustedPeerModel? existingPeer;
+    TrustedPeerRecordDto? existingPeer;
     for (final p in peers) {
       if (p.deviceId == invite.deviceId) {
         existingPeer = p;
@@ -3651,7 +3613,7 @@ class AppController extends ChangeNotifier {
       }
 
       // New device: run Pairing v2 over the freshly established Direct Link.
-      final offerV2 = PairingOfferV2Model(
+      final offerV2 = PairingOfferV2Dto(
         version: 2,
         deviceId: invite.deviceId,
         displayName: invite.displayName,
@@ -3721,7 +3683,7 @@ class AppController extends ChangeNotifier {
   }
 
   /// 1-tap Direct Link reconnect for already-paired peers with cached Direct credentials (ADR-0005 D4).
-  Future<void> connectDirectToPeer(TrustedPeerModel peer) async {
+  Future<void> connectDirectToPeer(TrustedPeerRecordDto peer) async {
     if (!isDirectLinkSupported) {
       throw UnsupportedError('Direct Link is only supported on Android');
     }

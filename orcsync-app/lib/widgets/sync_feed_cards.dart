@@ -43,7 +43,7 @@ class SpatialAlignBox extends StatelessWidget {
 
 /// Live ephemeral transfer card pinned at top of [SyncScreen] (ADR-0007 D3.1).
 class LiveTransferFeedCard extends StatelessWidget {
-  final ActiveTransferModel transfer;
+  final ActiveTransferSnapshotDto transfer;
   final String peerName;
   final String mappingLabel;
   final String? locationPath;
@@ -213,7 +213,7 @@ class LiveTransferFeedCard extends StatelessWidget {
 
 /// Persistent Sync Feed event card covering all ADR-0006/0007 card archetypes.
 class SyncFeedEventCard extends StatelessWidget {
-  final SyncFeedEventModel event;
+  final SyncFeedEventRecordDto event;
   final String? peerName;
   final String? folderName;
   final ContractModel? contract;

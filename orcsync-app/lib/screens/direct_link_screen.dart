@@ -40,7 +40,7 @@ class _DirectLinkScreenState extends State<DirectLinkScreen> {
 
   // Host incoming pairing approval polling
   Timer? _incomingPollTimer;
-  List<PendingPairingRequestModel> _incomingRequests = const [];
+  List<PendingPairingRequestDto> _incomingRequests = const [];
 
   // Joiner unpaired Pairing v2 polling
   DirectLinkJoinResult? _pendingUnpairedJoin;
@@ -115,7 +115,7 @@ class _DirectLinkScreenState extends State<DirectLinkScreen> {
     }
   }
 
-  Future<void> _approveIncoming(PendingPairingRequestModel req) async {
+  Future<void> _approveIncoming(PendingPairingRequestDto req) async {
     try {
       await c.approvePendingPairing(req.requestId);
       if (mounted) {
@@ -134,7 +134,7 @@ class _DirectLinkScreenState extends State<DirectLinkScreen> {
     }
   }
 
-  Future<void> _rejectIncoming(PendingPairingRequestModel req) async {
+  Future<void> _rejectIncoming(PendingPairingRequestDto req) async {
     try {
       await c.rejectPendingPairing(req.requestId);
       if (mounted) {
@@ -147,7 +147,7 @@ class _DirectLinkScreenState extends State<DirectLinkScreen> {
     } catch (_) {}
   }
 
-  Future<void> _connectDirectToPeer(TrustedPeerModel peer) async {
+  Future<void> _connectDirectToPeer(TrustedPeerRecordDto peer) async {
     setState(() {
       _errorText = null;
       _connectingPeerId = peer.deviceId;

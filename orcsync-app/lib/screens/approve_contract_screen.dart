@@ -47,45 +47,8 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
   RoutingPreviewResult? _preview;
   String? _previewError;
 
-  static const List<OrganizationPresetModel> _fallbackStarterPresets = [
-    OrganizationPresetModel(
-      presetId: 'preset_keep_folders',
-      name: 'Keep Folders',
-      subtitle: 'Original folders',
-      iconKey: 'folder_copy',
-      template: '{rel_dir}/{filename}',
-      fallbackTemplate: 'UNSORTED/{rel_dir}/{filename}',
-    ),
-    OrganizationPresetModel(
-      presetId: 'preset_by_date',
-      name: 'By Date',
-      subtitle: 'Year / Month',
-      iconKey: 'calendar_month',
-      template: '{yyyy}/{yyyy}-{mm}/{filename}',
-      fallbackTemplate: 'UNSORTED/{filename}',
-    ),
-    OrganizationPresetModel(
-      presetId: 'preset_type_date',
-      name: 'Type & Date',
-      subtitle: 'PHOTO / 2026-11',
-      iconKey: 'perm_media',
-      template: '{category}/{yyyy}-{mm}/{filename}',
-      fallbackTemplate: '{category}/UNSORTED/{filename}',
-    ),
-    OrganizationPresetModel(
-      presetId: 'preset_sender_date',
-      name: 'By Sender & Date',
-      subtitle: 'Device / Month',
-      iconKey: 'group',
-      template: '{peer_name}/{yyyy}-{mm}/{filename}',
-      fallbackTemplate: '{peer_name}/UNSORTED/{filename}',
-    ),
-  ];
-
-  List<OrganizationPresetModel> get _presets {
-    final live = widget.controller.organizationPresets;
-    return live.isNotEmpty ? live : _fallbackStarterPresets;
-  }
+  List<OrganizationPresetRecordDto> get _presets =>
+      resolveIncomingPresets(widget.controller);
 
   bool get _needsSharedFolderOnboarding {
     final diag = widget.controller.diagnostics;
@@ -135,7 +98,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
     _refreshPreview();
   }
 
-  void _applyPresetFields(OrganizationPresetModel preset) {
+  void _applyPresetFields(OrganizationPresetRecordDto preset) {
     _selectedPresetId = preset.presetId;
     _template = preset.template;
     _timezone = preset.calendarTimezone;
@@ -158,7 +121,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
     }
   }
 
-  void _applyPreset(OrganizationPresetModel preset, {bool triggerPreview = true}) {
+  void _applyPreset(OrganizationPresetRecordDto preset, {bool triggerPreview = true}) {
     setState(() => _applyPresetFields(preset));
     if (triggerPreview) _refreshPreview();
   }

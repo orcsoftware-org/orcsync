@@ -73,7 +73,7 @@ class _TestPlatformIo extends PlatformIoService {
 
 void main() {
   test('PairingInviteCodec roundtrips compact QR URI and raw JSON fallback', () {
-    const offer = PairingOfferModel(
+    const offer = PairingOfferDto(
       deviceId: 'dev_abc123',
       displayName: 'Home Ubuntu',
       certPem: '-----BEGIN CERTIFICATE-----\nMIIBTESTCERTDATA\n-----END CERTIFICATE-----\n',
@@ -578,9 +578,10 @@ void main() {
     await controller.initialize();
 
     controller.peers = const [
-      TrustedPeerModel(
+      TrustedPeerRecordDto(
         deviceId: 'dev_pc_1',
         displayName: 'Home PC',
+        certPem: '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n',
         certFingerprintBlake3: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         endpointAddr: '192.168.1.10:49210',
         pairedAt: '2026-11-28T09:00:00Z',
@@ -641,7 +642,7 @@ void main() {
       updatedAt: '2026-11-28T08:00:00Z',
     );
     controller.contracts = [activeIncoming, stoppedContract];
-    controller.activeTransfersByContractKey[activeIncoming.key] = const ActiveTransferModel(
+    controller.activeTransfersByContractKey[activeIncoming.key] = const ActiveTransferSnapshotDto(
       contractId: 'ctr_live_1',
       contractRevision: 1,
       peerDeviceId: 'dev_pc_1',
@@ -655,6 +656,8 @@ void main() {
       currentFileBytesTransferred: 5 * 1024 * 1024,
       currentFileByteLen: 12 * 1024 * 1024,
       bytesPerSec: 25 * 1024 * 1024,
+      startedAt: '2026-11-28T09:00:00Z',
+      updatedAt: '2026-11-28T09:00:05Z',
     );
 
     await tester.pumpWidget(OrcsyncApp(controller: controller));
@@ -676,13 +679,13 @@ void main() {
     );
     await controller.initialize();
     controller.receivedDestinations = [
-      const ReceivedDestinationSummaryModel(
+      const ReceivedDestinationSummaryDto(
         contractId: 'ctr_vac_1',
         contractRevision: 1,
         syncName: 'Vacation Photos',
         sourceDeviceId: 'dev_pixel_6',
         sourceDeviceName: 'Pixel 6',
-        contractState: 'active',
+        contractState: ContractStateDto.active,
         destinationRoot: '/home/user/Pictures/Vacation Photos',
         totalFiles: 142,
         lastSyncAddedFiles: 14,

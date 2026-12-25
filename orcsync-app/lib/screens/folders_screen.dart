@@ -35,7 +35,7 @@ class _ReceivingFolderGroup {
   final String groupKey;
   final ContractModel? primaryContract;
   final List<ContractModel> contracts;
-  final List<ReceivedDestinationSummaryModel> extraSummaries;
+  final List<ReceivedDestinationSummaryDto> extraSummaries;
   final String rawPath;
   final String readablePath;
   final int totalFiles;
@@ -66,7 +66,7 @@ class _SendingFolderGroup {
   final String groupKey;
   final ContractModel primaryContract;
   final List<ContractModel> contracts;
-  final SourceCollectionModel? collection;
+  final SourceCollectionOverviewDto? collection;
   final String rawPath;
   final String readablePath;
   final int fileCount;
@@ -287,10 +287,10 @@ class _FoldersScreenState extends State<FoldersScreen> {
 
   List<_ReceivingFolderGroup> _buildReceivingGroups(
     List<ContractModel> receivingContracts,
-    Map<String, ReceivedDestinationSummaryModel> destByContractId,
-    List<ReceivedDestinationSummaryModel> extraReceived,
+    Map<String, ReceivedDestinationSummaryDto> destByContractId,
+    List<ReceivedDestinationSummaryDto> extraReceived,
   ) {
-    final destByNormKey = <String, ReceivedDestinationSummaryModel>{};
+    final destByNormKey = <String, ReceivedDestinationSummaryDto>{};
     for (final d in controller.receivedDestinations) {
       final k = normalizeLocationKey(d.destinationRoot);
       final key = k.isEmpty ? '__default_dest__' : k;
@@ -298,7 +298,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     }
 
     final contractsByKey = <String, List<ContractModel>>{};
-    final extrasByKey = <String, List<ReceivedDestinationSummaryModel>>{};
+    final extrasByKey = <String, List<ReceivedDestinationSummaryDto>>{};
     final orderedKeys = <String>[];
 
     for (final c in receivingContracts) {
@@ -366,7 +366,11 @@ class _FoldersScreenState extends State<FoldersScreen> {
       migration ??= (primary != null
               ? controller.migrationStatusByContractId[primary.contractId]
               : null) ??
-          summary?.migrationStatus;
+          (summary?.migrationStatus != null
+              ? ContractMigrationStatusModel.fromSummaryDto(
+                  summary!.migrationStatus!,
+                )
+              : null);
 
       final isAppPrivate =
           rawPath.isNotEmpty && isAppPrivateAndroidPath(rawPath);
@@ -392,7 +396,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
 
   List<_SendingFolderGroup> _buildSendingGroups(
     List<ContractModel> sendingContracts,
-    Map<String, SourceCollectionModel> colById,
+    Map<String, SourceCollectionOverviewDto> colById,
   ) {
     final contractsByKey = <String, List<ContractModel>>{};
     final orderedKeys = <String>[];
@@ -418,7 +422,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     for (final key in orderedKeys) {
       final list = contractsByKey[key]!;
       var primary = list.first;
-      SourceCollectionModel? col;
+      SourceCollectionOverviewDto? col;
       for (final c in list) {
         if (_contractPriority(c.state) > _contractPriority(primary.state)) {
           primary = c;
@@ -509,14 +513,14 @@ class _FoldersScreenState extends State<FoldersScreen> {
             .where((c) => c.isSourceFor(myId) && !c.isDeletable)
             .toList(growable: false);
 
-        final destByContractId = <String, ReceivedDestinationSummaryModel>{
+        final destByContractId = <String, ReceivedDestinationSummaryDto>{
           for (final d in controller.receivedDestinations) d.contractId: d,
         };
-        final colById = <String, SourceCollectionModel>{
+        final colById = <String, SourceCollectionOverviewDto>{
           for (final col in controller.collections) col.collectionId: col,
         };
 
-        // Include any ReceivedDestinationSummaryModel without a matching contract
+        // Include any ReceivedDestinationSummaryDto without a matching contract
         // (defensive for minimal test setups).
         final extraReceived = controller.receivedDestinations
             .where((d) =>

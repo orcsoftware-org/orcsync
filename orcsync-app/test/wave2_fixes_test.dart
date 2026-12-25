@@ -625,20 +625,48 @@ void main() {
 
     testWidgets('PresetIconCard renders defaultDestinationRoot label when non-empty',
         (tester) async {
-      const withDest = OrganizationPresetModel(
+      const withDest = OrganizationPresetRecordDto(
         presetId: 'p1',
         name: 'Shared Flat',
         subtitle: 'Original folders',
         iconKey: 'folder_copy',
         defaultDestinationRoot: '/home/user/Shared',
-        template: '{rel_dir}/{filename}',
+        sortOrder: 10,
+        createdAt: '',
+        updatedAt: '',
+        routingRule: RoutingRuleDto(
+          templateVersion: 2,
+          template: '{rel_dir}/{filename}',
+          primaryTimestampField: 'exif_datetime_original',
+          fallbackTimestampFields: ['media_creation_time', 'filesystem_mtime'],
+          naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+          calendarTimezone: 'UTC',
+          missingMetadataPolicy: MissingMetadataPolicyRouteToFallbackDirDto(
+            value: 'UNSORTED/{rel_dir}/{filename}',
+          ),
+          categoryOverrides: {},
+        ),
       );
-      const withoutDest = OrganizationPresetModel(
+      const withoutDest = OrganizationPresetRecordDto(
         presetId: 'p2',
         name: 'By Date',
         subtitle: 'Year / Month',
         iconKey: 'calendar_month',
-        template: '{yyyy}/{yyyy}-{mm}/{filename}',
+        sortOrder: 20,
+        createdAt: '',
+        updatedAt: '',
+        routingRule: RoutingRuleDto(
+          templateVersion: 2,
+          template: '{yyyy}/{yyyy}-{mm}/{filename}',
+          primaryTimestampField: 'exif_datetime_original',
+          fallbackTimestampFields: ['media_creation_time', 'filesystem_mtime'],
+          naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+          calendarTimezone: 'UTC',
+          missingMetadataPolicy: MissingMetadataPolicyRouteToFallbackDirDto(
+            value: 'UNSORTED/{filename}',
+          ),
+          categoryOverrides: {},
+        ),
       );
 
       await tester.pumpWidget(
@@ -1010,7 +1038,7 @@ void main() {
       addTearDown(controller.dispose);
 
       controller.syncingContractKeys.add('ctr_1:1');
-      controller.activeTransfersByContractKey['ctr_1:1'] = const ActiveTransferModel(
+      controller.activeTransfersByContractKey['ctr_1:1'] = const ActiveTransferSnapshotDto(
         contractId: 'ctr_1',
         contractRevision: 1,
         peerDeviceId: 'dev_laptop',
@@ -1024,6 +1052,8 @@ void main() {
         currentFileBytesTransferred: 100,
         currentFileByteLen: 500,
         bytesPerSec: 100,
+        startedAt: '2026-11-28T09:00:00Z',
+        updatedAt: '2026-11-28T09:00:05Z',
       );
 
       platformIo.bgServiceCalls.clear();

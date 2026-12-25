@@ -29,9 +29,9 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
   final TextEditingController _pasteCtrl = TextEditingController();
 
   // Host v2 QR session
-  PairingOfferV2Model? _offerV2;
+  PairingOfferV2Dto? _offerV2;
   bool _startingV2 = false;
-  List<PendingPairingRequestModel> _incomingRequests = const [];
+  List<PendingPairingRequestDto> _incomingRequests = const [];
   Timer? _incomingPollTimer;
 
   // Outbound v2 QR or LAN SAS session
@@ -42,7 +42,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
   bool _sasLocallyConfirmed = false;
 
   // Legacy v1 fallback
-  PairingOfferModel? _parsedLegacyOffer;
+  PairingOfferDto? _parsedLegacyOffer;
   String? _parseError;
   bool _pairing = false;
   String? _justPairedName;
@@ -87,7 +87,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     } catch (_) {}
   }
 
-  Future<void> _approveIncoming(PendingPairingRequestModel req) async {
+  Future<void> _approveIncoming(PendingPairingRequestDto req) async {
     try {
       await widget.controller.approvePendingPairing(req.requestId);
       if (mounted) {
@@ -107,7 +107,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     }
   }
 
-  Future<void> _rejectIncoming(PendingPairingRequestModel req) async {
+  Future<void> _rejectIncoming(PendingPairingRequestDto req) async {
     try {
       await widget.controller.rejectPendingPairing(req.requestId);
       if (mounted) {
@@ -265,7 +265,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     }
   }
 
-  Future<void> _startOutboundQrV2(PairingOfferV2Model offer) async {
+  Future<void> _startOutboundQrV2(PairingOfferV2Dto offer) async {
     _outboundPollTimer?.cancel();
     setState(() {
       _pairing = true;
@@ -278,7 +278,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
       if (!mounted) return;
       if (session.alreadyTrusted) {
         await widget.controller.pairPeer(
-          PairingOfferModel(
+          PairingOfferDto(
             deviceId: session.peerDeviceId,
             displayName: session.peerDisplayName,
             certPem: session.peerCertPem,
@@ -315,7 +315,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     }
   }
 
-  Future<void> _startOutboundSas(DiscoveredPeerModel peer) async {
+  Future<void> _startOutboundSas(PeerDiscoveryBeaconDto peer) async {
     _outboundPollTimer?.cancel();
     setState(() {
       _pairing = true;
@@ -350,7 +350,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     // Persist trust for the peer whose 6-digit SAS code we just verified!
     try {
       await widget.controller.pairPeer(
-        PairingOfferModel(
+        PairingOfferDto(
           deviceId: session.peerDeviceId,
           displayName: session.peerDisplayName,
           certPem: session.peerCertPem,
@@ -529,7 +529,9 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                           Row(
                             children: [
                               Icon(
-                                req.mode == 'lan_sas' ? Icons.wifi : Icons.qr_code_scanner,
+                                req.mode == PendingPairingModeDto.lanSas
+                                    ? Icons.wifi
+                                    : Icons.qr_code_scanner,
                                 color: Theme.of(context).colorScheme.primary,
                               ),
                               const SizedBox(width: 8),
@@ -545,7 +547,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            req.mode == 'lan_sas'
+                            req.mode == PendingPairingModeDto.lanSas
                                 ? 'Confirm this 6-digit code matches on ${req.peerDisplayName}:'
                                 : 'Scanned your QR code. Verification code:',
                             style: Theme.of(context).textTheme.bodySmall,
@@ -577,7 +579,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                                   onPressed: () => _approveIncoming(req),
                                   icon: const Icon(Icons.verified_user_outlined, size: 18),
                                   label: Text(
-                                    req.mode == 'lan_sas'
+                                    req.mode == PendingPairingModeDto.lanSas
                                         ? 'Codes Match — Trust'
                                         : 'Trust Device',
                                   ),
@@ -619,7 +621,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     );
   }
 
-  Widget _buildMyCodeTab(BuildContext context, PairingOfferModel? legacyOffer) {
+  Widget _buildMyCodeTab(BuildContext context, PairingOfferDto? legacyOffer) {
     final v2 = _offerV2;
     if (v2 == null && legacyOffer == null) {
       return const EmptyStateView(

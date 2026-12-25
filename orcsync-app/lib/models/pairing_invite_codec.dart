@@ -48,7 +48,7 @@ class DirectLinkInviteModel {
     return int.tryParse(trimmed.substring(colon + 1)) ?? 49210;
   }
 
-  PairingOfferV2Model toPairingOfferV2() => PairingOfferV2Model(
+  PairingOfferV2Dto toPairingOfferV2() => PairingOfferV2Dto(
         version: 2,
         deviceId: deviceId,
         displayName: displayName,
@@ -64,7 +64,7 @@ class PairingInviteCodec {
   static const String host = 'pair';
   static const String directHost = 'direct';
 
-  static String encode(PairingOfferModel offer) {
+  static String encode(PairingOfferDto offer) {
     final compactMap = <String, dynamic>{
       'i': offer.deviceId,
       'n': offer.displayName,
@@ -80,7 +80,7 @@ class PairingInviteCodec {
   }
 
   /// Compact PEM-less v2 invite URI (~150 chars, zero X.509 PEM) for crisp QR codes and easy copy-paste.
-  static String encodeV2(PairingOfferV2Model offer) {
+  static String encodeV2(PairingOfferV2Dto offer) {
     final expMs = DateTime.tryParse(offer.expiresAt)?.toUtc().millisecondsSinceEpoch ??
         DateTime.now().toUtc().add(const Duration(minutes: 5)).millisecondsSinceEpoch;
     final expSecs = (expMs ~/ 1000).toString();
@@ -100,8 +100,8 @@ class PairingInviteCodec {
     return uri.toString();
   }
 
-  /// Returns a [PairingOfferV2Model] if [input] is a `v=2` compact URI, or `null` if it is a legacy `v=1`/JSON invite.
-  static PairingOfferV2Model? tryDecodeV2(String input) {
+  /// Returns a [PairingOfferV2Dto] if [input] is a `v=2` compact URI, or `null` if it is a legacy `v=1`/JSON invite.
+  static PairingOfferV2Dto? tryDecodeV2(String input) {
     final trimmed = input.trim();
     if (!trimmed.startsWith('$scheme://')) return null;
     final uri = Uri.tryParse(trimmed);
@@ -120,7 +120,7 @@ class PairingInviteCodec {
     final expiresAt = expSecs != null
         ? DateTime.fromMillisecondsSinceEpoch(expSecs * 1000, isUtc: true).toIso8601String()
         : DateTime.now().toUtc().add(const Duration(minutes: 5)).toIso8601String();
-    return PairingOfferV2Model(
+    return PairingOfferV2Dto(
       version: 2,
       deviceId: deviceId,
       displayName: name,
@@ -246,7 +246,7 @@ class PairingInviteCodec {
     return true;
   }
 
-  static PairingOfferModel decode(String input) {
+  static PairingOfferDto decode(String input) {
     final trimmed = input.trim();
     if (trimmed.isEmpty) {
       throw const FormatException('Invite text is empty');
@@ -265,7 +265,7 @@ class PairingInviteCodec {
       final compressed = base64Url.decode(padded);
       final jsonBytes = gzip.decode(compressed);
       final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
-      final offer = PairingOfferModel(
+      final offer = PairingOfferDto(
         deviceId: map['i']?.toString() ?? map['device_id']?.toString() ?? '',
         displayName: map['n']?.toString() ?? map['display_name']?.toString() ?? 'Unknown Device',
         certPem: map['c']?.toString() ?? map['cert_pem']?.toString() ?? '',
@@ -282,12 +282,12 @@ class PairingInviteCodec {
     if (parsed is! Map<String, dynamic>) {
       throw const FormatException('Invite is not a valid ORCSync code or JSON object');
     }
-    final offer = PairingOfferModel.fromJson(parsed);
+    final offer = PairingOfferDto.fromJson(parsed);
     _validateOffer(offer);
     return offer;
   }
 
-  static void _validateOffer(PairingOfferModel offer) {
+  static void _validateOffer(PairingOfferDto offer) {
     if (offer.deviceId.isEmpty ||
         offer.certPem.isEmpty ||
         offer.certFingerprintBlake3.length < 12) {

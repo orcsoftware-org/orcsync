@@ -17,7 +17,7 @@ class PresetEditorResult {
   final String calendarTimezone;
   final String fallbackTemplate;
   final int? maxAcceptedFileBytes;
-  final OrganizationPresetModel? savedPreset;
+  final OrganizationPresetRecordDto? savedPreset;
 
   const PresetEditorResult({
     this.destinationRoot,
@@ -47,7 +47,7 @@ enum PresetEditorMode {
 class PresetEditorScreen extends StatefulWidget {
   final AppController controller;
   final PresetEditorMode mode;
-  final OrganizationPresetModel? initialPreset;
+  final OrganizationPresetRecordDto? initialPreset;
   final String? initialDestinationRoot;
   final String? initialTemplate;
   final String? initialTimezone;
@@ -335,7 +335,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
 
     setState(() => _saving = true);
     try {
-      OrganizationPresetModel? savedPreset;
+      OrganizationPresetRecordDto? savedPreset;
       final trimmedDest = _destCtrl.text.trim();
       final dest = trimmedDest.isEmpty ? null : trimmedDest;
       final destinationCleared = trimmedDest.isEmpty && _initialDest.isNotEmpty;

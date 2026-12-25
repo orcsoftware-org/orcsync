@@ -187,7 +187,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     }
   }
 
-  void _applyPreset(ContractModel contract, OrganizationPresetModel preset) {
+  void _applyPreset(ContractModel contract, OrganizationPresetRecordDto preset) {
     setState(() {
       _selectedPresetId = preset.presetId;
       _template = preset.template;
@@ -627,7 +627,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
           final req = status.request;
           if (req == null) {
             showAppSnack(context, 'Refresh request sent to $peerName');
-          } else if (req.status == 'queued_for_peer') {
+          } else if (req.status == RefreshRequestStatusDto.queuedForPeer) {
             showAppSnack(
               context,
               'Refresh queued — $peerName will send missing files when it reconnects',
@@ -1123,7 +1123,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     required bool isSending,
     required bool isSyncing,
     required String peerName,
-    required ActiveTransferModel? activeTransfer,
+    required ActiveTransferSnapshotDto? activeTransfer,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final t = context.orc;

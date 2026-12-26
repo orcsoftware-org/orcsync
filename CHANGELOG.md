@@ -8,6 +8,19 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ### [Unreleased]
 
+### [0.5.1] — 2026-12-26
+
+UX polish release for `orcsync-app` (`0.5.1+14`) and `orcsync-core` (`0.5.1`):
+
+- **Desktop hover feedback & clickable folder affordances (`orcsync-app`)**:
+  - Fixed invisible `InkWell` hover/splash highlights inside `DevicesScreen` folder rule sub-cards (`_PeerRuleSubCard`), `OrcCard` containers without card-level `onTap` (peer accordion headers, `DeviceDetailScreen` folder rows), `CollisionPolicyPicker`, and `PresetIconCard` by always placing `Material(type: MaterialType.transparency)` above opaque card decorations.
+  - Added directional hover border + tint highlights, `SystemMouseCursors.click` pointer cursors (including on `OrcButton`, `OrcSwitch`, and `OrcSegmentedControl`), and clear trailing `chevron_right` + folder icons on clickable folder cards across `DevicesScreen` and `FoldersScreen` so opening the sync rule/destination page (`ContractDetailScreen`) is immediately intuitive.
+
+- **Option chip, segmented button & Light-theme readability fixes (`orcsync-app`)**:
+  - Disabled overlapping Material 3 chip checkmarks (`ChipThemeData.showCheckmark = false` and explicit `showCheckmark: false` on avatar-bearing `ChoiceChip`s in `NewSyncWizardScreen` and `PresetEditorScreen`) so checkmarks are never rendered on top of device, folder, or preset icons.
+  - Upgraded `OrcTheme.chipTheme` (using `WidgetStateColor` on `labelStyle.color` so `RawChip` never falls back to unreadable white text in Light Mode) and added `OrcTheme.segmentedButtonTheme` in `orcsync_theme.dart` to highlight selected options with Armor Olive fill, a thicker 2px olive contour, and high-contrast `oliveOn` icons and bold labels across both Light and Dark themes.
+  - Improved Light Mode foreground readability by switching `ColorScheme.primary`, `textButtonTheme`, `outlinedButtonTheme`, and `OrcThemeTokens.light.amberText` to rich dark golden (`#7A4F00`) instead of low-contrast pale orange (`#F9BD4F`).
+
 ### [0.5.0] — 2026-12-25
 
 Major architecture, protocol & feature release for `orcsync-app` (`0.5.0+13`) and `orcsync-core` (`0.5.0`):

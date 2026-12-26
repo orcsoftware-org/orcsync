@@ -63,94 +63,118 @@ class PresetIconCard extends StatelessWidget {
         : scheme.surface;
     final defaultDest = preset.defaultDestinationRoot?.trim() ?? '';
 
-    return InkWell(
-      key: Key('preset_card_${preset.presetId}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        width: 148,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: borderColor,
-            width: selected ? 2 : 1,
-          ),
+    final radius = BorderRadius.circular(14);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      width: 148,
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: radius,
+        border: Border.all(
+          color: borderColor,
+          width: selected ? 2 : 1,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? scheme.primary
-                        : scheme.primaryContainer.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    iconForPresetKey(preset.iconKey),
-                    size: 19,
-                    color: selected ? scheme.onPrimary : scheme.onPrimaryContainer,
-                  ),
-                ),
-                const Spacer(),
-                if (selected)
-                  Icon(Icons.check_circle, size: 18, color: scheme.primary),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              preset.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: selected ? scheme.primary : null,
-                  ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              preset.subtitle.isNotEmpty ? preset.subtitle : preset.template,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 11.5,
-                  ),
-            ),
-            if (defaultDest.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Row(
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: Key('preset_card_${preset.presetId}'),
+            onTap: onTap,
+            borderRadius: radius,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.folder_outlined,
-                    size: 12,
-                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? scheme.primary
+                              : scheme.primaryContainer.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          iconForPresetKey(preset.iconKey),
+                          size: 19,
+                          color: selected
+                              ? scheme.onPrimary
+                              : scheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (selected)
+                        Icon(
+                          Icons.check_circle,
+                          size: 18,
+                          color: scheme.primary,
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      _shortFolderLabel(defaultDest),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                            fontSize: 10.5,
+                  const SizedBox(height: 10),
+                  Text(
+                    preset.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: selected ? scheme.primary : null,
+                        ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    preset.subtitle.isNotEmpty
+                        ? preset.subtitle
+                        : preset.template,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 11.5,
+                        ),
+                  ),
+                  if (defaultDest.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.folder_outlined,
+                          size: 12,
+                          color: selected
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            _shortFolderLabel(defaultDest),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: selected
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
+                                  fontSize: 10.5,
+                                ),
                           ),
+                        ),
+                      ],
                     ),
-                  ),
+                  ],
                 ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );

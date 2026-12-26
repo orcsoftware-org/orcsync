@@ -879,119 +879,214 @@ class _DevicesScreenState extends State<DevicesScreen> {
       direction: isIncoming
           ? SyncFeedDirectionDto.incoming
           : SyncFeedDirectionDto.outgoing,
-      child: Container(
+      child: _PeerRuleSubCard(
         key: Key('peer_rule_card_${contract.contractId}'),
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(
-          color: isIncoming ? t.cardInBottom : t.cardOutBottom,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: t.borderSubtle),
+        isIncoming: isIncoming,
+        accent: accent,
+        mappingLabel: contract.mappingLabel,
+        statusSummary: statusSummary,
+        hasError: failed > 0,
+        hasBottomRow: hasActionButton || hasToggle,
+        onTap: () => _openContract(context, contract),
+        bottomRow: (hasActionButton || hasToggle)
+            ? Row(
+                children: [
+                  if (isPendingApproval)
+                    OrcButton(
+                      label: 'Review',
+                      variant: OrcButtonVariant.primary,
+                      size: OrcButtonSize.xs,
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ApproveContractScreen(
+                              controller: controller,
+                              contract: contract,
+                            ),
+                          ),
+                        );
+                      },
+                    )
+                  else if (isIncoming)
+                    OrcButton(
+                      label: 'Open Folder',
+                      variant: OrcButtonVariant.steel,
+                      size: OrcButtonSize.xs,
+                      onPressed: () => _openContractFolder(context, contract),
+                    )
+                  else if (isActive)
+                    OrcButton(
+                      label: failed > 0 ? 'Retry' : 'Sync Now',
+                      variant: failed > 0
+                          ? OrcButtonVariant.danger
+                          : OrcButtonVariant.olive,
+                      size: OrcButtonSize.xs,
+                      loading: isSyncing,
+                      onPressed: isSyncing
+                          ? null
+                          : () => _runSyncNow(context, contract),
+                    ),
+                  const Spacer(),
+                  if (hasToggle)
+                    OrcSwitch(
+                      value: isActive,
+                      semanticLabel:
+                          '${isActive ? 'Pause' : 'Resume'} ${contract.mappingLabel}',
+                      onChanged: (next) =>
+                          _toggleContractPause(context, contract, next),
+                    ),
+                ],
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+class _PeerRuleSubCard extends StatefulWidget {
+  final bool isIncoming;
+  final Color accent;
+  final String mappingLabel;
+  final String statusSummary;
+  final bool hasError;
+  final bool hasBottomRow;
+  final VoidCallback onTap;
+  final Widget? bottomRow;
+
+  const _PeerRuleSubCard({
+    super.key,
+    required this.isIncoming,
+    required this.accent,
+    required this.mappingLabel,
+    required this.statusSummary,
+    required this.hasError,
+    required this.hasBottomRow,
+    required this.onTap,
+    this.bottomRow,
+  });
+
+  @override
+  State<_PeerRuleSubCard> createState() => _PeerRuleSubCardState();
+}
+
+class _PeerRuleSubCardState extends State<_PeerRuleSubCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.orc;
+    final radius = BorderRadius.circular(9);
+    final accentText = widget.isIncoming ? t.amberText : t.oliveText;
+    final hoverTint = widget.isIncoming
+        ? t.amberMid.withValues(alpha: t.isDark ? 0.10 : 0.12)
+        : t.oliveMid.withValues(alpha: t.isDark ? 0.12 : 0.12);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: widget.isIncoming ? t.cardInBottom : t.cardOutBottom,
+        borderRadius: radius,
+        border: Border.all(
+          color: _hovered ? widget.accent : t.borderSubtle,
         ),
-        child: InkWell(
-          onTap: () => _openContract(context, contract),
-          borderRadius: BorderRadius.circular(9),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(9),
-              border: isIncoming
-                  ? Border(left: BorderSide(color: accent, width: 3))
-                  : Border(right: BorderSide(color: accent, width: 3)),
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          children: [
+            Positioned(
+              top: 0,
+              bottom: 0,
+              left: widget.isIncoming ? 0 : null,
+              right: widget.isIncoming ? null : 0,
+              width: 3,
+              child: ColoredBox(color: widget.accent),
             ),
-            padding: EdgeInsets.fromLTRB(
-              10,
-              8,
-              10,
-              (hasActionButton || hasToggle) ? 2 : 8,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    OrcPill(
-                      label: isIncoming ? 'Receiving' : 'Sending',
-                      tone: isIncoming ? OrcPillTone.amber : OrcPillTone.olive,
-                    ),
-                    const Spacer(),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        statusSummary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: failed > 0 ? t.statusRed : t.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  contract.mappingLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13.5,
-                    color: t.textPrimary,
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: widget.onTap,
+                onHover: (hovered) {
+                  if (_hovered != hovered) {
+                    setState(() => _hovered = hovered);
+                  }
+                },
+                mouseCursor: SystemMouseCursors.click,
+                hoverColor: hoverTint,
+                borderRadius: radius,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    widget.isIncoming ? 13 : 10,
+                    8,
+                    widget.isIncoming ? 10 : 13,
+                    widget.hasBottomRow ? 2 : 8,
                   ),
-                ),
-                if (hasActionButton || hasToggle)
-                  Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (isPendingApproval)
-                        OrcButton(
-                          label: 'Review',
-                          variant: OrcButtonVariant.primary,
-                          size: OrcButtonSize.xs,
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ApproveContractScreen(
-                                  controller: controller,
-                                  contract: contract,
-                                ),
+                      Row(
+                        children: [
+                          OrcPill(
+                            label: widget.isIncoming ? 'Receiving' : 'Sending',
+                            tone: widget.isIncoming
+                                ? OrcPillTone.amber
+                                : OrcPillTone.olive,
+                          ),
+                          const Spacer(),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              widget.statusSummary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: widget.hasError
+                                    ? t.statusRed
+                                    : t.textSecondary,
                               ),
-                            );
-                          },
-                        )
-                      else if (isIncoming)
-                        OrcButton(
-                          label: 'Open Folder',
-                          variant: OrcButtonVariant.steel,
-                          size: OrcButtonSize.xs,
-                          onPressed: () =>
-                              _openContractFolder(context, contract),
-                        )
-                      else if (isActive)
-                        OrcButton(
-                          label: failed > 0 ? 'Retry' : 'Sync Now',
-                          variant: failed > 0
-                              ? OrcButtonVariant.danger
-                              : OrcButtonVariant.olive,
-                          size: OrcButtonSize.xs,
-                          loading: isSyncing,
-                          onPressed: isSyncing
-                              ? null
-                              : () => _runSyncNow(context, contract),
-                        ),
-                      const Spacer(),
-                      if (hasToggle)
-                        OrcSwitch(
-                          value: isActive,
-                          semanticLabel:
-                              '${isActive ? 'Pause' : 'Resume'} ${contract.mappingLabel}',
-                          onChanged: (next) =>
-                              _toggleContractPause(context, contract, next),
-                        ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.folder_outlined,
+                            size: 15,
+                            color: accentText,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              widget.mappingLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                color: t.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: _hovered ? accentText : t.textMuted,
+                          ),
+                        ],
+                      ),
+                      if (widget.bottomRow != null) widget.bottomRow!,
                     ],
                   ),
-              ],
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

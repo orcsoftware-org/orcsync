@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
+import '../theme/orcsync_theme.dart';
 import '../utils/folder_display_utils.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/preset_widgets.dart';
@@ -518,7 +519,14 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                   children: [
                     for (final opt in kPresetIconOptions)
                       ChoiceChip(
-                        avatar: Icon(opt.icon, size: 18),
+                        showCheckmark: false,
+                        avatar: Icon(
+                          opt.icon,
+                          size: 18,
+                          color: _iconKey == opt.key
+                              ? context.orc.oliveOn
+                              : context.orc.textSecondary,
+                        ),
                         label: Text(opt.label),
                         selected: _iconKey == opt.key,
                         onSelected: (_) => setState(() => _iconKey = opt.key),
@@ -590,7 +598,15 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                       children: [
                         for (final opt in knownDests)
                           ChoiceChip(
-                            avatar: const Icon(Icons.folder_outlined, size: 16),
+                            showCheckmark: false,
+                            avatar: Icon(
+                              Icons.folder_outlined,
+                              size: 16,
+                              color: currentKey.isNotEmpty &&
+                                      currentKey == opt.canonicalKey
+                                  ? context.orc.oliveOn
+                                  : context.orc.textSecondary,
+                            ),
                             label: Text(opt.displayName),
                             selected: currentKey.isNotEmpty && currentKey == opt.canonicalKey,
                             onSelected: (_) => setState(() => _destCtrl.text = opt.path),

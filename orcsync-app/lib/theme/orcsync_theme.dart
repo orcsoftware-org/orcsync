@@ -214,7 +214,7 @@ class OrcThemeTokens extends ThemeExtension<OrcThemeTokens> {
     amberLip: Color(0xFFB8780A),
     amberTint: Color(0x29F5A623),
     amberBorder: Color(0x80C97B08),
-    amberText: Color(0xFF944F00),
+    amberText: Color(0xFF7A4F00),
     amberOn: Color(0xFF241704),
     steelTop: Color(0xFFEDF5E7),
     steelBot: Color(0xFFDCE8D4),
@@ -222,7 +222,7 @@ class OrcThemeTokens extends ThemeExtension<OrcThemeTokens> {
     steelBorder: Color(0xFFB1C4A6),
     statusGreen: Color(0xFF16A34A),
     statusGreenTint: Color(0x1C16A34A),
-    statusAmber: Color(0xFFD97706),
+    statusAmber: Color(0xFF9A6000),
     statusRed: Color(0xFFDC2626),
     statusRedTint: Color(0x17DC2626),
     statusRedBorder: Color(0x59DC2626),
@@ -433,8 +433,8 @@ abstract final class OrcTheme {
     final isDark = t.isDark;
     final colorScheme = ColorScheme(
       brightness: t.brightness,
-      primary: t.amberMid,
-      onPrimary: t.amberOn,
+      primary: isDark ? t.amberMid : t.amberText,
+      onPrimary: isDark ? t.amberOn : const Color(0xFFFFFAF0),
       primaryContainer: isDark ? const Color(0xFF3E2908) : const Color(0xFFFDE4B3),
       onPrimaryContainer: t.amberText,
       secondary: t.oliveMid,
@@ -562,7 +562,21 @@ abstract final class OrcTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: t.amberMid, width: 1.5),
+          borderSide: BorderSide(
+            color: isDark ? t.amberMid : t.amberText,
+            width: 1.5,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: t.amberText,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: t.amberText,
+          side: BorderSide(color: t.borderStrong),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -578,10 +592,66 @@ abstract final class OrcTheme {
         textColor: t.textPrimary,
       ),
       chipTheme: base.chipTheme.copyWith(
+        showCheckmark: false,
         backgroundColor: t.wellBg,
-        side: BorderSide(color: t.borderSubtle),
-        selectedColor: t.oliveTint,
-        labelStyle: TextStyle(color: t.textPrimary, fontSize: 12.5),
+        selectedColor: isDark ? t.oliveMid : t.oliveTop,
+        checkmarkColor: t.oliveOn,
+        iconTheme: IconThemeData(color: t.textSecondary, size: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return BorderSide(
+            color: selected
+                ? (isDark ? t.oliveBorder : t.oliveLip)
+                : t.borderSubtle,
+            width: selected ? 2.0 : 1.0,
+          );
+        }),
+        // RawChip resolves WidgetStateColor on labelStyle.color (NOT WidgetStateTextStyle).
+        labelStyle: TextStyle(
+          color: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return t.textMuted;
+            }
+            return states.contains(WidgetState.selected)
+                ? t.oliveOn
+                : t.textPrimary;
+          }),
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return isDark ? t.oliveMid : t.oliveTop;
+            }
+            return t.wellBg;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return t.oliveOn;
+            }
+            return t.textPrimary;
+          }),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return BorderSide(
+                color: isDark ? t.oliveBorder : t.oliveLip,
+                width: 1.5,
+              );
+            }
+            return BorderSide(color: t.borderStrong, width: 1.0);
+          }),
+          textStyle: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            );
+          }),
+        ),
       ),
     );
   }

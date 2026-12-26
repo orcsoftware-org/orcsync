@@ -544,7 +544,14 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                         children: [
                           for (final p in peers)
                             ChoiceChip(
-                              avatar: const Icon(Icons.devices, size: 16),
+                              showCheckmark: false,
+                              avatar: Icon(
+                                Icons.devices_outlined,
+                                size: 16,
+                                color: _selectedPeerId == p.deviceId
+                                    ? t.oliveOn
+                                    : t.textSecondary,
+                              ),
                               label: Text(p.effectiveDisplayName),
                               selected: _selectedPeerId == p.deviceId,
                               onSelected: (_) => setState(() {
@@ -726,7 +733,15 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                         children: [
                           for (var i = 0; i < cols.length; i++)
                             ChoiceChip(
-                              avatar: const Icon(Icons.folder_outlined, size: 16),
+                              showCheckmark: false,
+                              avatar: Icon(
+                                Icons.folder_outlined,
+                                size: 16,
+                                color: _selectedCollectionId ==
+                                        cols[i].collectionId
+                                    ? t.oliveOn
+                                    : t.textSecondary,
+                              ),
                               label: Text(colLabels[i]),
                               selected: _selectedCollectionId == cols[i].collectionId,
                               onSelected: (_) {

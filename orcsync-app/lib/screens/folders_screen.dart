@@ -862,13 +862,21 @@ class _FoldersScreenState extends State<FoldersScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              folderTitle,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-                color: t.textPrimary,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    folderTitle,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: t.textPrimary,
+                    ),
+                  ),
+                ),
+                if (group.contracts.length == 1)
+                  Icon(Icons.chevron_right, size: 18, color: t.textMuted),
+              ],
             ),
             const SizedBox(height: 6),
             OrcWell(
@@ -1027,13 +1035,21 @@ class _FoldersScreenState extends State<FoldersScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              folderTitle,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-                color: t.textPrimary,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    folderTitle,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: t.textPrimary,
+                    ),
+                  ),
+                ),
+                if (group.contracts.length == 1)
+                  Icon(Icons.chevron_right, size: 18, color: t.textMuted),
+              ],
             ),
             const SizedBox(height: 6),
             OrcWell(

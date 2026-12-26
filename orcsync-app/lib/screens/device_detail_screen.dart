@@ -910,7 +910,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       onTap: () => _openContract(contract),
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         child: Row(
           children: [
             OrcPill(

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orcsync_app/main.dart';
@@ -2155,6 +2157,257 @@ void main() {
       expect(ctr.isDeletable, isTrue);
       expect(ctr.friendlyStateLabel, equals('Expired'));
       expect(controller.incomingProposals, isEmpty);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'DevicesScreen folder rule sub-cards provide hover highlight, click cursor, chevron affordance, and open ContractDetailScreen',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_phone',
+            'display_name': 'Pixel 9',
+            'cert_fingerprint_blake3': '6' * 64,
+            'endpoint_addr': '192.168.1.42:49210',
+          }),
+        ],
+        contracts: [
+          _contractJson(
+            contractId: 'ctr_recv_hover',
+            sourceDeviceId: 'dev_phone',
+            targetDeviceId: 'dev_me',
+            label: 'Camera Roll',
+          ),
+          _contractJson(
+            contractId: 'ctr_send_hover',
+            sourceDeviceId: 'dev_me',
+            targetDeviceId: 'dev_phone',
+            label: 'Work Docs',
+          ),
+        ],
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.dark(),
+          home: Scaffold(
+            body: DevicesScreen(
+              controller: controller,
+              focusedPeerId: 'dev_phone',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final recvCard = find.byKey(const Key('peer_rule_card_ctr_recv_hover'));
+      final sendCard = find.byKey(const Key('peer_rule_card_ctr_send_hover'));
+      expect(recvCard, findsOneWidget);
+      expect(sendCard, findsOneWidget);
+
+      // Each rule sub-card owns a transparent Material above its opaque background
+      // so InkWell hover/splash paints visibly, plus folder & chevron affordances.
+      expect(
+        find.descendant(of: recvCard, matching: find.byType(Material)),
+        findsAtLeastNWidgets(1),
+      );
+      expect(
+        find.descendant(
+          of: recvCard,
+          matching: find.byIcon(Icons.folder_outlined),
+        ),
+        findsOneWidget,
+      );
+      final recvChevronFinder = find.descendant(
+        of: recvCard,
+        matching: find.byIcon(Icons.chevron_right),
+      );
+      expect(recvChevronFinder, findsOneWidget);
+      expect(
+        tester.widget<Icon>(recvChevronFinder).color,
+        OrcThemeTokens.dark.textMuted,
+      );
+
+      // Accordion header inside OrcCard also sits inside OrcCard's transparent Material.
+      final peerAccordion = find.byKey(const Key('peer_accordion_dev_phone'));
+      expect(
+        find.descendant(of: peerAccordion, matching: find.byType(Material)),
+        findsAtLeastNWidgets(1),
+      );
+
+      // Hover over the Receiving folder title area with a desktop mouse pointer.
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+
+      final recvTitleCenter = tester.getCenter(
+        find.descendant(of: recvCard, matching: find.text('Camera Roll')),
+      );
+      await gesture.moveTo(recvTitleCenter);
+      await tester.pumpAndSettle();
+
+      // Active mouse cursor switches to click pointer and chevron/border highlight.
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.click,
+      );
+      expect(
+        tester.widget<Icon>(recvChevronFinder).color,
+        OrcThemeTokens.dark.amberText,
+      );
+
+      // Hovering nested OrcButton and OrcSwitch also keeps clickable pointer cursor.
+      final openFolderCenter = tester.getCenter(
+        find.descendant(of: recvCard, matching: find.text('Open Folder')),
+      );
+      await gesture.moveTo(openFolderCenter);
+      await tester.pumpAndSettle();
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.click,
+      );
+
+      final switchCenter = tester.getCenter(
+        find.descendant(of: recvCard, matching: find.byType(OrcSwitch)),
+      );
+      await gesture.moveTo(switchCenter);
+      await tester.pumpAndSettle();
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.click,
+      );
+
+      // Moving away restores unhovered chevron tint.
+      await gesture.moveTo(Offset.zero);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Icon>(recvChevronFinder).color,
+        OrcThemeTokens.dark.textMuted,
+      );
+
+      // Clicking the Receiving folder card opens ContractDetailScreen.
+      await tester.tap(
+        find.descendant(of: recvCard, matching: find.text('Camera Roll')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ContractDetailScreen), findsOneWidget);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'NewSyncWizardScreen option chips highlight selection with thicker contour and never render overlapping checkmarks',
+    (tester) async {
+      final backend = FakeOrcsyncBackend(
+        peers: [
+          normalizeTestPeerJson({
+            'device_id': 'dev_a',
+            'display_name': 'Laptop A',
+            'cert_fingerprint_blake3': '7' * 64,
+          }),
+          normalizeTestPeerJson({
+            'device_id': 'dev_b',
+            'display_name': 'Desktop B',
+            'cert_fingerprint_blake3': '8' * 64,
+          }),
+        ],
+        collections: [
+          normalizeTestCollectionJson({
+            'collection_id': 'col_cam',
+            'label': 'Camera',
+            'local_path': '/storage/emulated/0/DCIM/Camera',
+          }),
+        ],
+      );
+
+      final controller = AppController(
+        backend: backend,
+        enablePeriodicRefresh: false,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OrcTheme.light(),
+          home: NewSyncWizardScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final theme = Theme.of(
+        tester.element(find.byType(NewSyncWizardScreen)),
+      );
+      expect(theme.chipTheme.showCheckmark, isFalse);
+      expect(theme.chipTheme.selectedColor, OrcThemeTokens.light.oliveTop);
+
+      final selectedSide = WidgetStateProperty.resolveAs<BorderSide?>(
+        theme.chipTheme.side,
+        {WidgetState.selected},
+      );
+      final unselectedSide = WidgetStateProperty.resolveAs<BorderSide?>(
+        theme.chipTheme.side,
+        const <WidgetState>{},
+      );
+      expect(selectedSide?.width, 2.0);
+      expect(selectedSide?.color, OrcThemeTokens.light.oliveLip);
+      expect(unselectedSide?.width, 1.0);
+
+      // Select Laptop A and verify avatar-bearing ChoiceChips disable checkmarks
+      // and style selected vs unselected icons cleanly.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Laptop A'));
+      await tester.pumpAndSettle();
+
+      final deviceChip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Laptop A'),
+      );
+      expect(deviceChip.selected, isTrue);
+      expect(deviceChip.showCheckmark, isFalse);
+      expect((deviceChip.avatar as Icon).color, OrcThemeTokens.light.oliveOn);
+
+      final unselectedDeviceChip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Desktop B'),
+      );
+      expect(unselectedDeviceChip.selected, isFalse);
+      expect(
+        (unselectedDeviceChip.avatar as Icon).color,
+        OrcThemeTokens.light.textSecondary,
+      );
+
+      // Verify actual rendered chip label colors in Light Mode are dark & readable (never white).
+      final selectedLabelStyle = DefaultTextStyle.of(
+        tester.element(find.text('Laptop A')),
+      ).style;
+      final unselectedLabelStyle = DefaultTextStyle.of(
+        tester.element(find.text('Desktop B')),
+      ).style;
+      expect(selectedLabelStyle.color, OrcThemeTokens.light.oliveOn);
+      expect(unselectedLabelStyle.color, OrcThemeTokens.light.textPrimary);
+
+      // Light theme primary/text/outlined button foreground uses high-contrast amberText.
+      expect(theme.colorScheme.primary, OrcThemeTokens.light.amberText);
+      expect(
+        theme.textButtonTheme.style?.foregroundColor?.resolve({}),
+        OrcThemeTokens.light.amberText,
+      );
+      expect(
+        theme.outlinedButtonTheme.style?.foregroundColor?.resolve({}),
+        OrcThemeTokens.light.amberText,
+      );
 
       controller.dispose();
     },

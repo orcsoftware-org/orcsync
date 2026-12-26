@@ -12,7 +12,7 @@ enum OrcCardTone {
 }
 
 /// Beveled tactile card container matching `orcsync-tactile-v3.html`.
-class OrcCard extends StatelessWidget {
+class OrcCard extends StatefulWidget {
   final Widget child;
   final OrcCardTone tone;
   final EdgeInsetsGeometry padding;
@@ -31,19 +31,53 @@ class OrcCard extends StatelessWidget {
   });
 
   @override
+  State<OrcCard> createState() => _OrcCardState();
+}
+
+class _OrcCardState extends State<OrcCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = context.orc;
-    final (top, bottom, border) = switch (tone) {
-      OrcCardTone.neutral => (t.cardTop, t.cardBottom, t.borderSubtle),
-      OrcCardTone.incoming => (t.cardInTop, t.cardInBottom, t.borderSubtle),
-      OrcCardTone.outgoing => (t.cardOutTop, t.cardOutBottom, t.borderSubtle),
-      OrcCardTone.attention => (t.cardInTop, t.cardInBottom, t.amberBorder),
-      OrcCardTone.error => (t.cardTop, t.cardBottom, t.statusRedBorder),
+    final (top, bottom, baseBorder, hoverBorder) = switch (widget.tone) {
+      OrcCardTone.neutral => (
+          t.cardTop,
+          t.cardBottom,
+          t.borderSubtle,
+          t.borderStrong,
+        ),
+      OrcCardTone.incoming => (
+          t.cardInTop,
+          t.cardInBottom,
+          t.borderSubtle,
+          t.amberBorder,
+        ),
+      OrcCardTone.outgoing => (
+          t.cardOutTop,
+          t.cardOutBottom,
+          t.borderSubtle,
+          t.oliveBorder,
+        ),
+      OrcCardTone.attention => (
+          t.cardInTop,
+          t.cardInBottom,
+          t.amberBorder,
+          t.amberText,
+        ),
+      OrcCardTone.error => (
+          t.cardTop,
+          t.cardBottom,
+          t.statusRedBorder,
+          t.statusRed,
+        ),
     };
 
-    final radius = borderRadius.resolve(Directionality.of(context));
+    final border = (widget.onTap != null && _hovered) ? hoverBorder : baseBorder;
+    final radius = widget.borderRadius.resolve(Directionality.of(context));
 
-    Widget surface = DecoratedBox(
+    Widget surface = AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
       decoration: BoxDecoration(
         borderRadius: radius,
         gradient: LinearGradient(
@@ -76,24 +110,38 @@ class OrcCard extends StatelessWidget {
               right: 0,
               child: Container(height: 1, color: t.bevelHighlight),
             ),
-            if (onTap != null)
-              Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: onTap,
-                  borderRadius: radius,
-                  child: Padding(padding: padding, child: child),
-                ),
-              )
-            else
-              Padding(padding: padding, child: child),
+            // Always provide a transparent Material above the opaque card
+            // background so descendant InkWells (e.g. accordion headers,
+            // contract rows, icon buttons) paint hover & splash highlights
+            // on top of the card instead of behind it.
+            Material(
+              type: MaterialType.transparency,
+              child: widget.onTap != null
+                  ? InkWell(
+                      onTap: widget.onTap,
+                      onHover: (hovered) {
+                        if (_hovered != hovered) {
+                          setState(() => _hovered = hovered);
+                        }
+                      },
+                      borderRadius: radius,
+                      child: Padding(
+                        padding: widget.padding,
+                        child: widget.child,
+                      ),
+                    )
+                  : Padding(
+                      padding: widget.padding,
+                      child: widget.child,
+                    ),
+            ),
           ],
         ),
       ),
     );
 
-    if (margin != null) {
-      surface = Padding(padding: margin!, child: surface);
+    if (widget.margin != null) {
+      surface = Padding(padding: widget.margin!, child: surface);
     }
     return surface;
   }
@@ -196,6 +244,7 @@ class OrcButton extends StatefulWidget {
 
 class _OrcButtonState extends State<OrcButton> {
   bool _pressed = false;
+  bool _hovered = false;
 
   bool get _enabled => widget.onPressed != null && !widget.loading;
 
@@ -273,6 +322,7 @@ class _OrcButtonState extends State<OrcButton> {
     };
 
     final isDown = _pressed && _enabled;
+    final isHovered = _hovered && _enabled && !isDown;
 
     final content = Row(
       mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
@@ -346,6 +396,16 @@ class _OrcButtonState extends State<OrcButton> {
                 right: 0,
                 child: Container(height: 1, color: topBevel),
               ),
+            if (isHovered)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(
+                    color: Colors.white.withValues(
+                      alpha: t.isDark ? 0.08 : 0.16,
+                    ),
+                  ),
+                ),
+              ),
             Padding(padding: visualPadding, child: content),
           ],
         ),
@@ -357,20 +417,29 @@ class _OrcButtonState extends State<OrcButton> {
       button: true,
       enabled: _enabled,
       label: widget.label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
-        onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
-        onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
-        onTap: _enabled ? widget.onPressed : null,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-          child: Center(
-            widthFactor: widget.expand ? null : 1.0,
-            heightFactor: 1.0,
-            child: Opacity(
-              opacity: _enabled ? 1.0 : 0.48,
-              child: visualButton,
+      child: MouseRegion(
+        cursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
+          onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
+          onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
+          onTap: _enabled ? widget.onPressed : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            child: Center(
+              widthFactor: widget.expand ? null : 1.0,
+              heightFactor: 1.0,
+              child: Opacity(
+                opacity: _enabled ? 1.0 : 0.48,
+                child: visualButton,
+              ),
             ),
           ),
         ),
@@ -626,44 +695,47 @@ class OrcSegmentedControl<T> extends StatelessWidget {
     final t = context.orc;
     final items = options.map((opt) {
       final active = opt.value == selected;
-      final child = GestureDetector(
-        key: opt.key,
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(opt.value),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 38),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            alignment: Alignment.center,
-            decoration: active
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(7),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [t.oliveTop, t.oliveBot],
-                    ),
-                    border: Border.all(color: t.oliveLip),
-                    boxShadow: [
-                      BoxShadow(
-                        color: t.oliveLip,
-                        offset: const Offset(0, 1.5),
-                        blurRadius: 0,
+      final child = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: opt.key,
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(opt.value),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 38),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              alignment: Alignment.center,
+              decoration: active
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [t.oliveTop, t.oliveBot],
                       ),
-                    ],
-                  )
-                : BoxDecoration(
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-            child: Text(
-              opt.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: active ? t.oliveOn : t.textSecondary,
+                      border: Border.all(color: t.oliveLip),
+                      boxShadow: [
+                        BoxShadow(
+                          color: t.oliveLip,
+                          offset: const Offset(0, 1.5),
+                          blurRadius: 0,
+                        ),
+                      ],
+                    )
+                  : BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+              child: Text(
+                opt.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: active ? t.oliveOn : t.textSecondary,
+                ),
               ),
             ),
           ),
@@ -708,64 +780,67 @@ class OrcSwitch extends StatelessWidget {
       toggled: value,
       enabled: enabled,
       label: semanticLabel,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: enabled ? () => onChanged!(!value) : null,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          child: Center(
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: Opacity(
-              opacity: enabled ? 1.0 : 0.45,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 44,
-                height: 25,
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(13),
-                  gradient: value
-                      ? LinearGradient(
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? () => onChanged!(!value) : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: Opacity(
+                opacity: enabled ? 1.0 : 0.45,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 44,
+                  height: 25,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(13),
+                    gradient: value
+                        ? LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [t.oliveBot, t.oliveTop],
+                          )
+                        : null,
+                    color: value ? null : t.wellBg,
+                    border: Border.all(
+                      color: value ? t.oliveBorder : t.borderStrong,
+                      width: 1,
+                    ),
+                  ),
+                  child: AnimatedAlign(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    alignment:
+                        value ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      width: 19,
+                      height: 19,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [t.oliveBot, t.oliveTop],
-                        )
-                      : null,
-                  color: value ? null : t.wellBg,
-                  border: Border.all(
-                    color: value ? t.oliveBorder : t.borderStrong,
-                    width: 1,
-                  ),
-                ),
-                child: AnimatedAlign(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  alignment:
-                      value ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    width: 19,
-                    height: 19,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: value
-                            ? const [Color(0xFFFFF5DC), Color(0xFFF5B23E)]
-                            : const [Color(0xFFE5E8E1), Color(0xFFB5BDB0)],
-                      ),
-                      border: Border.all(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        width: 1,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.3),
-                          offset: const Offset(0, 1.5),
-                          blurRadius: 2.5,
+                          colors: value
+                              ? const [Color(0xFFFFF5DC), Color(0xFFF5B23E)]
+                              : const [Color(0xFFE5E8E1), Color(0xFFB5BDB0)],
                         ),
-                      ],
+                        border: Border.all(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          width: 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.3),
+                            offset: const Offset(0, 1.5),
+                            blurRadius: 2.5,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

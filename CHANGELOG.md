@@ -6,7 +6,9 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
-### [Unreleased]
+### [0.6.0] — 2026-12-27
+
+Security hardening & localization release for `orcsync-app` (`0.6.0+15`) and `orcsync-core` (`0.6.0`):
 
 - **Pre-store security threat model & protocol/storage/platform hardening (`orcsync-core`, `orcsync-app`, Android — ADR-0010 Phases 1–2)**:
   - **Identity, pairing & contract immutability (D1–D2)**: Prevented trusted-peer `device_id` certificate hijacking and self-pairing (`identity.rs`, `handlers_peers.rs`), locked `contract_id` ownership against cross-peer overwrite (`contracts.rs`), gated inbound `PairV2SasHello` behind an active pairing window (`StartPairingSessionV2`), verified QR proofs before consuming tokens (10-attempt lockout), bounded pending pairing queues (16 active / 64 total, 120s TTL, 1 slot/peer), bound `PairV2PollStatus` to requester fingerprint, and capped pairing certificates (8 KiB DER) and display names (64 chars).

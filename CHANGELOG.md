@@ -6,6 +6,18 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.6.1] — 2026-12-27
+
+UX polish release for `orcsync-app` (`0.6.1+16`) and `orcsync-core` (`0.6.1`):
+
+- **Full-width Organize files preset list (`orcsync-app`)**:
+  - Replaced cramped `148px` wrapped tiles in `IncomingOrganizationSection` / `PresetIconCard` (`preset_widgets.dart`, `incoming_sync_form_sections.dart`) with a readable full-width vertical list matching **Settings → Organization Layouts**, displaying the leading icon, unclipped preset name, subtitle, monospace routing template, optional default folder, and Tactile v3 Armor Olive selection highlight across both `ApproveContractScreen` and `ContractDetailScreen`.
+- **Streamlined Send-Once receiver setup & core enforcement (`orcsync-app`, `orcsync-core`)**:
+  - Hidden **Same-Name File Updates** (`IncomingCollisionSection`) and the **Share layout preview with sender** toggle on one-time transfers across `ApproveContractScreen` and `ContractDetailScreen` while keeping **Organize files** layouts and post-factum **Reorganize** (`DestinationMigrationStatusCard`).
+  - Internally enforced `share_layout_preview_with_sender = false` for one-time contracts in `orcsync-core` (`TargetApproveContract`, `UpdateContractLocalPolicy`, `reconcile_contracts_with_peer`) and skipped continuous-sync cycle overlap checks on one-time destination/policy updates (`handlers_contracts.rs`, `handlers_migration.rs`).
+- **Clearer Send controls (`orcsync-app`)**:
+  - Renamed the wizard mode toggle from `Continuous Sync | Send Once` to **`Send From | Send Once`** (`EN`/`RU`/`NL`) and updated the main floating action button from `New Sync` to **`Send`** with `Icons.send_outlined`.
+
 ### [0.6.0] — 2026-12-27
 
 Security hardening & localization release for `orcsync-app` (`0.6.0+15`) and `orcsync-core` (`0.6.0`):

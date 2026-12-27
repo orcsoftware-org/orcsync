@@ -108,7 +108,7 @@
           "type": "string"
         },
         "core_version": {
-          "default": "0.6.0",
+          "default": "0.6.1",
           "type": "string"
         },
         "default_destination_is_app_private": {

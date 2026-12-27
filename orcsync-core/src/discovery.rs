@@ -20,15 +20,77 @@ use crate::platform::{
     enumerate_local_ipv4_interfaces, CancellationFlag, DiscoveryAdapter, LocalIpv4Interface,
     PeerDiscoveryBeacon,
 };
+use async_trait::async_trait;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, SockRef, Socket, Type};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, Semaphore};
+
+/// Verifies via pinned mTLS (e.g. `Ping`/`Pong`) that a trusted peer genuinely controls the
+/// private key behind a candidate LAN/Direct Link socket address announced over untrusted UDP
+/// before Orcsync overwrites its saved or ephemeral endpoint (ADR-0010 D4).
+#[async_trait]
+pub trait TrustedEndpointVerifier: Send + Sync {
+    async fn verify_peer_endpoint(
+        &self,
+        peer_device_id: &DeviceId,
+        candidate_addr: SocketAddr,
+    ) -> bool;
+}
+
+const PROBE_REPLY_PER_IP_COOLDOWN: Duration = Duration::from_secs(2);
+const PROBE_REPLY_GLOBAL_WINDOW: Duration = Duration::from_secs(1);
+const PROBE_REPLY_GLOBAL_MAX_PER_SEC: usize = 5;
+const PROBE_REPLY_MAX_TRACKED_IPS: usize = 256;
+const MAX_CONCURRENT_ENDPOINT_VERIFICATIONS: usize = 4;
+
+struct ProbeReplyRateLimiter {
+    per_ip_last: HashMap<IpAddr, Instant>,
+    global_recent: VecDeque<Instant>,
+}
+
+impl ProbeReplyRateLimiter {
+    fn new() -> Self {
+        Self {
+            per_ip_last: HashMap::new(),
+            global_recent: VecDeque::new(),
+        }
+    }
+
+    fn allow(&mut self, ip: IpAddr) -> bool {
+        let now = Instant::now();
+        while let Some(front) = self.global_recent.front() {
+            if now.duration_since(*front) >= PROBE_REPLY_GLOBAL_WINDOW {
+                self.global_recent.pop_front();
+            } else {
+                break;
+            }
+        }
+        if self.global_recent.len() >= PROBE_REPLY_GLOBAL_MAX_PER_SEC {
+            return false;
+        }
+        if let Some(last) = self.per_ip_last.get(&ip) {
+            if now.duration_since(*last) < PROBE_REPLY_PER_IP_COOLDOWN {
+                return false;
+            }
+        }
+        if self.per_ip_last.len() >= PROBE_REPLY_MAX_TRACKED_IPS {
+            self.per_ip_last
+                .retain(|_, ts| now.duration_since(*ts) < PROBE_REPLY_PER_IP_COOLDOWN * 10);
+            if self.per_ip_last.len() >= PROBE_REPLY_MAX_TRACKED_IPS {
+                return false;
+            }
+        }
+        self.per_ip_last.insert(ip, now);
+        self.global_recent.push_back(now);
+        true
+    }
+}
 
 /// Shared in-memory map of ephemeral peer endpoints (e.g. Android Wi-Fi Direct `192.168.49.x`)
 /// that override persisted SQLite `trusted_peers.endpoint_addr` without mutating SQLite.
@@ -265,8 +327,65 @@ async fn send_probe_on_all_interfaces(
     }
 }
 
-/// Parses and validates an incoming UDP discovery datagram, registers the peer beacon, and
-/// updates `trusted_peers.endpoint_addr` if BOTH `device_id` and `cert_fingerprint_blake3` match.
+/// Promotes a **cryptographically verified** trusted peer endpoint into either `ephemeral_endpoints`
+/// (for Wi-Fi Direct / Direct Link) or SQLite `trusted_peers.endpoint_addr` (ADR-0010 D4).
+pub async fn promote_verified_trusted_endpoint(
+    peer_device_id: &DeviceId,
+    observed_sock: SocketAddr,
+    is_ephemeral: bool,
+    store: &PersistenceStore,
+    log_buffer: &Arc<RuntimeLogBuffer>,
+    ephemeral_endpoints: Option<&EphemeralPeerEndpoints>,
+) -> bool {
+    let Ok(Some(mut trusted)) = store.get_trusted_peer(peer_device_id).await else {
+        return false;
+    };
+    if trusted.revoked {
+        return false;
+    }
+    let observed_endpoint = observed_sock.to_string();
+    if is_ephemeral {
+        if let Some(ephemeral) = ephemeral_endpoints {
+            let mut map = ephemeral.write().await;
+            let changed = map.get(peer_device_id) != Some(&observed_sock);
+            map.insert(peer_device_id.clone(), observed_sock);
+            if changed {
+                log_buffer.push(
+                    "INFO",
+                    "discovery",
+                    format!(
+                        "Updated verified trusted peer '{}' ({}) ephemeral Direct Link address: {}",
+                        trusted.display_name, trusted.device_id, observed_endpoint
+                    ),
+                );
+                return true;
+            }
+        }
+        return false;
+    }
+    if trusted.endpoint_addr.as_deref() != Some(observed_endpoint.as_str()) {
+        let prev = trusted
+            .endpoint_addr
+            .clone()
+            .unwrap_or_else(|| "none".to_string());
+        trusted.endpoint_addr = Some(observed_endpoint.clone());
+        if store.upsert_trusted_peer(&trusted).await.is_ok() {
+            log_buffer.push(
+                "INFO",
+                "discovery",
+                format!(
+                    "Updated verified trusted peer '{}' ({}) LAN address: {} -> {}",
+                    trusted.display_name, trusted.device_id, prev, observed_endpoint
+                ),
+            );
+            return true;
+        }
+    }
+    false
+}
+
+/// Parses and validates an incoming UDP discovery datagram and registers the peer beacon.
+/// Without a [`TrustedEndpointVerifier`], this NEVER overwrites trusted peer endpoints (ADR-0010 D4).
 pub async fn process_incoming_discovery_datagram(
     datagram: &[u8],
     src_addr: SocketAddr,
@@ -275,7 +394,7 @@ pub async fn process_incoming_discovery_datagram(
     discovery_adapter: &Arc<dyn DiscoveryAdapter>,
     log_buffer: &Arc<RuntimeLogBuffer>,
 ) -> Option<(DiscoveryPacket, PeerDiscoveryBeacon, bool)> {
-    process_incoming_discovery_datagram_with_ephemeral(
+    process_incoming_discovery_datagram_verified(
         datagram,
         src_addr,
         local_device_id,
@@ -283,12 +402,14 @@ pub async fn process_incoming_discovery_datagram(
         discovery_adapter,
         log_buffer,
         None,
+        None,
     )
     .await
 }
 
-/// Variant of [`process_incoming_discovery_datagram`] that routes `192.168.49.0/24` (Wi-Fi Direct)
-/// and explicit `direct_link` beacons into `ephemeral_endpoints` instead of overwriting SQLite.
+/// Variant of [`process_incoming_discovery_datagram`] that accepts `ephemeral_endpoints`.
+/// Without a [`TrustedEndpointVerifier`], unauthenticated UDP packets are never promoted into
+/// SQLite or `ephemeral_endpoints` (ADR-0010 D4).
 pub async fn process_incoming_discovery_datagram_with_ephemeral(
     datagram: &[u8],
     src_addr: SocketAddr,
@@ -298,6 +419,33 @@ pub async fn process_incoming_discovery_datagram_with_ephemeral(
     log_buffer: &Arc<RuntimeLogBuffer>,
     ephemeral_endpoints: Option<&EphemeralPeerEndpoints>,
 ) -> Option<(DiscoveryPacket, PeerDiscoveryBeacon, bool)> {
+    process_incoming_discovery_datagram_verified(
+        datagram,
+        src_addr,
+        local_device_id,
+        store,
+        discovery_adapter,
+        log_buffer,
+        ephemeral_endpoints,
+        None,
+    )
+    .await
+}
+
+/// Parses and validates an incoming UDP discovery datagram, registers the peer beacon, and
+/// promotes a trusted peer's endpoint ONLY when `verifier` cryptographically proves via pinned
+/// mTLS that the trusted peer owns `src_addr.ip():pkt.peer_port` (ADR-0010 D4).
+#[allow(clippy::too_many_arguments)]
+pub async fn process_incoming_discovery_datagram_verified(
+    datagram: &[u8],
+    src_addr: SocketAddr,
+    local_device_id: &DeviceId,
+    store: &PersistenceStore,
+    discovery_adapter: &Arc<dyn DiscoveryAdapter>,
+    log_buffer: &Arc<RuntimeLogBuffer>,
+    ephemeral_endpoints: Option<&EphemeralPeerEndpoints>,
+    verifier: Option<&dyn TrustedEndpointVerifier>,
+) -> Option<(DiscoveryPacket, PeerDiscoveryBeacon, bool)> {
     if datagram.is_empty() || datagram.len() > MAX_DISCOVERY_PACKET_BYTES {
         return None;
     }
@@ -305,6 +453,12 @@ pub async fn process_incoming_discovery_datagram_with_ephemeral(
     if pkt.magic != DISCOVERY_PACKET_MAGIC
         || pkt.peer_port == 0
         || pkt.device_id == *local_device_id
+        || pkt.display_name.chars().count() > 128
+        || pkt.cert_fingerprint_blake3.len() != 64
+        || !pkt
+            .cert_fingerprint_blake3
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
     {
         return None;
     }
@@ -323,45 +477,33 @@ pub async fn process_incoming_discovery_datagram_with_ephemeral(
     let _ = discovery_adapter.register_manual_peer(beacon.clone()).await;
 
     let mut endpoint_updated = false;
-    if let Ok(Some(mut trusted)) = store.get_trusted_peer(&pkt.device_id).await {
-        if !trusted.revoked
-            && trusted
-                .cert_fingerprint_blake3
-                .eq_ignore_ascii_case(&pkt.cert_fingerprint_blake3)
-        {
-            if is_wifi_direct_ipv4(src_addr.ip()) || pkt.direct_link {
-                if let Some(ephemeral) = ephemeral_endpoints {
-                    let mut map = ephemeral.write().await;
-                    let changed = map.get(&pkt.device_id) != Some(&observed_sock);
-                    map.insert(pkt.device_id.clone(), observed_sock);
-                    if changed {
-                        endpoint_updated = true;
-                        log_buffer.push(
-                            "INFO",
-                            "discovery",
-                            format!(
-                                "Updated trusted peer '{}' ({}) ephemeral Direct Link address: {}",
-                                trusted.display_name, trusted.device_id, observed_endpoint
-                            ),
-                        );
-                    }
-                }
-            } else if trusted.endpoint_addr.as_deref() != Some(observed_endpoint.as_str()) {
-                let prev = trusted
-                    .endpoint_addr
-                    .clone()
-                    .unwrap_or_else(|| "none".to_string());
-                trusted.endpoint_addr = Some(observed_endpoint.clone());
-                if store.upsert_trusted_peer(&trusted).await.is_ok() {
-                    endpoint_updated = true;
-                    log_buffer.push(
-                        "INFO",
-                        "discovery",
-                        format!(
-                            "Updated trusted peer '{}' ({}) LAN address: {} -> {}",
-                            trusted.display_name, trusted.device_id, prev, observed_endpoint
-                        ),
-                    );
+    if let Some(v) = verifier {
+        if let Ok(Some(trusted)) = store.get_trusted_peer(&pkt.device_id).await {
+            if !trusted.revoked
+                && trusted
+                    .cert_fingerprint_blake3
+                    .eq_ignore_ascii_case(&pkt.cert_fingerprint_blake3)
+            {
+                let is_ephemeral = is_wifi_direct_ipv4(src_addr.ip()) || pkt.direct_link;
+                let needs_update = if is_ephemeral {
+                    ephemeral_endpoints.is_some_and(|eph| {
+                        eph.try_read()
+                            .map(|m| m.get(&pkt.device_id) != Some(&observed_sock))
+                            .unwrap_or(true)
+                    })
+                } else {
+                    trusted.endpoint_addr.as_deref() != Some(observed_endpoint.as_str())
+                };
+                if needs_update && v.verify_peer_endpoint(&pkt.device_id, observed_sock).await {
+                    endpoint_updated = promote_verified_trusted_endpoint(
+                        &pkt.device_id,
+                        observed_sock,
+                        is_ephemeral,
+                        store,
+                        log_buffer,
+                        ephemeral_endpoints,
+                    )
+                    .await;
                 }
             }
         }
@@ -371,8 +513,7 @@ pub async fn process_incoming_discovery_datagram_with_ephemeral(
 }
 
 /// Spawns a passive UDP responder on `discovery_port` (default `42024`) for desktop daemons.
-/// Listens for incoming `Probe`/`Announce` datagrams, updates trusted peer endpoints automatically,
-/// and replies directly via unicast to any `Probe`.
+/// Listens for incoming `Probe`/`Announce` datagrams and replies (rate-limited) via unicast to `Probe`.
 pub async fn spawn_lan_discovery_responder<F, Fut>(
     discovery_port: u16,
     store: PersistenceStore,
@@ -385,11 +526,12 @@ where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = Option<LocalDiscoveryInfo>> + Send + 'static,
 {
-    spawn_lan_discovery_responder_with_ephemeral(
+    spawn_lan_discovery_responder_verified(
         discovery_port,
         store,
         discovery_adapter,
         log_buffer,
+        None,
         None,
         local_info_provider,
         cancel,
@@ -397,14 +539,43 @@ where
     .await
 }
 
-/// Variant of [`spawn_lan_discovery_responder`] that records verified Direct Link beacons into
-/// `ephemeral_endpoints` instead of mutating SQLite `trusted_peers.endpoint_addr`.
+/// Variant of [`spawn_lan_discovery_responder`] that keeps Direct Link beacons in `ephemeral_endpoints`.
 pub async fn spawn_lan_discovery_responder_with_ephemeral<F, Fut>(
     discovery_port: u16,
     store: PersistenceStore,
     discovery_adapter: Arc<dyn DiscoveryAdapter>,
     log_buffer: Arc<RuntimeLogBuffer>,
     ephemeral_endpoints: Option<EphemeralPeerEndpoints>,
+    local_info_provider: F,
+    cancel: CancellationFlag,
+) -> Result<tokio::task::JoinHandle<()>, CoreError>
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Option<LocalDiscoveryInfo>> + Send + 'static,
+{
+    spawn_lan_discovery_responder_verified(
+        discovery_port,
+        store,
+        discovery_adapter,
+        log_buffer,
+        ephemeral_endpoints,
+        None,
+        local_info_provider,
+        cancel,
+    )
+    .await
+}
+
+/// Full passive UDP responder with rate-limited `Probe` replies and async pinned-mTLS verification
+/// before promoting any trusted peer's endpoint (ADR-0010 D4).
+#[allow(clippy::too_many_arguments)]
+pub async fn spawn_lan_discovery_responder_verified<F, Fut>(
+    discovery_port: u16,
+    store: PersistenceStore,
+    discovery_adapter: Arc<dyn DiscoveryAdapter>,
+    log_buffer: Arc<RuntimeLogBuffer>,
+    ephemeral_endpoints: Option<EphemeralPeerEndpoints>,
+    verifier: Option<Arc<dyn TrustedEndpointVerifier>>,
     local_info_provider: F,
     cancel: CancellationFlag,
 ) -> Result<tokio::task::JoinHandle<()>, CoreError>
@@ -451,6 +622,8 @@ where
         }
 
         let mut buf = [0u8; MAX_DISCOVERY_PACKET_BYTES];
+        let mut rate_limiter = ProbeReplyRateLimiter::new();
+        let verify_sem = Arc::new(Semaphore::new(MAX_CONCURRENT_ENDPOINT_VERIFICATIONS));
         loop {
             let recv_res = tokio::select! {
                 biased;
@@ -464,23 +637,70 @@ where
                 continue;
             };
 
-            if let Some((pkt, _beacon, _updated)) =
-                process_incoming_discovery_datagram_with_ephemeral(
-                    &buf[..n],
-                    src_addr,
-                    &local_info.device_id,
-                    &store,
-                    &discovery_adapter,
-                    &log_buffer,
-                    ephemeral_endpoints.as_ref(),
-                )
-                .await
+            if let Some((pkt, _beacon, _)) = process_incoming_discovery_datagram_verified(
+                &buf[..n],
+                src_addr,
+                &local_info.device_id,
+                &store,
+                &discovery_adapter,
+                &log_buffer,
+                ephemeral_endpoints.as_ref(),
+                None,
+            )
+            .await
             {
-                if pkt.kind == DiscoveryPacketKind::Probe && local_info.peer_port > 0 {
+                if pkt.kind == DiscoveryPacketKind::Probe
+                    && local_info.peer_port > 0
+                    && rate_limiter.allow(src_addr.ip())
+                {
                     if let Ok(reply) =
                         serde_json::to_vec(&local_info.to_packet(DiscoveryPacketKind::Announce))
                     {
                         let _ = socket.send_to(&reply, src_addr).await;
+                    }
+                }
+
+                // Asynchronously verify & promote candidate endpoint via pinned mTLS without blocking UDP loop.
+                if let Some(ref v) = verifier {
+                    let observed_sock = SocketAddr::new(src_addr.ip(), pkt.peer_port);
+                    let is_ephemeral = is_wifi_direct_ipv4(src_addr.ip()) || pkt.direct_link;
+                    if let Ok(Some(trusted)) = store.get_trusted_peer(&pkt.device_id).await {
+                        let fp_matches = !trusted.revoked
+                            && trusted
+                                .cert_fingerprint_blake3
+                                .eq_ignore_ascii_case(&pkt.cert_fingerprint_blake3);
+                        let needs_update = if is_ephemeral {
+                            ephemeral_endpoints.as_ref().is_some_and(|eph| {
+                                eph.try_read()
+                                    .map(|m| m.get(&pkt.device_id) != Some(&observed_sock))
+                                    .unwrap_or(true)
+                            })
+                        } else {
+                            trusted.endpoint_addr.as_deref() != Some(&observed_sock.to_string())
+                        };
+                        if fp_matches && needs_update {
+                            if let Ok(permit) = verify_sem.clone().try_acquire_owned() {
+                                let v_clone = Arc::clone(v);
+                                let store_clone = store.clone();
+                                let log_clone = log_buffer.clone();
+                                let eph_clone = ephemeral_endpoints.clone();
+                                let peer_id = pkt.device_id.clone();
+                                tokio::spawn(async move {
+                                    let _permit = permit;
+                                    if v_clone.verify_peer_endpoint(&peer_id, observed_sock).await {
+                                        let _ = promote_verified_trusted_endpoint(
+                                            &peer_id,
+                                            observed_sock,
+                                            is_ephemeral,
+                                            &store_clone,
+                                            &log_clone,
+                                            eph_clone.as_ref(),
+                                        )
+                                        .await;
+                                    }
+                                });
+                            }
+                        }
                     }
                 }
             }
@@ -501,13 +721,14 @@ pub async fn run_bounded_lan_discovery_burst(
     log_buffer: &Arc<RuntimeLogBuffer>,
     extra_probe_targets: &[SocketAddr],
 ) -> Result<DiscoveryRunSummary, CoreError> {
-    run_bounded_lan_discovery_burst_with_ephemeral(
+    run_bounded_lan_discovery_burst_verified(
         discovery_port,
         timeout,
         local_info,
         store,
         discovery_adapter,
         log_buffer,
+        None,
         None,
         extra_probe_targets,
     )
@@ -525,6 +746,34 @@ pub async fn run_bounded_lan_discovery_burst_with_ephemeral(
     discovery_adapter: &Arc<dyn DiscoveryAdapter>,
     log_buffer: &Arc<RuntimeLogBuffer>,
     ephemeral_endpoints: Option<&EphemeralPeerEndpoints>,
+    extra_probe_targets: &[SocketAddr],
+) -> Result<DiscoveryRunSummary, CoreError> {
+    run_bounded_lan_discovery_burst_verified(
+        discovery_port,
+        timeout,
+        local_info,
+        store,
+        discovery_adapter,
+        log_buffer,
+        ephemeral_endpoints,
+        None,
+        extra_probe_targets,
+    )
+    .await
+}
+
+/// Runs a bounded UDP discovery burst and verifies any changed trusted-peer endpoints over pinned
+/// mTLS via `verifier` before persisting them (ADR-0010 D4).
+#[allow(clippy::too_many_arguments)]
+pub async fn run_bounded_lan_discovery_burst_verified(
+    discovery_port: u16,
+    timeout: Duration,
+    local_info: LocalDiscoveryInfo,
+    store: &PersistenceStore,
+    discovery_adapter: &Arc<dyn DiscoveryAdapter>,
+    log_buffer: &Arc<RuntimeLogBuffer>,
+    ephemeral_endpoints: Option<&EphemeralPeerEndpoints>,
+    verifier: Option<&dyn TrustedEndpointVerifier>,
     extra_probe_targets: &[SocketAddr],
 ) -> Result<DiscoveryRunSummary, CoreError> {
     // Bind ephemeral port (0) so bursts never collide with an active responder on the same host,
@@ -552,7 +801,9 @@ pub async fn run_bounded_lan_discovery_burst_with_ephemeral(
     let mut sent_second_probe = false;
 
     let mut discovered_map: BTreeMap<DeviceId, PeerDiscoveryBeacon> = BTreeMap::new();
+    let mut candidates: BTreeMap<DeviceId, (SocketAddr, bool)> = BTreeMap::new();
     let mut trusted_updated = 0usize;
+    let mut rate_limiter = ProbeReplyRateLimiter::new();
     let mut buf = [0u8; MAX_DISCOVERY_PACKET_BYTES];
 
     loop {
@@ -583,7 +834,7 @@ pub async fn run_bounded_lan_discovery_burst_with_ephemeral(
             continue;
         };
 
-        if let Some((pkt, beacon, updated)) = process_incoming_discovery_datagram_with_ephemeral(
+        if let Some((pkt, beacon, _)) = process_incoming_discovery_datagram_verified(
             &buf[..n],
             src_addr,
             &local_info.device_id,
@@ -591,19 +842,65 @@ pub async fn run_bounded_lan_discovery_burst_with_ephemeral(
             discovery_adapter,
             log_buffer,
             ephemeral_endpoints,
+            None,
         )
         .await
         {
-            if updated {
-                trusted_updated += 1;
+            if let Ok(Some(trusted)) = store.get_trusted_peer(&pkt.device_id).await {
+                if !trusted.revoked
+                    && trusted
+                        .cert_fingerprint_blake3
+                        .eq_ignore_ascii_case(&pkt.cert_fingerprint_blake3)
+                {
+                    let observed_sock = SocketAddr::new(src_addr.ip(), pkt.peer_port);
+                    let is_ephemeral = is_wifi_direct_ipv4(src_addr.ip()) || pkt.direct_link;
+                    candidates.insert(pkt.device_id.clone(), (observed_sock, is_ephemeral));
+                }
             }
             discovered_map.insert(beacon.device_id.clone(), beacon);
-            // If another peer sent a Probe during our burst window, reply cleanly
-            if pkt.kind == DiscoveryPacketKind::Probe && local_info.peer_port > 0 {
+            // If another peer sent a Probe during our burst window, reply cleanly (rate-limited)
+            if pkt.kind == DiscoveryPacketKind::Probe
+                && local_info.peer_port > 0
+                && rate_limiter.allow(src_addr.ip())
+            {
                 if let Ok(reply) =
                     serde_json::to_vec(&local_info.to_packet(DiscoveryPacketKind::Announce))
                 {
                     let _ = socket.send_to(&reply, src_addr).await;
+                }
+            }
+        }
+    }
+
+    // Verify all candidate trusted endpoints over pinned mTLS after UDP collection finishes.
+    if let Some(v) = verifier {
+        for (peer_id, (candidate_sock, is_ephemeral)) in candidates {
+            let needs_update = if is_ephemeral {
+                ephemeral_endpoints.is_some_and(|eph| {
+                    eph.try_read()
+                        .map(|m| m.get(&peer_id) != Some(&candidate_sock))
+                        .unwrap_or(true)
+                })
+            } else {
+                store
+                    .get_trusted_peer(&peer_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|p| p.endpoint_addr.as_deref() != Some(&candidate_sock.to_string()))
+            };
+            if needs_update && v.verify_peer_endpoint(&peer_id, candidate_sock).await {
+                if promote_verified_trusted_endpoint(
+                    &peer_id,
+                    candidate_sock,
+                    is_ephemeral,
+                    store,
+                    log_buffer,
+                    ephemeral_endpoints,
+                )
+                .await
+                {
+                    trusted_updated += 1;
                 }
             }
         }

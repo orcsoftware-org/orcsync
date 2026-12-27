@@ -2,8 +2,9 @@ mod common;
 
 use common::{exec_cmd, setup_agent};
 use orcsync_core::discovery::{
-    is_wifi_direct_ipv4, process_incoming_discovery_datagram_with_ephemeral, DiscoveryPacket,
-    DiscoveryPacketKind,
+    is_wifi_direct_ipv4, process_incoming_discovery_datagram_verified,
+    process_incoming_discovery_datagram_with_ephemeral, DiscoveryPacket, DiscoveryPacketKind,
+    TrustedEndpointVerifier,
 };
 use orcsync_core::domain::DeviceId;
 use orcsync_core::identity::{PairingOffer, PendingPairingMode, PendingPairingRequest, PendingPairingStatus};
@@ -192,7 +193,8 @@ async fn pairing_over_wifi_direct_subnet_keeps_sqlite_endpoint_none_and_sets_eph
             status: PendingPairingStatus::Pending,
             created_at: now,
             expires_at: now + chrono::Duration::minutes(5),
-        });
+        })
+        .unwrap();
 
     match exec_cmd(
         &host,
@@ -514,11 +516,42 @@ async fn unicast_direct_presence_updates_ephemeral_only_and_rejects_spoofed_fing
 
     let id_host = host.current_identity().await;
     let id_joiner = joiner.current_identity().await;
+    let cancel_srv = CancellationFlag::new();
+    let joiner_srv = orcsync_core::transfer::PeerTargetServer::new(
+        id_joiner.metadata.device_id.clone(),
+        joiner.store().clone(),
+        joiner.identity_manager().clone(),
+        joiner.archive_manager().clone(),
+        0,
+    );
+    let (joiner_bound, _joiner_handle) = joiner_srv
+        .spawn_listener(&id_joiner, "127.0.0.1:0".parse().unwrap(), cancel_srv.clone())
+        .await
+        .unwrap();
     host.set_peer_bound_addr("127.0.0.1:49301".parse().unwrap())
         .await;
-    joiner
-        .set_peer_bound_addr("127.0.0.1:49302".parse().unwrap())
-        .await;
+    joiner.set_peer_bound_addr(joiner_bound).await;
+
+    // Pair Host <-> Joiner bidirectionally so Host can cryptographically verify Joiner over mTLS
+    let host_offer = PairingOffer {
+        device_id: id_host.metadata.device_id.clone(),
+        display_name: id_host.metadata.display_name.clone(),
+        cert_pem: id_host.cert_pem.clone(),
+        cert_fingerprint_blake3: id_host.metadata.cert_fingerprint_blake3.clone(),
+        endpoint_addr: Some("127.0.0.1:49301".to_string()),
+    };
+    assert!(matches!(
+        exec_cmd(
+            &joiner,
+            &token_joiner,
+            ManagementRequest::ApprovePeerPairing {
+                offer: host_offer,
+                expected_fingerprint_blake3: id_host.metadata.cert_fingerprint_blake3.clone(),
+            },
+        )
+        .await,
+        ManagementResponse::PeerPaired(_)
+    ));
 
     // Host pairs Joiner with a persisted home Wi-Fi IP
     let home_wifi_ep = "192.168.1.77:49210".to_string();
@@ -568,19 +601,19 @@ async fn unicast_direct_presence_updates_ephemeral_only_and_rejects_spoofed_fing
     assert!(!updated_spoof);
     assert!(host.ephemeral_peer_endpoints().read().await.is_empty());
 
-    // 2) Valid 192.168.49.55 datagram updates ephemeral endpoint WITHOUT touching SQLite
+    // 2) Unverified 192.168.49.55 datagram MUST NOT mutate ephemeral endpoint without mTLS verification (ADR-0010 D4)
     let valid_pkt = DiscoveryPacket {
         magic: orcsync_core::discovery::DISCOVERY_PACKET_MAGIC.to_string(),
         kind: DiscoveryPacketKind::Announce,
         device_id: id_joiner.metadata.device_id.clone(),
         display_name: id_joiner.metadata.display_name.clone(),
         protocol_version: 1,
-        peer_port: 49302,
+        peer_port: joiner_bound.port(),
         cert_fingerprint_blake3: id_joiner.metadata.cert_fingerprint_blake3.clone(),
         direct_link: false,
     };
     let valid_bytes = serde_json::to_vec(&valid_pkt).unwrap();
-    let (_, _, updated_valid) = process_incoming_discovery_datagram_with_ephemeral(
+    let (_, _, updated_unverified) = process_incoming_discovery_datagram_with_ephemeral(
         &valid_bytes,
         "192.168.49.55:51001".parse().unwrap(),
         &id_host.metadata.device_id,
@@ -591,6 +624,32 @@ async fn unicast_direct_presence_updates_ephemeral_only_and_rejects_spoofed_fing
     )
     .await
     .unwrap();
+    assert!(
+        !updated_unverified,
+        "unauthenticated UDP datagram without verifier must not overwrite ephemeral endpoints"
+    );
+    assert!(host.ephemeral_peer_endpoints().read().await.is_empty());
+
+    // 2b) Once verified by TrustedEndpointVerifier, 192.168.49.55 updates ephemeral endpoint WITHOUT touching SQLite
+    struct AlwaysAllowVerifier;
+    #[async_trait::async_trait]
+    impl TrustedEndpointVerifier for AlwaysAllowVerifier {
+        async fn verify_peer_endpoint(&self, _: &DeviceId, _: SocketAddr) -> bool {
+            true
+        }
+    }
+    let (_, _, updated_valid) = process_incoming_discovery_datagram_verified(
+        &valid_bytes,
+        "192.168.49.55:51001".parse().unwrap(),
+        &id_host.metadata.device_id,
+        host.store(),
+        host.discovery(),
+        host.log_buffer(),
+        Some(host.ephemeral_peer_endpoints()),
+        Some(&AlwaysAllowVerifier),
+    )
+    .await
+    .unwrap();
     assert!(updated_valid);
     assert_eq!(
         host.ephemeral_peer_endpoints()
@@ -598,7 +657,7 @@ async fn unicast_direct_presence_updates_ephemeral_only_and_rejects_spoofed_fing
             .await
             .get(&id_joiner.metadata.device_id)
             .copied(),
-        Some("192.168.49.55:49302".parse().unwrap())
+        Some(SocketAddr::new("192.168.49.55".parse().unwrap(), joiner_bound.port()))
     );
     assert_eq!(
         host.store()
@@ -671,9 +730,10 @@ async fn unicast_direct_presence_updates_ephemeral_only_and_rejects_spoofed_fing
     }
     assert_eq!(
         learned,
-        Some("127.0.0.1:49302".parse().unwrap()),
-        "Host responder must learn Joiner's ephemeral address from unicast AnnounceDirectPresence"
+        Some(joiner_bound),
+        "Host responder must learn and mTLS-verify Joiner's ephemeral address from unicast AnnounceDirectPresence"
     );
+    cancel_srv.cancel();
 
     // SQLite home Wi-Fi endpoint MUST still be completely untouched
     let stored_joiner = host

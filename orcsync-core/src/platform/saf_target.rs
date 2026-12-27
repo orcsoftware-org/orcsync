@@ -70,7 +70,7 @@ impl AndroidSafTargetAdapter {
     }
 
     fn staging_path(&self, staging_id: &str) -> Result<PathBuf, CoreError> {
-        validate_relative_logical_path(staging_id)?;
+        crate::domain::validate_identifier(staging_id, "staging_id")?;
         Ok(self.staging_dir().join(format!("{staging_id}.part")))
     }
 
@@ -281,6 +281,7 @@ impl TargetAdapter for AndroidSafTargetAdapter {
         record: &DurableRecoveryRecord,
         durable: bool,
     ) -> Result<String, CoreError> {
+        crate::domain::validate_identifier(record.archive_entry_id.as_str(), "archive_entry_id")?;
         let rec_dir = self.recovery_dir();
         tokio::fs::create_dir_all(&rec_dir).await?;
         let file_name = format!("{}.json", record.archive_entry_id);
@@ -665,6 +666,7 @@ impl TargetAdapter for AndroidSafTargetAdapter {
     }
 
     async fn remove_recovery_record(&self, archive_entry_id: &str) -> Result<(), CoreError> {
+        crate::domain::validate_identifier(archive_entry_id, "archive_entry_id")?;
         let p = self
             .recovery_dir()
             .join(format!("{archive_entry_id}.json"));

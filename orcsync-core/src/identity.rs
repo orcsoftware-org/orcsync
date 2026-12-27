@@ -92,18 +92,53 @@ pub struct PendingPairingRequest {
     pub expires_at: DateTime<Utc>,
 }
 
+pub const MAX_QR_FAILED_ATTEMPTS: u32 = 10;
+pub const MAX_PENDING_PAIRING_REQUESTS: usize = 16;
+pub const MAX_TOTAL_PAIRING_RECORDS: usize = 64;
+pub const PENDING_PAIRING_TTL_SECS: i64 = 120;
+pub const MAX_PAIRING_CERT_DER_BYTES: usize = 8 * 1024;
+pub const MAX_PAIRING_DISPLAY_NAME_CHARS: usize = 64;
+
+/// Validates and trims a peer display name received over untrusted pairing endpoints (ADR-0010 D2).
+pub fn validate_pairing_display_name(raw: &str) -> Result<String, CoreError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(CoreError::new(
+            ErrorCode::ValidationError,
+            "Device display name cannot be empty",
+        ));
+    }
+    if trimmed.chars().count() > MAX_PAIRING_DISPLAY_NAME_CHARS {
+        return Err(CoreError::new(
+            ErrorCode::ValidationError,
+            format!(
+                "Device display name exceeds maximum length ({MAX_PAIRING_DISPLAY_NAME_CHARS} characters)"
+            ),
+        ));
+    }
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err(CoreError::new(
+            ErrorCode::ValidationError,
+            "Device display name contains control characters",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
 struct ActiveQrSession {
     token_b64: String,
     expires_at: DateTime<Utc>,
     consumed: bool,
+    failed_attempts: u32,
 }
 
 struct PairingSessionState {
     active_qr: Option<ActiveQrSession>,
+    pairing_window_expires_at: Option<DateTime<Utc>>,
     pending_requests: HashMap<String, PendingPairingRequest>,
 }
 
-/// Ephemeral in-memory manager for single-use QR pairing tokens and pending pairing approvals (ADR-0001 D2).
+/// Ephemeral in-memory manager for single-use QR pairing tokens and pending pairing approvals (ADR-0001 D2, ADR-0010 D2).
 #[derive(Default)]
 pub struct PairingSessionManager {
     inner: Mutex<Option<PairingSessionState>>,
@@ -114,6 +149,7 @@ impl PairingSessionManager {
         Self {
             inner: Mutex::new(Some(PairingSessionState {
                 active_qr: None,
+                pairing_window_expires_at: None,
                 pending_requests: HashMap::new(),
             })),
         }
@@ -126,6 +162,7 @@ impl PairingSessionManager {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let state = guard.get_or_insert_with(|| PairingSessionState {
             active_qr: None,
+            pairing_window_expires_at: None,
             pending_requests: HashMap::new(),
         });
         f(state)
@@ -148,7 +185,9 @@ impl PairingSessionManager {
                 token_b64: token_b64.clone(),
                 expires_at,
                 consumed: false,
+                failed_attempts: 0,
             });
+            st.pairing_window_expires_at = Some(expires_at);
         });
 
         PairingOfferV2 {
@@ -165,10 +204,25 @@ impl PairingSessionManager {
     pub fn cancel_qr_session(&self) {
         self.with_state(|st| {
             st.active_qr = None;
+            st.pairing_window_expires_at = None;
         });
     }
 
-    /// Verifies a scanner's channel-bound QR proof in constant time and IMMEDIATELY burns the single-use token.
+    /// Returns true while an explicit pairing window is open on this device (ADR-0010 D2).
+    pub fn is_pairing_window_open(&self) -> bool {
+        self.with_state(|st| match st.pairing_window_expires_at {
+            Some(exp) if Utc::now() <= exp => true,
+            Some(_) => {
+                st.pairing_window_expires_at = None;
+                false
+            }
+            None => false,
+        })
+    }
+
+    /// Verifies a scanner's channel-bound QR proof in constant time and burns the single-use token
+    /// ONLY after verification succeeds (ADR-0010 D2). Invalid attempts do not burn a valid session
+    /// until `MAX_QR_FAILED_ATTEMPTS` is reached.
     pub fn consume_and_verify_qr_token(
         &self,
         host_fp: &str,
@@ -176,37 +230,84 @@ impl PairingSessionManager {
         proof_hex: &str,
     ) -> Result<(), CoreError> {
         self.with_state(|st| {
-            let Some(mut session) = st.active_qr.take() else {
+            let Some(session) = st.active_qr.as_mut() else {
                 return Err(CoreError::new(
                     ErrorCode::Unauthorized,
                     "No active pairing QR session on this device",
                 ));
             };
-            // Always burn single-use token immediately so replay or brute-force is impossible
-            let was_consumed = session.consumed;
-            session.consumed = true;
-            if was_consumed || Utc::now() > session.expires_at {
+            if session.consumed || Utc::now() > session.expires_at {
+                st.active_qr = None;
                 return Err(CoreError::new(
                     ErrorCode::Unauthorized,
                     "Pairing QR code has expired or was already used",
                 ));
             }
             if !verify_pairing_v2_proof(&session.token_b64, host_fp, scanner_fp, proof_hex) {
+                session.failed_attempts = session.failed_attempts.saturating_add(1);
+                if session.failed_attempts >= MAX_QR_FAILED_ATTEMPTS {
+                    st.active_qr = None;
+                }
                 return Err(CoreError::new(
                     ErrorCode::Unauthorized,
                     "Invalid pairing proof",
                 ));
             }
+            session.consumed = true;
+            st.active_qr = None;
             Ok(())
         })
     }
 
-    pub fn register_pending_request(&self, req: PendingPairingRequest) -> PendingPairingRequest {
+    pub fn register_pending_request(
+        &self,
+        mut req: PendingPairingRequest,
+    ) -> Result<PendingPairingRequest, CoreError> {
         self.with_state(|st| {
             let now = Utc::now();
             st.pending_requests.retain(|_, v| v.expires_at > now);
-            st.pending_requests.insert(req.request_id.clone(), req.clone());
-            req
+
+            // Deduplicate: a peer may hold at most 1 active Pending slot per certificate fingerprint.
+            st.pending_requests.retain(|_, v| {
+                !(v.status == PendingPairingStatus::Pending
+                    && v.peer_cert_fingerprint_blake3
+                        .eq_ignore_ascii_case(&req.peer_cert_fingerprint_blake3))
+            });
+
+            let active_pending = st
+                .pending_requests
+                .values()
+                .filter(|v| v.status == PendingPairingStatus::Pending)
+                .count();
+            if active_pending >= MAX_PENDING_PAIRING_REQUESTS {
+                return Err(CoreError::new(
+                    ErrorCode::ValidationError,
+                    "Too many pending pairing requests; please approve or decline existing requests first",
+                ));
+            }
+
+            // Cap total map size (including recently approved/rejected entries) to prevent unbounded growth.
+            while st.pending_requests.len() >= MAX_TOTAL_PAIRING_RECORDS {
+                let oldest_non_pending = st
+                    .pending_requests
+                    .iter()
+                    .filter(|(_, v)| v.status != PendingPairingStatus::Pending)
+                    .min_by_key(|(_, v)| v.created_at)
+                    .map(|(k, _)| k.clone());
+                if let Some(k) = oldest_non_pending {
+                    st.pending_requests.remove(&k);
+                } else {
+                    break;
+                }
+            }
+
+            let max_expiry = now + ChronoDuration::seconds(PENDING_PAIRING_TTL_SECS);
+            if req.expires_at > max_expiry {
+                req.expires_at = max_expiry;
+            }
+            st.pending_requests
+                .insert(req.request_id.clone(), req.clone());
+            Ok(req)
         })
     }
 
@@ -237,6 +338,32 @@ impl PairingSessionManager {
             }
             Some(req.status)
         })
+    }
+
+    /// Returns the pairing request status only if `peer_fp` matches the certificate fingerprint
+    /// of the peer that initiated the request (ADR-0010 D2).
+    pub fn get_request_status_for_peer(
+        &self,
+        request_id: &str,
+        peer_fp: &str,
+    ) -> Option<PendingPairingStatus> {
+        self.with_state(|st| {
+            let req = st.pending_requests.get_mut(request_id)?;
+            if !req
+                .peer_cert_fingerprint_blake3
+                .eq_ignore_ascii_case(peer_fp)
+            {
+                return None;
+            }
+            if req.status == PendingPairingStatus::Pending && req.expires_at <= Utc::now() {
+                req.status = PendingPairingStatus::Expired;
+            }
+            Some(req.status)
+        })
+    }
+
+    pub fn get_pending_request(&self, request_id: &str) -> Option<PendingPairingRequest> {
+        self.with_state(|st| st.pending_requests.get(request_id).cloned())
     }
 
     pub fn mark_approved(&self, request_id: &str) -> Result<PendingPairingRequest, CoreError> {
@@ -608,7 +735,7 @@ impl IdentityManager {
         }
     }
 
-    /// Explicitly pairs a peer after verifying the out-of-band BLAKE3 certificate fingerprint (Section 10).
+    /// Explicitly pairs a peer after verifying the out-of-band BLAKE3 certificate fingerprint (Section 10, ADR-0010 D1).
     pub async fn approve_and_pair_peer(
         &self,
         offer: &PairingOffer,
@@ -623,6 +750,30 @@ impl IdentityManager {
                 ErrorCode::Unauthorized,
                 "Peer certificate fingerprint does not match out-of-band verification fingerprint",
             ));
+        }
+        if let Ok(Some(local)) = self
+            .store
+            .get_node_setting::<NodeIdentityMetadata>(SETTING_KEY_NODE_IDENTITY)
+            .await
+        {
+            if local.device_id == offer.device_id {
+                return Err(CoreError::new(
+                    ErrorCode::ValidationError,
+                    "Cannot pair a device claiming this device's own ID",
+                ));
+            }
+        }
+        if let Some(existing) = self.store.get_trusted_peer(&offer.device_id).await? {
+            if !existing.revoked
+                && !existing
+                    .cert_fingerprint_blake3
+                    .eq_ignore_ascii_case(&computed_fp)
+            {
+                return Err(CoreError::new(
+                    ErrorCode::Unauthorized,
+                    "A trusted device with this ID already exists using a different security key. Remove the existing device first before pairing again.",
+                ));
+            }
         }
 
         let record = TrustedPeerRecord {
@@ -1093,6 +1244,11 @@ impl ClientCertVerifier for AnyKeyPossessionClientVerifier {
         if end_entity.as_ref().is_empty() {
             return Err(TlsError::General("Empty client certificate".to_string()));
         }
+        if end_entity.as_ref().len() > MAX_PAIRING_CERT_DER_BYTES {
+            return Err(TlsError::General(
+                "Client certificate exceeds maximum allowed size".to_string(),
+            ));
+        }
         Ok(ClientCertVerified::assertion())
     }
 
@@ -1147,6 +1303,11 @@ impl ServerCertVerifier for EphemeralPairingServerVerifier {
     ) -> Result<ServerCertVerified, TlsError> {
         if end_entity.as_ref().is_empty() {
             return Err(TlsError::General("Empty server certificate".to_string()));
+        }
+        if end_entity.as_ref().len() > MAX_PAIRING_CERT_DER_BYTES {
+            return Err(TlsError::General(
+                "Server certificate exceeds maximum allowed size".to_string(),
+            ));
         }
         Ok(ServerCertVerified::assertion())
     }

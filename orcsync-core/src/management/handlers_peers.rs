@@ -3,9 +3,9 @@ use super::{
     OrcsyncAgent, PeerDirectCredentialsSummary, OBSERVATION_LIMITATION_DISCLOSURE,
 };
 use crate::discovery::{
-    is_wifi_direct_ipv4, run_bounded_lan_discovery_burst_with_ephemeral,
-    send_unicast_discovery_beacon, spawn_lan_discovery_responder_with_ephemeral,
-    DiscoveryRunSummary, ORCSYNC_DISCOVERY_PORT,
+    is_wifi_direct_ipv4, run_bounded_lan_discovery_burst_verified, send_unicast_discovery_beacon,
+    spawn_lan_discovery_responder_verified, DiscoveryRunSummary, TrustedEndpointVerifier,
+    ORCSYNC_DISCOVERY_PORT,
 };
 use crate::domain::{CoreError, DeviceId, ErrorCode, TargetPlatform};
 use crate::identity::{
@@ -141,7 +141,47 @@ fn generate_direct_link_credentials() -> LocalDirectLinkCredentialsRecord {
     LocalDirectLinkCredentialsRecord { ssid, passphrase }
 }
 
+struct AgentMtlsEndpointVerifier {
+    identity_mgr: std::sync::Arc<crate::identity::IdentityManager>,
+    identity: std::sync::Arc<tokio::sync::RwLock<crate::identity::DeviceIdentity>>,
+    transfer: std::sync::Arc<crate::transfer::TransferEngine>,
+}
+
+#[async_trait::async_trait]
+impl TrustedEndpointVerifier for AgentMtlsEndpointVerifier {
+    async fn verify_peer_endpoint(
+        &self,
+        peer_device_id: &DeviceId,
+        candidate_addr: SocketAddr,
+    ) -> bool {
+        let local_id = self.identity.read().await.clone();
+        matches!(
+            self.transfer
+                .send_peer_request_with_timeout(
+                    &self.identity_mgr,
+                    &local_id,
+                    peer_device_id,
+                    candidate_addr,
+                    &PeerRequest::Ping,
+                    Duration::from_secs(2),
+                )
+                .await,
+            Ok(PeerResponse::Pong { device_id, .. }) if device_id == *peer_device_id
+        )
+    }
+}
+
 impl OrcsyncAgent {
+    /// Returns a pinned-mTLS verifier used by UDP discovery before updating any trusted peer's
+    /// persisted or ephemeral socket address (ADR-0010 D4).
+    pub fn endpoint_verifier(&self) -> std::sync::Arc<dyn TrustedEndpointVerifier> {
+        std::sync::Arc::new(AgentMtlsEndpointVerifier {
+            identity_mgr: self.identity_mgr.clone(),
+            identity: self.identity.clone(),
+            transfer: self.transfer.clone(),
+        })
+    }
+
     pub(crate) async fn run_lan_discovery_burst_internal(
         &self,
         timeout_ms: u64,
@@ -151,7 +191,8 @@ impl OrcsyncAgent {
         let local_info = self.local_discovery_info().await.ok_or_else(|| {
             CoreError::new(ErrorCode::InternalFailure, "Local device identity unavailable")
         })?;
-        let mut summary = run_bounded_lan_discovery_burst_with_ephemeral(
+        let verifier = self.endpoint_verifier();
+        let mut summary = run_bounded_lan_discovery_burst_verified(
             discovery_port,
             dur,
             local_info,
@@ -159,6 +200,7 @@ impl OrcsyncAgent {
             &self.discovery,
             &self.log_buffer,
             Some(&self.ephemeral_peer_endpoints),
+            Some(verifier.as_ref()),
             &[],
         )
         .await?;
@@ -265,6 +307,22 @@ impl OrcsyncAgent {
                 Ok(ManagementResponse::PendingPairingRequests { items })
             }
             ManagementRequest::ApprovePendingPairing { request_id } => {
+                // Pre-check peer identity immutability before transitioning request state (ADR-0010 D1).
+                if let Some(peek) = self.pairing_sessions.get_pending_request(&request_id) {
+                    if let Some(existing) = self.store.get_trusted_peer(&peek.peer_device_id).await? {
+                        if !existing.revoked
+                            && !existing
+                                .cert_fingerprint_blake3
+                                .eq_ignore_ascii_case(&peek.peer_cert_fingerprint_blake3)
+                        {
+                            let _ = self.pairing_sessions.mark_rejected(&request_id);
+                            return Err(CoreError::new(
+                                ErrorCode::Unauthorized,
+                                "A trusted device with this ID already exists using a different security key. Remove the existing device first before pairing again.",
+                            ));
+                        }
+                    }
+                }
                 let pending = self.pairing_sessions.mark_approved(&request_id)?;
                 let (persisted_ep, ephemeral_ep) = self
                     .split_persisted_and_ephemeral_endpoint(
@@ -321,6 +379,24 @@ impl OrcsyncAgent {
                     )
                 })?;
                 let local_id = self.identity.read().await.clone();
+                if offer.device_id == local_id.metadata.device_id {
+                    return Err(CoreError::new(
+                        ErrorCode::ValidationError,
+                        "Cannot pair this device with itself",
+                    ));
+                }
+                if let Some(existing) = self.store.get_trusted_peer(&offer.device_id).await? {
+                    if !existing.revoked
+                        && !existing
+                            .cert_fingerprint_blake3
+                            .eq_ignore_ascii_case(&offer.cert_fingerprint_blake3)
+                    {
+                        return Err(CoreError::new(
+                            ErrorCode::Unauthorized,
+                            "A trusted device with this ID already exists using a different security key. Remove the existing device first before pairing again.",
+                        ));
+                    }
+                }
                 let proof_hex = compute_pairing_v2_proof(
                     &offer.pairing_token,
                     &offer.cert_fingerprint_blake3,
@@ -350,6 +426,14 @@ impl OrcsyncAgent {
                         host_device_id,
                         host_display_name,
                     } => {
+                        if host_device_id != offer.device_id
+                            || !host_fp.eq_ignore_ascii_case(&offer.cert_fingerprint_blake3)
+                        {
+                            return Err(CoreError::new(
+                                ErrorCode::Unauthorized,
+                                "Remote device identity does not match the scanned QR offer",
+                            ));
+                        }
                         let already_trusted = request_id == "already_trusted";
                         Ok(ManagementResponse::OutboundPairingInitiated {
                             request_id,
@@ -399,6 +483,24 @@ impl OrcsyncAgent {
                         host_device_id,
                         host_display_name,
                     } => {
+                        if host_device_id == local_id.metadata.device_id {
+                            return Err(CoreError::new(
+                                ErrorCode::Unauthorized,
+                                "Remote device claimed this device's own ID",
+                            ));
+                        }
+                        if let Some(existing) = self.store.get_trusted_peer(&host_device_id).await? {
+                            if !existing.revoked
+                                && !existing
+                                    .cert_fingerprint_blake3
+                                    .eq_ignore_ascii_case(&host_fp)
+                            {
+                                return Err(CoreError::new(
+                                    ErrorCode::Unauthorized,
+                                    "A trusted device with this ID already exists using a different security key. Remove the existing device first before pairing again.",
+                                ));
+                            }
+                        }
                         let expected_sas =
                             compute_sas_code(&local_id.metadata.cert_fingerprint_blake3, &host_fp);
                         if sas_code != expected_sas {
@@ -686,13 +788,15 @@ impl OrcsyncAgent {
                         let disc_clone = self.discovery.clone();
                         let log_clone = self.log_buffer.clone();
                         let eph_clone = self.ephemeral_peer_endpoints.clone();
+                        let verifier = self.endpoint_verifier();
                         let local_info_static = self.local_discovery_info().await;
-                        let _ = spawn_lan_discovery_responder_with_ephemeral(
+                        let _ = spawn_lan_discovery_responder_verified(
                             port,
                             store_clone,
                             disc_clone,
                             log_clone,
                             Some(eph_clone),
+                            Some(verifier),
                             move || {
                                 let info = local_info_static.clone();
                                 async move { info }

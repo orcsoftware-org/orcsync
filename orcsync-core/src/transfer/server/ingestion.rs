@@ -294,17 +294,29 @@ impl PeerTargetServer {
             } else {
                 (remaining as usize).min(session.stream_buf.len())
             };
-            let n = match stream.read(&mut session.stream_buf[..max_read]).await {
-                Ok(0) => {
+            let read_res = tokio::time::timeout(
+                std::time::Duration::from_secs(60),
+                stream.read(&mut session.stream_buf[..max_read]),
+            )
+            .await;
+            let n = match read_res {
+                Ok(Ok(0)) => {
                     stream_err = Some(CoreError::new(
                         ErrorCode::PeerUnavailable,
                         "Source closed connection mid-stream",
                     ));
                     break;
                 }
-                Ok(n) => n,
-                Err(e) => {
+                Ok(Ok(n)) => n,
+                Ok(Err(e)) => {
                     stream_err = Some(CoreError::from(e));
+                    break;
+                }
+                Err(_) => {
+                    stream_err = Some(CoreError::new(
+                        ErrorCode::PeerUnavailable,
+                        "Timed out waiting for stream data from peer",
+                    ));
                     break;
                 }
             };

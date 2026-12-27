@@ -173,6 +173,9 @@ pub trait DiscoveryAdapter: Send + Sync {
         -> Result<Option<PeerDiscoveryBeacon>, CoreError>;
 }
 
+const MAX_DISCOVERED_PEERS: usize = 128;
+const DISCOVERED_PEER_TTL_SECS: i64 = 300;
+
 #[derive(Default)]
 pub struct LanAndManualDiscoveryAdapter {
     peers: RwLock<BTreeMap<DeviceId, PeerDiscoveryBeacon>>,
@@ -193,10 +196,25 @@ impl DiscoveryAdapter for LanAndManualDiscoveryAdapter {
     }
 
     async fn register_manual_peer(&self, beacon: PeerDiscoveryBeacon) -> Result<(), CoreError> {
-        self.peers
-            .write()
-            .await
-            .insert(beacon.device_id.clone(), beacon);
+        if beacon.display_name.chars().count() > 128
+            || beacon.cert_fingerprint_blake3.len() > 128
+            || beacon.endpoint_addr.len() > 128
+        {
+            return Ok(());
+        }
+        let mut map = self.peers.write().await;
+        let cutoff = chrono::Utc::now() - chrono::Duration::seconds(DISCOVERED_PEER_TTL_SECS);
+        map.retain(|_, v| v.observed_at >= cutoff);
+        if !map.contains_key(&beacon.device_id) && map.len() >= MAX_DISCOVERED_PEERS {
+            if let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, v)| v.observed_at)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
+        }
+        map.insert(beacon.device_id.clone(), beacon);
         Ok(())
     }
 

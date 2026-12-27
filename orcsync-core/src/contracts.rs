@@ -204,6 +204,14 @@ impl ContractManager {
             ));
         }
         if let Some(existing) = self.store.get_contract(&proposal.contract_id).await? {
+            if existing.source_device_id != proposal.source_device_id
+                || existing.target_device_id != proposal.target_device_id
+            {
+                return Err(CoreError::new(
+                    ErrorCode::Unauthorized,
+                    "Contract ID already belongs to a different peer",
+                ));
+            }
             if matches!(
                 existing.state,
                 ContractState::Revoked | ContractState::Rejected | ContractState::Completed

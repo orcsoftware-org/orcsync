@@ -15,16 +15,28 @@ use crate::management::{CoreEventPayload, EventHub};
 use crate::migration::MigrationCoordinator;
 use crate::persistence::PersistenceStore;
 use crate::platform::CancellationFlag;
-use crate::protocol::{read_frame, write_frame, PeerRequest, PeerResponse};
+use crate::protocol::{read_frame_with_timeout, write_frame, PeerRequest, PeerResponse};
 use crate::scheduler::{PeerReachabilityTracker, SchedulerState};
 use chrono::Utc;
 use ingestion::IngestionSessionState;
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, Semaphore};
 use tokio_rustls::TlsAcceptor;
+
+/// Maximum concurrent inbound TCP connections accepted by `PeerTargetServer` (ADR-0010 D3).
+const MAX_CONCURRENT_PEER_CONNECTIONS: usize = 32;
+/// Maximum concurrent untrusted pairing connections (ADR-0010 D3).
+const MAX_CONCURRENT_UNTRUSTED_PAIRING: usize = 6;
+/// Idle read timeout for frames on authenticated peer connections (ADR-0010 D3).
+const TRUSTED_FRAME_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Per-IP rate limit for untrusted pairing submissions (`PairV2Submit` / `PairV2SasHello`).
+const UNTRUSTED_PAIRING_MAX_PER_WINDOW: usize = 10;
+const UNTRUSTED_PAIRING_RATE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_TRACKED_RATE_LIMIT_IPS: usize = 256;
 
 /// Outcome of handling a single authenticated peer frame.
 pub(super) enum FrameAction {
@@ -51,6 +63,9 @@ pub struct PeerTargetServer {
     event_hub: Option<Arc<EventHub>>,
     reachability_tracker: Option<Arc<PeerReachabilityTracker>>,
     pub(super) scheduler_state: Option<Arc<SchedulerState>>,
+    connection_semaphore: Arc<Semaphore>,
+    pub(super) untrusted_pairing_semaphore: Arc<Semaphore>,
+    untrusted_ip_rate_limiter: Arc<Mutex<HashMap<IpAddr, VecDeque<Instant>>>>,
 }
 
 impl PeerTargetServer {
@@ -78,7 +93,46 @@ impl PeerTargetServer {
             event_hub: None,
             reachability_tracker: None,
             scheduler_state: None,
+            connection_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PEER_CONNECTIONS)),
+            untrusted_pairing_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_UNTRUSTED_PAIRING)),
+            untrusted_ip_rate_limiter: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    pub(super) fn check_untrusted_pairing_rate_limit(&self, ip: IpAddr) -> bool {
+        let now = Instant::now();
+        let mut map = self
+            .untrusted_ip_rate_limiter
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if map.len() >= MAX_TRACKED_RATE_LIMIT_IPS {
+            map.retain(|_, times| {
+                while let Some(front) = times.front() {
+                    if now.duration_since(*front) > UNTRUSTED_PAIRING_RATE_WINDOW {
+                        times.pop_front();
+                    } else {
+                        break;
+                    }
+                }
+                !times.is_empty()
+            });
+            if map.len() >= MAX_TRACKED_RATE_LIMIT_IPS && !map.contains_key(&ip) {
+                return false;
+            }
+        }
+        let entries = map.entry(ip).or_default();
+        while let Some(front) = entries.front() {
+            if now.duration_since(*front) > UNTRUSTED_PAIRING_RATE_WINDOW {
+                entries.pop_front();
+            } else {
+                break;
+            }
+        }
+        if entries.len() >= UNTRUSTED_PAIRING_MAX_PER_WINDOW {
+            return false;
+        }
+        entries.push_back(now);
+        true
     }
 
     pub fn with_event_hub(mut self, event_hub: Arc<EventHub>) -> Self {
@@ -191,10 +245,16 @@ impl PeerTargetServer {
                 let Ok((tcp, peer_addr)) = accept_res else {
                     continue;
                 };
+                let Ok(conn_permit) = server.connection_semaphore.clone().try_acquire_owned()
+                else {
+                    drop(tcp);
+                    continue;
+                };
                 configure_tcp_socket_keepalive(&tcp);
                 let srv = server.clone();
                 let id_fallback = identity_clone.clone();
                 tokio::spawn(async move {
+                    let _permit = conn_permit;
                     let id_for_conn = if let Some(ref lock) = srv.shared_identity {
                         lock.read().await.clone()
                     } else {
@@ -285,7 +345,10 @@ impl PeerTargetServer {
 
         let mut session = IngestionSessionState::new();
 
-        while let Some(req) = read_frame::<_, PeerRequest>(&mut stream).await? {
+        while let Some(req) =
+            read_frame_with_timeout::<_, PeerRequest>(&mut stream, TRUSTED_FRAME_IDLE_TIMEOUT)
+                .await?
+        {
             // Re-verify peer trust on every request in case trust was revoked mid-session (Section 13)
             let fresh_peer = self
                 .store
@@ -449,7 +512,7 @@ impl PeerTargetServer {
                     .await?
                 }
                 PeerRequest::PairV2PollStatus { request_id } => {
-                    self.handle_trusted_pair_v2_poll(&mut stream, request_id)
+                    self.handle_trusted_pair_v2_poll(&mut stream, request_id, &peer_fp)
                         .await?;
                     FrameAction::Continue
                 }

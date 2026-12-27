@@ -256,12 +256,19 @@ where
     Ok(())
 }
 
-/// Reads a length-prefixed JSON protocol frame, rejecting oversized or malformed payloads.
-pub async fn read_frame<R, T>(reader: &mut R) -> Result<Option<T>, CoreError>
+/// Maximum serialized frame size permitted on untrusted pairing connections (ADR-0010 D3).
+pub const MAX_PAIRING_FRAME_BYTES: usize = 64 * 1024;
+
+/// Reads a length-prefixed JSON protocol frame with an explicit maximum byte cap.
+pub async fn read_frame_bounded<R, T>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<T>, CoreError>
 where
     R: AsyncRead + Unpin,
     T: for<'de> Deserialize<'de>,
 {
+    let cap = max_bytes.min(MAX_PROTOCOL_FRAME_BYTES);
     let mut len_buf = [0u8; 4];
     match reader.read_exact(&mut len_buf).await {
         Ok(_) => {}
@@ -269,7 +276,7 @@ where
         Err(e) => return Err(CoreError::from(e)),
     }
     let len = u32::from_be_bytes(len_buf) as usize;
-    if len == 0 || len > MAX_PROTOCOL_FRAME_BYTES {
+    if len == 0 || len > cap {
         return Err(CoreError::new(
             ErrorCode::ValidationError,
             format!("Malformed or oversized protocol frame length: {len}"),
@@ -284,6 +291,35 @@ where
         )
     })?;
     Ok(Some(parsed))
+}
+
+/// Reads a length-prefixed JSON protocol frame, rejecting oversized or malformed payloads.
+pub async fn read_frame<R, T>(reader: &mut R) -> Result<Option<T>, CoreError>
+where
+    R: AsyncRead + Unpin,
+    T: for<'de> Deserialize<'de>,
+{
+    read_frame_bounded(reader, MAX_PROTOCOL_FRAME_BYTES).await
+}
+
+/// Reads a bounded length-prefixed JSON protocol frame within `timeout`.
+pub async fn read_frame_bounded_with_timeout<R, T>(
+    reader: &mut R,
+    max_bytes: usize,
+    timeout: std::time::Duration,
+) -> Result<Option<T>, CoreError>
+where
+    R: AsyncRead + Unpin,
+    T: for<'de> Deserialize<'de>,
+{
+    tokio::time::timeout(timeout, read_frame_bounded(reader, max_bytes))
+        .await
+        .map_err(|_| {
+            CoreError::new(
+                ErrorCode::PeerUnavailable,
+                "Timed out reading protocol frame from peer",
+            )
+        })?
 }
 
 /// Writes a length-prefixed JSON protocol frame bounded by `timeout`.

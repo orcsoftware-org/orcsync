@@ -119,17 +119,21 @@ fn parse_jpeg_exif(
             break;
         }
         let seg_len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
-        if seg_len < 2 || pos + seg_len > data.len() {
+        let Some(seg_end) = pos.checked_add(seg_len) else {
+            warnings.push("JPEG segment length overflow".to_string());
+            break;
+        };
+        if seg_len < 2 || seg_end > data.len() {
             warnings.push("Invalid or truncated JPEG segment payload".to_string());
             break;
         }
-        let payload = &data[pos + 2..pos + seg_len];
+        let payload = &data[pos + 2..seg_end];
         if marker == 0xE1 && payload.starts_with(b"Exif\0\0") {
             let tiff = &payload[6..];
             parse_tiff_exif(tiff, fields, warnings)?;
             break;
         }
-        pos += seg_len;
+        pos = seg_end;
     }
     Ok(())
 }
@@ -246,8 +250,18 @@ fn parse_ifd_entries(
     };
     let bounded_count = (count as usize).min(MAX_IFD_ENTRIES);
     for i in 0..bounded_count {
-        let entry_pos = offset + 2 + i * 12;
-        if entry_pos + 12 > tiff.len() {
+        let Some(entry_pos) = offset
+            .checked_add(2)
+            .and_then(|v| i.checked_mul(12).and_then(|o| v.checked_add(o)))
+        else {
+            warnings.push("EXIF IFD entry offset overflow".to_string());
+            break;
+        };
+        let Some(entry_end) = entry_pos.checked_add(12) else {
+            warnings.push("EXIF IFD entry end overflow".to_string());
+            break;
+        };
+        if entry_end > tiff.len() {
             warnings.push("Truncated EXIF IFD entry".to_string());
             break;
         }
@@ -274,14 +288,15 @@ fn parse_ifd_entries(
         if field_type == 2 {
             let len = (num_values as usize).min(128);
             let bytes_slice = if len <= 4 {
-                Some(&tiff[entry_pos + 8..entry_pos + 8 + len])
+                tiff.get(entry_pos + 8..entry_pos + 8 + len)
             } else {
                 let start = val_offset as usize;
-                if start.saturating_add(len) <= tiff.len() {
-                    Some(&tiff[start..start + len])
-                } else {
-                    warnings.push("Out-of-bounds EXIF ASCII value offset".to_string());
-                    None
+                match start.checked_add(len).filter(|&end| end <= tiff.len()) {
+                    Some(end) => Some(&tiff[start..end]),
+                    None => {
+                        warnings.push("Out-of-bounds EXIF ASCII value offset".to_string());
+                        None
+                    }
                 }
             };
             if let Some(raw_bytes) = bytes_slice {
@@ -304,7 +319,8 @@ fn parse_ifd_entries(
 fn parse_exif_datetime(raw_dt: &str, raw_offset: Option<&str>) -> Option<PreservedTimestamp> {
     // EXIF format is typically "YYYY:MM:DD HH:MM:SS" or ISO "YYYY-MM-DD HH:MM:SS"
     let cleaned = raw_dt.trim_matches('\0').trim();
-    if cleaned.len() < 19 {
+    // Guard against non-ASCII / UTF-8 replacement chars before byte-index slicing (ADR-0010 D6).
+    if cleaned.len() < 19 || !cleaned.is_ascii() {
         return None;
     }
     let date_part = &cleaned[0..10].replace(':', "-");
@@ -395,15 +411,18 @@ fn parse_isobmff_boxes(
         let size =
             u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
         let box_type = &data[pos + 4..pos + 8];
-        if size < 8 || pos + size > data.len() {
+        let Some(box_end) = pos.checked_add(size) else {
+            break;
+        };
+        if size < 8 || box_end > data.len() {
             break;
         }
-        let payload = &data[pos + 8..pos + size];
+        let payload = &data[pos + 8..box_end];
         if box_type == b"moov" {
             parse_moov_children(payload, fields, warnings)?;
             break;
         }
-        pos += size;
+        pos = box_end;
     }
     Ok(())
 }
@@ -418,11 +437,15 @@ fn parse_moov_children(
         let size =
             u32::from_be_bytes([moov[pos], moov[pos + 1], moov[pos + 2], moov[pos + 3]]) as usize;
         let box_type = &moov[pos + 4..pos + 8];
-        if size < 8 || pos + size > moov.len() {
+        let Some(box_end) = pos.checked_add(size) else {
+            warnings.push("Box size overflow inside moov".to_string());
+            break;
+        };
+        if size < 8 || box_end > moov.len() {
             warnings.push("Truncated box inside moov".to_string());
             break;
         }
-        let payload = &moov[pos + 8..pos + size];
+        let payload = &moov[pos + 8..box_end];
         if box_type == b"mvhd" && payload.len() >= 16 {
             let version = payload[0];
             let creation_secs = if version == 0 {
@@ -457,13 +480,14 @@ fn parse_moov_children(
             }
             break;
         }
-        pos += size;
+        pos = box_end;
     }
     Ok(())
 }
 
 fn read_u16(buf: &[u8], offset: usize, le: bool) -> Option<u16> {
-    let slice = buf.get(offset..offset + 2)?;
+    let end = offset.checked_add(2)?;
+    let slice = buf.get(offset..end)?;
     Some(if le {
         u16::from_le_bytes([slice[0], slice[1]])
     } else {
@@ -472,7 +496,8 @@ fn read_u16(buf: &[u8], offset: usize, le: bool) -> Option<u16> {
 }
 
 fn read_u32(buf: &[u8], offset: usize, le: bool) -> Option<u32> {
-    let slice = buf.get(offset..offset + 4)?;
+    let end = offset.checked_add(4)?;
+    let slice = buf.get(offset..end)?;
     Some(if le {
         u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]])
     } else {

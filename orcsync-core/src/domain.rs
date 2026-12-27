@@ -8,10 +8,22 @@ use uuid::Uuid;
 
 macro_rules! define_id {
     ($name:ident, $prefix:literal) => {
-        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
         #[cfg_attr(feature = "contract-schema", derive(schemars::JsonSchema))]
         #[serde(transparent)]
         pub struct $name(pub String);
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                let raw = String::deserialize(deserializer)?;
+                validate_identifier(&raw, stringify!($name))
+                    .map_err(serde::de::Error::custom)?;
+                Ok(Self(raw))
+            }
+        }
 
         impl $name {
             pub fn generate() -> Self {
@@ -52,7 +64,7 @@ pub fn validate_identifier(value: &str, kind: &str) -> Result<(), CoreError> {
     }
     if !value
         .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.'))
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
     {
         return Err(CoreError::new(
             ErrorCode::ValidationError,

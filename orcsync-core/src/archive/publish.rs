@@ -43,7 +43,13 @@ impl ArchiveManager {
             return Ok((target_adapter, st, None));
         }
 
-        if offset.saturating_add(incoming_len) > st.byte_len {
+        let end_offset = offset.checked_add(incoming_len).ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::ValidationError,
+                "Streamed byte offset overflows 64-bit bounds",
+            )
+        })?;
+        if end_offset > st.byte_len {
             return Err(CoreError::new(
                 ErrorCode::ValidationError,
                 "Streamed bytes exceed declared delivery byte_len",
@@ -104,7 +110,13 @@ impl ArchiveManager {
         if st.publication_state == PublicationState::Committed {
             return Ok(st.byte_len);
         }
-        if offset + (bytes.len() as u64) > st.byte_len {
+        let end_offset = offset.checked_add(bytes.len() as u64).ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::ValidationError,
+                "Chunk byte offset overflows 64-bit bounds",
+            )
+        })?;
+        if end_offset > st.byte_len {
             return Err(CoreError::new(
                 ErrorCode::ValidationError,
                 "Chunk exceeds declared delivery byte_len",

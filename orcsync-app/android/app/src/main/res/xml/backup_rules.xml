@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR-0010 D7: Exclude all app files and SQLite databases from legacy Android Auto Backup
+     so mTLS private keys and Direct Link credentials are never uploaded to cloud backups. -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>

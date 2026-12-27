@@ -101,6 +101,44 @@ impl LocalFilesystemTargetAdapter {
         }
         Ok(full)
     }
+
+    /// Walks every existing path component from `self.root` down through `routed_relative_path`
+    /// using `symlink_metadata`, rejecting any symbolic link so received files can never escape
+    /// the destination folder (ADR-0010 D6).
+    async fn ensure_no_symlink_components(&self, routed_relative_path: &str) -> Result<(), CoreError> {
+        if let Ok(root_meta) = tokio::fs::symlink_metadata(&self.root).await {
+            if root_meta.file_type().is_symlink() {
+                return Err(CoreError::new(
+                    ErrorCode::ValidationError,
+                    "Destination root cannot be a symbolic link",
+                ));
+            }
+        }
+        let mut cursor = self.root.clone();
+        let segments: Vec<&str> = routed_relative_path.split('/').collect();
+        for (idx, seg) in segments.iter().enumerate() {
+            cursor.push(seg);
+            match tokio::fs::symlink_metadata(&cursor).await {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() {
+                        return Err(CoreError::new(
+                            ErrorCode::ValidationError,
+                            "Destination path contains a symbolic link and cannot be used to save received files",
+                        ));
+                    }
+                    if idx + 1 < segments.len() && !meta.is_dir() {
+                        return Err(CoreError::new(
+                            ErrorCode::Conflict,
+                            "Destination parent path component is not a directory",
+                        ));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(CoreError::from(e)),
+            }
+        }
+        Ok(())
+    }
 }
 
 pub async fn sync_directory_if_supported(dir: &Path) -> Result<(), CoreError> {
@@ -713,6 +751,8 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
             ));
         }
         let final_path = self.resolve_publish_path(routed_relative_path)?;
+        self.ensure_no_symlink_components(routed_relative_path)
+            .await?;
         let parent_dir = final_path.parent().ok_or_else(|| {
             CoreError::new(
                 ErrorCode::ValidationError,
@@ -720,9 +760,18 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
             )
         })?;
         tokio::fs::create_dir_all(parent_dir).await?;
+        // Re-verify after create_dir_all in case a symlink raced into existence.
+        self.ensure_no_symlink_components(routed_relative_path)
+            .await?;
 
-        // Check if destination already exists (crash recovery or collision check).
-        if tokio::fs::metadata(&final_path).await.is_ok() {
+        // Check if destination already exists without following symlinks (ADR-0010 D6).
+        if let Ok(existing_meta) = tokio::fs::symlink_metadata(&final_path).await {
+            if existing_meta.file_type().is_symlink() {
+                return Err(CoreError::new(
+                    ErrorCode::ValidationError,
+                    "Destination path contains a symbolic link and cannot be used to save received files",
+                ));
+            }
             if self
                 .verify_published(routed_relative_path, expected_len, expected_digest)
                 .await?
@@ -788,6 +837,8 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
         durable: bool,
     ) -> Result<(), CoreError> {
         let final_path = self.resolve_publish_path(routed_relative_path)?;
+        self.ensure_no_symlink_components(routed_relative_path)
+            .await?;
         let parent_dir = final_path.parent().ok_or_else(|| {
             CoreError::new(
                 ErrorCode::ValidationError,
@@ -795,6 +846,8 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
             )
         })?;
         tokio::fs::create_dir_all(parent_dir).await?;
+        self.ensure_no_symlink_components(routed_relative_path)
+            .await?;
 
         let staging_path = self.staging_file_path(staging_id)?;
         let staged_len = tokio::fs::metadata(&staging_path).await?.len();
@@ -831,6 +884,8 @@ impl TargetAdapter for LocalFilesystemTargetAdapter {
     ) -> Result<(), CoreError> {
         let src_path = self.resolve_publish_path(src_relative_path)?;
         let dst_path = self.resolve_publish_path(dst_relative_path)?;
+        self.ensure_no_symlink_components(src_relative_path).await?;
+        self.ensure_no_symlink_components(dst_relative_path).await?;
         let outcome = try_same_fs_noreplace_link_or_move(&src_path, &dst_path, false).await?;
         match outcome {
             SameFsMoveOutcome::HardLinked => {

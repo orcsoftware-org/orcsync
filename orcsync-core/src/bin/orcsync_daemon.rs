@@ -1,5 +1,5 @@
 use orcsync_core::discovery::{
-    spawn_lan_discovery_responder_with_ephemeral, ORCSYNC_DISCOVERY_PORT,
+    spawn_lan_discovery_responder_verified, ORCSYNC_DISCOVERY_PORT,
 };
 use orcsync_core::logging::{LogBufferLayer, RuntimeLogBuffer};
 use orcsync_core::management::{LoopbackManagementServer, OrcsyncAgent};
@@ -187,12 +187,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(ORCSYNC_DISCOVERY_PORT);
     let agent_for_disc = agent.clone();
-    if let Err(err) = spawn_lan_discovery_responder_with_ephemeral(
+    if let Err(err) = spawn_lan_discovery_responder_verified(
         discovery_port,
         agent.store().clone(),
         agent.discovery().clone(),
         agent.log_buffer().clone(),
         Some(agent.ephemeral_peer_endpoints().clone()),
+        Some(agent.endpoint_verifier()),
         move || {
             let ag = agent_for_disc.clone();
             async move { ag.local_discovery_info().await }

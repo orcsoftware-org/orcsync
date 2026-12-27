@@ -246,10 +246,42 @@ class PairingInviteCodec {
     return true;
   }
 
+  static const int _maxLegacyCompressedBytes = 16 * 1024;
+  static const int _maxLegacyDecompressedBytes = 64 * 1024;
+
+  static List<int> _decodeGzipBounded(List<int> compressed) {
+    if (compressed.length > _maxLegacyCompressedBytes) {
+      throw const FormatException('Invite payload exceeds maximum allowed size');
+    }
+    final out = <int>[];
+    final sink = ByteConversionSink.withCallback((List<int> chunk) {
+      if (out.length + chunk.length > _maxLegacyDecompressedBytes) {
+        throw const FormatException(
+          'Invite payload exceeds maximum decompressed size',
+        );
+      }
+      out.addAll(chunk);
+    });
+    final decoderSink = gzip.decoder.startChunkedConversion(sink);
+    // Feed in small slices so a decompression bomb aborts before allocating large buffers.
+    const sliceSize = 256;
+    for (var i = 0; i < compressed.length; i += sliceSize) {
+      final end = (i + sliceSize < compressed.length)
+          ? i + sliceSize
+          : compressed.length;
+      decoderSink.add(compressed.sublist(i, end));
+    }
+    decoderSink.close();
+    return out;
+  }
+
   static PairingOfferDto decode(String input) {
     final trimmed = input.trim();
     if (trimmed.isEmpty) {
       throw const FormatException('Invite text is empty');
+    }
+    if (trimmed.length > _maxLegacyDecompressedBytes) {
+      throw const FormatException('Invite text exceeds maximum allowed size');
     }
 
     if (trimmed.startsWith('$scheme://')) {
@@ -261,9 +293,12 @@ class PairingInviteCodec {
       if (payload == null || payload.isEmpty) {
         throw const FormatException('Invite link is missing payload');
       }
+      if (payload.length > _maxLegacyCompressedBytes * 2) {
+        throw const FormatException('Invite link payload is too large');
+      }
       final padded = _padBase64(payload);
       final compressed = base64Url.decode(padded);
-      final jsonBytes = gzip.decode(compressed);
+      final jsonBytes = _decodeGzipBounded(compressed);
       final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
       final offer = PairingOfferDto(
         deviceId: map['i']?.toString() ?? map['device_id']?.toString() ?? '',

@@ -6,7 +6,7 @@ use super::progress::ActiveTransferTracker;
 use super::{configure_tcp_socket_keepalive, TransferEngine, TransferFaultInjection};
 use crate::archive::ArchiveManager;
 use crate::discovery::{is_wifi_direct_ipv4, EphemeralPeerEndpoints};
-use crate::domain::{CoreError, DeviceId, ErrorCode, PeerReachabilityState};
+use crate::domain::{ContractId, CoreError, DeviceId, ErrorCode, PeerReachabilityState};
 use crate::identity::{
     extract_peer_cert_fingerprint, extract_peer_cert_pem, DeviceIdentity, IdentityManager,
     PairingSessionManager,
@@ -19,7 +19,7 @@ use crate::protocol::{read_frame_with_timeout, write_frame, PeerRequest, PeerRes
 use crate::scheduler::{PeerReachabilityTracker, SchedulerState};
 use chrono::Utc;
 use ingestion::IngestionSessionState;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -66,6 +66,7 @@ pub struct PeerTargetServer {
     connection_semaphore: Arc<Semaphore>,
     pub(super) untrusted_pairing_semaphore: Arc<Semaphore>,
     untrusted_ip_rate_limiter: Arc<Mutex<HashMap<IpAddr, VecDeque<Instant>>>>,
+    pub(super) active_refresh_contracts: Arc<Mutex<HashSet<ContractId>>>,
 }
 
 impl PeerTargetServer {
@@ -96,6 +97,7 @@ impl PeerTargetServer {
             connection_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PEER_CONNECTIONS)),
             untrusted_pairing_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_UNTRUSTED_PAIRING)),
             untrusted_ip_rate_limiter: Arc::new(Mutex::new(HashMap::new())),
+            active_refresh_contracts: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 

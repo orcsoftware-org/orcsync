@@ -19,11 +19,15 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
+import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -35,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class SafBridgeServer(private val appContext: Context) {
     companion object {
+        private const val INITIAL_HEADER_TIMEOUT_MS = 5_000
         private const val IDLE_KEEP_ALIVE_TIMEOUT_MS = 30_000
     }
 
@@ -50,7 +55,14 @@ class SafBridgeServer(private val appContext: Context) {
     val address: String get() = "127.0.0.1:$port"
 
     private val running = AtomicBoolean(true)
-    private val pool: ExecutorService = Executors.newCachedThreadPool()
+    private val pool: ExecutorService = ThreadPoolExecutor(
+        2,
+        16,
+        30L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(32),
+        ThreadPoolExecutor.AbortPolicy()
+    )
     private val dirIdCache = ConcurrentHashMap<String, String>()
     private val dirCreateLock = Any()
     private val acceptThread: Thread = Thread({ acceptLoop() }, "orcsync-saf-bridge").apply {
@@ -75,7 +87,14 @@ class SafBridgeServer(private val appContext: Context) {
             } catch (_: Exception) {
                 if (!running.get()) break else continue
             }
-            pool.execute { handleClient(socket) }
+            try {
+                pool.execute { handleClient(socket) }
+            } catch (_: RejectedExecutionException) {
+                try {
+                    socket.close()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 
@@ -84,7 +103,8 @@ class SafBridgeServer(private val appContext: Context) {
             try {
                 try {
                     sock.tcpNoDelay = true
-                    sock.soTimeout = IDLE_KEEP_ALIVE_TIMEOUT_MS
+                    // Short initial header deadline prevents unauthenticated slowloris sockets (ADR-0010 D8).
+                    sock.soTimeout = INITIAL_HEADER_TIMEOUT_MS
                 } catch (_: Exception) {
                 }
                 val input = BufferedInputStream(sock.getInputStream())
@@ -129,9 +149,15 @@ class SafBridgeServer(private val appContext: Context) {
                             }
                         }
                     }
-                    if (providedToken != token) {
+                    val tokenBytes = token.toByteArray(Charsets.UTF_8)
+                    val providedBytes = providedToken?.toByteArray(Charsets.UTF_8)
+                    if (providedBytes == null || !MessageDigest.isEqual(providedBytes, tokenBytes)) {
                         writeTextResponse(response, 403, "Forbidden", "unauthorized")
                         break
+                    }
+                    try {
+                        sock.soTimeout = IDLE_KEEP_ALIVE_TIMEOUT_MS
+                    } catch (_: Exception) {
                     }
 
                     val clientWantsKeepAlive = connectionHeader

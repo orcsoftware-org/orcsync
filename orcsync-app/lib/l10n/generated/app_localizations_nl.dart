@@ -2786,10 +2786,11 @@ class AppLocalizationsNl extends AppLocalizations {
       'Voeg eerdere bestanden en activiteit toe (groter bestand)';
 
   @override
-  String get settingsExportPassphraseLabel => 'Wachtwoord (optioneel)';
+  String get settingsExportPassphraseLabel => 'Wachtwoord (verplicht)';
 
   @override
-  String get settingsExportPassphraseHint => 'Laat leeg zonder versleuteling';
+  String get settingsExportPassphraseHint =>
+      'Minimaal 8 tekens om je apparaatsleutel te versleutelen';
 
   @override
   String get settingsExportButton => 'Exporteren';

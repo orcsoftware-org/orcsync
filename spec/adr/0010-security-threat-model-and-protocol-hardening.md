@@ -1,6 +1,6 @@
 # ADR-0010: Security Threat Model, Protocol Hardening & Store-Readiness Guardrails
 
-- **Status**: Accepted
+- **Status**: Implemented (Phases 1–2)
 - **Date**: 2026-12-27
 - **Applies to**: `orcsync-core` (Protocol v2, mTLS, Pairing v2, UDP discovery, ingestion, storage, IPC, backup, logging) and `orcsync-app` (Android manifest/SAF/release build, Desktop IPC, invite codecs, Pairing & Settings UX).
 - **Wire Compatibility**: Fully compatible with Protocol v2 (`CURRENT_PROTOCOL_VERSION = 2`); no breaking wire changes for legitimate clients.

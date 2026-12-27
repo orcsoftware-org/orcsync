@@ -26,7 +26,11 @@ use std::sync::Arc;
 const BACKUP_FORMAT_VERSION: u32 = 1;
 const BACKUP_AAD: &[u8] = b"orcsync-backup-v1";
 const BACKUP_KDF_NAME: &str = "pbkdf2-hmac-sha256";
-const BACKUP_KDF_ITERATIONS: u32 = 100_000;
+/// OWASP 2023+ PBKDF2-HMAC-SHA256 work factor for new encrypted backups (ADR-0010 D9).
+/// Existing backups created with 100,000 iterations remain importable via `envelope.kdf_iterations`.
+pub const BACKUP_KDF_ITERATIONS: u32 = 600_000;
+/// Minimum required passphrase length for backup export (ADR-0010 D9).
+pub const MIN_BACKUP_PASSPHRASE_CHARS: usize = 8;
 const MAX_BACKUP_JSON_BYTES: usize = 60 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -221,29 +225,40 @@ impl OrcsyncAgent {
                 let clean_passphrase = passphrase
                     .as_deref()
                     .map(str::trim)
-                    .filter(|s| !s.is_empty());
-
-                let (encrypted, kdf, kdf_iterations, salt_b64, nonce_b64, ciphertext_b64, plain_payload) =
-                    if let Some(pass) = clean_passphrase {
-                        let payload_bytes = serde_json::to_vec(&payload).map_err(|e| {
-                            CoreError::new(
-                                ErrorCode::InternalFailure,
-                                format!("Failed to serialize backup payload: {e}"),
-                            )
-                        })?;
-                        let (salt, nonce, ct) = encrypt_payload(&payload_bytes, pass)?;
-                        (
-                            true,
-                            Some(BACKUP_KDF_NAME.to_string()),
-                            Some(BACKUP_KDF_ITERATIONS),
-                            Some(salt),
-                            Some(nonce),
-                            Some(ct),
-                            None,
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        CoreError::new(
+                            ErrorCode::ValidationError,
+                            format!(
+                                "A backup passphrase of at least {MIN_BACKUP_PASSPHRASE_CHARS} characters is required to protect your device identity key"
+                            ),
                         )
-                    } else {
-                        (false, None, None, None, None, None, Some(payload))
-                    };
+                    })?;
+                if clean_passphrase.chars().count() < MIN_BACKUP_PASSPHRASE_CHARS {
+                    return Err(CoreError::new(
+                        ErrorCode::ValidationError,
+                        format!(
+                            "Backup passphrase must be at least {MIN_BACKUP_PASSPHRASE_CHARS} characters"
+                        ),
+                    ));
+                }
+
+                let payload_bytes = serde_json::to_vec(&payload).map_err(|e| {
+                    CoreError::new(
+                        ErrorCode::InternalFailure,
+                        format!("Failed to serialize backup payload: {e}"),
+                    )
+                })?;
+                let (salt, nonce, ct) = encrypt_payload(&payload_bytes, clean_passphrase)?;
+                let (encrypted, kdf, kdf_iterations, salt_b64, nonce_b64, ciphertext_b64, plain_payload) = (
+                    true,
+                    Some(BACKUP_KDF_NAME.to_string()),
+                    Some(BACKUP_KDF_ITERATIONS),
+                    Some(salt),
+                    Some(nonce),
+                    Some(ct),
+                    None,
+                );
 
                 let envelope = BackupEnvelope {
                     format_version: BACKUP_FORMAT_VERSION,
@@ -283,18 +298,39 @@ impl OrcsyncAgent {
                             tokio::fs::create_dir_all(parent).await?;
                         }
                     }
-                    let tmp = dest.with_extension("orcsync.tmp");
-                    tokio::fs::write(&tmp, backup_json.as_bytes()).await?;
-                    #[cfg(unix)]
+                    let tmp = dest.with_extension(format!(
+                        "orcsync.tmp.{}",
+                        uuid::Uuid::new_v4().simple()
+                    ));
                     {
-                        use std::os::unix::fs::PermissionsExt;
-                        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+                        use tokio::io::AsyncWriteExt;
+                        let mut opts = tokio::fs::OpenOptions::new();
+                        opts.create_new(true).write(true);
+                        #[cfg(unix)]
+                        {
+                            opts.mode(0o600);
+                        }
+                        let mut f = opts.open(&tmp).await?;
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = std::fs::set_permissions(
+                                &tmp,
+                                std::fs::Permissions::from_mode(0o600),
+                            );
+                        }
+                        f.write_all(backup_json.as_bytes()).await?;
+                        f.flush().await?;
+                        f.sync_all().await?;
                     }
                     tokio::fs::rename(&tmp, &dest).await?;
                     #[cfg(unix)]
                     {
                         use std::os::unix::fs::PermissionsExt;
-                        let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+                        let _ = std::fs::set_permissions(
+                            &dest,
+                            std::fs::Permissions::from_mode(0o600),
+                        );
                     }
                     String::new()
                 } else {

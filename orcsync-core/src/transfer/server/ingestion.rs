@@ -17,6 +17,9 @@ use std::collections::{BTreeSet, HashMap};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+/// Maximum number of manifest offers permitted in a single `OfferManifests` RPC (ADR-0010 D5).
+pub const MAX_OFFER_MANIFESTS_PER_RPC: usize = 256;
+
 /// Per-connection mutable state for an active source-initiated ingestion session.
 pub(super) struct IngestionSessionState {
     active_session: Option<(SessionId, ContractId)>,
@@ -154,6 +157,22 @@ impl PeerTargetServer {
             )
             .await?;
             return Ok(FrameAction::Break);
+        }
+        if manifests.len() > MAX_OFFER_MANIFESTS_PER_RPC {
+            write_frame(
+                stream,
+                &PeerResponse::Error {
+                    error: CoreError::new(
+                        ErrorCode::ValidationError,
+                        format!(
+                            "OfferManifests batch size ({}) exceeds maximum ({MAX_OFFER_MANIFESTS_PER_RPC})",
+                            manifests.len()
+                        ),
+                    ),
+                },
+            )
+            .await?;
+            return Ok(FrameAction::Continue);
         }
         let mut fatal_err = None;
         for m in &manifests {

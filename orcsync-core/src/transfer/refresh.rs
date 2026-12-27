@@ -16,8 +16,11 @@ use crate::protocol::{
     RefreshItemPlanStatus, STREAM_IO_BUFFER_BYTES,
 };
 use rustls::pki_types::ServerName;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::net::SocketAddr;
+
+/// Maximum number of missing items accepted in a single `RequestContractRefresh` RPC (ADR-0010 D5).
+pub const MAX_REFRESH_ITEMS_PER_REQUEST: usize = 256;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -103,13 +106,28 @@ impl TransferEngine {
             ));
         }
 
+        if missing_items.len() > MAX_REFRESH_ITEMS_PER_REQUEST {
+            return Err(CoreError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "Refresh request item count ({}) exceeds maximum ({MAX_REFRESH_ITEMS_PER_REQUEST})",
+                    missing_items.len()
+                ),
+            ));
+        }
+
         let mut available_count = 0u64;
         let mut unavailable_on_sender_count = 0u64;
         let mut modified_on_sender_count = 0u64;
         let mut plan_items = Vec::with_capacity(missing_items.len());
         let mut prepared = Vec::new();
+        let mut seen_deliveries: HashSet<DeliveryId> = HashSet::with_capacity(missing_items.len());
 
         for item in missing_items {
+            // Deduplicate repeated original_delivery_id entries within one RPC to avoid redundant hashing (ADR-0010 D5)
+            if !seen_deliveries.insert(item.original_delivery_id.clone()) {
+                continue;
+            }
             // Verify original_delivery_id belongs to THIS exact contract
             let Some(orig_delivery) = self.store.get_delivery(&item.original_delivery_id).await?
             else {

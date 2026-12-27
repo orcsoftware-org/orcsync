@@ -117,7 +117,23 @@ void main() {
       find.byKey(const Key('export_backup_include_history_switch')),
     );
     await tester.pump();
-    await tester.tap(find.byKey(const Key('export_backup_confirm_button')));
+    // ADR-0010 D9: export button stays disabled until passphrase has >= 8 chars
+    final exportConfirmBtn =
+        find.byKey(const Key('export_backup_confirm_button'));
+    expect(tester.widget<FilledButton>(exportConfirmBtn).onPressed, isNull);
+    await tester.enterText(
+      find.byKey(const Key('export_backup_passphrase_field')),
+      'short',
+    );
+    await tester.pump();
+    expect(tester.widget<FilledButton>(exportConfirmBtn).onPressed, isNull);
+    await tester.enterText(
+      find.byKey(const Key('export_backup_passphrase_field')),
+      'strong-backup-pass',
+    );
+    await tester.pump();
+    expect(tester.widget<FilledButton>(exportConfirmBtn).onPressed, isNotNull);
+    await tester.tap(exportConfirmBtn);
     await tester.pumpAndSettle();
 
     expect(savedBackupJson, isNotNull);

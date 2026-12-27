@@ -4572,13 +4572,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsExportPassphraseLabel.
   ///
   /// In en, this message translates to:
-  /// **'Passphrase (optional)'**
+  /// **'Passphrase (required)'**
   String get settingsExportPassphraseLabel;
 
   /// No description provided for @settingsExportPassphraseHint.
   ///
   /// In en, this message translates to:
-  /// **'Leave blank for no encryption'**
+  /// **'At least 8 characters to encrypt your device key'**
   String get settingsExportPassphraseHint;
 
   /// No description provided for @settingsExportButton.

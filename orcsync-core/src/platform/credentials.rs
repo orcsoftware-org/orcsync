@@ -91,7 +91,13 @@ impl FileCredentialStore {
         })?;
         let tmp_path = self.file_path.with_extension("json.tmp");
         {
-            let mut f = tokio::fs::File::create(&tmp_path).await?;
+            let mut opts = tokio::fs::OpenOptions::new();
+            opts.create(true).write(true).truncate(true);
+            #[cfg(unix)]
+            {
+                opts.mode(0o600);
+            }
+            let mut f = opts.open(&tmp_path).await?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

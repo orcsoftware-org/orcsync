@@ -477,6 +477,44 @@ impl PeerTargetServer {
             .await?;
             return Ok(());
         };
+
+        // Serialize concurrent refresh requests per ContractId to prevent sender I/O amplification (ADR-0010 D5).
+        struct ActiveRefreshGuard {
+            set: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<ContractId>>>,
+            contract_id: ContractId,
+        }
+        impl Drop for ActiveRefreshGuard {
+            fn drop(&mut self) {
+                if let Ok(mut guard) = self.set.lock() {
+                    guard.remove(&self.contract_id);
+                }
+            }
+        }
+
+        let inserted = {
+            let mut active = self
+                .active_refresh_contracts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            active.insert(contract_id.clone())
+        };
+        if !inserted {
+            return write_frame(
+                stream,
+                &PeerResponse::Error {
+                    error: CoreError::new(
+                        ErrorCode::Conflict,
+                        "A refresh request is already in progress for this sync",
+                    ),
+                },
+            )
+            .await;
+        }
+        let refresh_guard = ActiveRefreshGuard {
+            set: self.active_refresh_contracts.clone(),
+            contract_id: contract_id.clone(),
+        };
+
         match transfer_engine
             .assess_refresh_request_as_sender(
                 authenticated_peer_id,
@@ -503,6 +541,7 @@ impl PeerTargetServer {
                         let local_id = local_identity.clone();
                         let peer_id = authenticated_peer_id.clone();
                         tokio::spawn(async move {
+                            let _guard = refresh_guard;
                             if let Err(err) = engine
                                 .run_refresh_mtls_delivery_session(
                                     &id_mgr,

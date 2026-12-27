@@ -50,7 +50,13 @@ Compressed memory of real-world bugs already solved (do not regress them!) and t
 - **Release daemon preference**: `DesktopIpcBackend` and `scripts/run-ubuntu-instance.sh` prefer `target/release/orcsync-daemon` for full streaming throughput (256 KiB raw binary `StreamDelivery`, zero base64 inflation).
 - **Linux GUI env**: Launchers set `GDK_BACKEND=${GDK_BACKEND:-x11}`.
 - **Desktop OS filesystem watcher MSRV**: `orcsync-core/Cargo.toml` pins `notify = "=8.2.0"` (MSRV 1.77, compatible with Rust 1.85 / edition 2024; `notify 9.x` requires Rust 1.91) under `[target.'cfg(not(target_os = "android"))'.dependencies]` so Android `.so` builds carry zero unused watcher crate overhead.
-- **Target free space caveat**: `LocalFilesystemTargetAdapter::available_space_bytes()` currently returns a placeholder `10 GiB`; ADR-0002 Phase 1 replaces this with real OS `statvfs` / Windows free-space queries.
+- **Target free space (`os_available_space_bytes`)**: Implemented on both Unix (`libc::statvfs`) and Windows (`GetDiskFreeSpaceExW`), and `ArchiveManager` admission subtracts total in-flight reserved staging bytes (`sum_reserved_incomplete_staging_bytes`) so concurrent deliveries cannot oversubscribe `min_free_bytes`.
+- **Security hardening invariants (ADR-0010 Phases 1–2)**:
+  - **Identity & contract immutability**: `approve_and_pair_peer` rejects self-pairing and rejects overwriting an existing non-revoked peer's pinned cert fingerprint; `record_inbound_proposal` rejects overwriting an existing `contract_id` from a different `(source_device_id, target_device_id)`.
+  - **Pairing window & verify-before-consume QR**: `PairV2SasHello` requires an active pairing window (`StartPairingSessionV2`, which `PairDeviceScreen` opens automatically); `PairV2Submit` verifies proof BEFORE consuming the QR session (10-attempt lockout); `PairV2PollStatus` checks requester cert fingerprint.
+  - **Verified UDP endpoint updates**: Unverified UDP `42024` datagrams NEVER mutate SQLite `endpoint_addr` or `ephemeral_peer_endpoints`; promotion requires a live pinned-mTLS `Ping`/`Pong` verification (`AgentMtlsEndpointVerifier`).
+  - **Wire IDs & symlink containment**: `define_id!` enforces `[A-Za-z0-9_-]{1,128}` at `Deserialize`; `LocalFilesystemTargetAdapter` rejects any symlink path component before publishing/renaming; `Backup` exports require a passphrase `>= 8` chars encrypted with PBKDF2-HMAC-SHA256 (`600,000` iterations, backwards-compatible import of legacy `100,000`/unencrypted bundles).
+  - **Local secret & IPC hygiene**: `FileCredentialStore`, `orcsync-daemon` (`management.token`, `daemon_info.json`), and backup files are written atomically with mode `0600` before writing bytes; `DesktopIpcBackend` rejects non-loopback `ipc_addr`, verifies process name before killing PIDs, and disables CWD/parent binary search in release builds.
 
 
 

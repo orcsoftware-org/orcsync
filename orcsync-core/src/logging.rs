@@ -187,21 +187,111 @@ impl RuntimeLogBuffer {
     }
 }
 
-fn redact_sensitive_tokens(raw: &str) -> String {
-    if !raw.contains("orc_mgmt_") && !raw.contains("BEGIN PRIVATE KEY") {
-        return raw.to_string();
+fn is_secret_delimiter(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '"' | '\'' | ',' | '}' | ')' | '&' | ';' | '\r' | '\n')
+}
+
+fn redact_key_value_ci(input: &mut String, key_lower: &str, replacement: &str) {
+    let mut search_from = 0usize;
+    loop {
+        let lower = input.to_ascii_lowercase();
+        let Some(rel) = lower[search_from..].find(key_lower) else {
+            break;
+        };
+        let key_start = search_from + rel;
+        let mut cursor = key_start + key_lower.len();
+        // Skip optional closing quote (JSON `"key": "val"`) and separator (`:` or `=`) + whitespace/opening quote.
+        let bytes = input.as_bytes();
+        if cursor < bytes.len() && (bytes[cursor] == b'"' || bytes[cursor] == b'\'') {
+            cursor += 1;
+        }
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() || (bytes[cursor] != b':' && bytes[cursor] != b'=') {
+            search_from = key_start + key_lower.len();
+            continue;
+        }
+        cursor += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        let quoted = cursor < bytes.len() && (bytes[cursor] == b'"' || bytes[cursor] == b'\'');
+        if quoted {
+            cursor += 1;
+        }
+        let val_start = cursor;
+        let val_end = if quoted {
+            input[val_start..]
+                .find(|c: char| c == '"' || c == '\'' || c == '\r' || c == '\n')
+                .map(|o| val_start + o)
+                .unwrap_or(input.len())
+        } else {
+            input[val_start..]
+                .find(is_secret_delimiter)
+                .map(|o| val_start + o)
+                .unwrap_or(input.len())
+        };
+        if val_end > val_start && &input[val_start..val_end] != replacement {
+            input.replace_range(val_start..val_end, replacement);
+            search_from = val_start + replacement.len();
+        } else {
+            search_from = val_end.max(key_start + key_lower.len());
+        }
+    }
+}
+
+fn redact_orcsync_uri_secrets(input: &mut String) {
+    let mut search_from = 0usize;
+    while let Some(rel) = input[search_from..].find("orcsync://") {
+        let uri_start = search_from + rel;
+        let uri_end = input[uri_start..]
+            .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ')' || c == '>')
+            .map(|o| uri_start + o)
+            .unwrap_or(input.len());
+        let mut uri = input[uri_start..uri_end].to_string();
+        if let Some(q_idx) = uri.find('?') {
+            let prefix = uri[..=q_idx].to_string();
+            let redacted_query = uri[q_idx + 1..]
+                .split('&')
+                .map(|param| {
+                    if let Some((k, _)) = param.split_once('=') {
+                        if k == "t" || k == "p" || k == "token" || k == "passphrase" {
+                            return format!("{k}=[REDACTED]");
+                        }
+                    }
+                    param.to_string()
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            uri = format!("{prefix}{redacted_query}");
+            input.replace_range(uri_start..uri_end, &uri);
+            search_from = uri_start + uri.len();
+        } else {
+            search_from = uri_end;
+        }
+    }
+}
+
+/// Redacts management tokens, SAF bridge tokens, pairing/Direct-Link secrets,
+/// `orcsync://` URI query tokens/passphrases, and PEM private keys (ADR-0010 D9).
+pub fn redact_sensitive_tokens(raw: &str) -> String {
+    if raw.contains("PRIVATE KEY") && raw.contains("BEGIN") {
+        return "[REDACTED_PRIVATE_KEY]".to_string();
     }
     let mut out = raw.to_string();
     while let Some(idx) = out.find("orc_mgmt_") {
         let end = out[idx..]
-            .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',' || c == '}')
+            .find(is_secret_delimiter)
             .map(|o| idx + o)
             .unwrap_or(out.len());
         out.replace_range(idx..end, "[REDACTED_TOKEN]");
     }
-    if out.contains("BEGIN PRIVATE KEY") {
-        return "[REDACTED_PRIVATE_KEY]".to_string();
-    }
+    redact_key_value_ci(&mut out, "x-orcsync-saf-token", "[REDACTED_SAF_TOKEN]");
+    redact_key_value_ci(&mut out, "saf_token", "[REDACTED_SAF_TOKEN]");
+    redact_key_value_ci(&mut out, "pairing_token", "[REDACTED_SECRET]");
+    redact_key_value_ci(&mut out, "passphrase", "[REDACTED_SECRET]");
+    redact_orcsync_uri_secrets(&mut out);
     out
 }
 

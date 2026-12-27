@@ -5,3 +5,6 @@
 -keep class com.google.mlkit.vision.codescanner.** { *; }
 -keep class com.google.android.gms.internal.mlkit_code_scanner.** { *; }
 -keep class com.google.android.gms.internal.mlkit_common.** { *; }
+
+# Keep ORCSync Android native entrypoints, foreground service, SAF bridge, and Wi-Fi Direct manager
+-keep class com.orcsync.orcsync_app.** { *; }

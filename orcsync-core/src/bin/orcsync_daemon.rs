@@ -48,6 +48,36 @@ fn resolve_user_home_dir() -> Option<PathBuf> {
     }
 }
 
+fn resolve_default_data_dir() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    #[cfg(windows)]
+    {
+        for key in ["LOCALAPPDATA", "APPDATA", "USERPROFILE"] {
+            if let Some(base) = std::env::var_os(key).filter(|v| !v.is_empty()) {
+                return Ok(PathBuf::from(base).join("orcsync"));
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = resolve_user_home_dir() {
+            return Ok(home
+                .join("Library")
+                .join("Application Support")
+                .join("orcsync"));
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            return Ok(PathBuf::from(xdg).join("orcsync"));
+        }
+        if let Some(home) = resolve_user_home_dir() {
+            return Ok(home.join(".local").join("share").join("orcsync"));
+        }
+    }
+    Err("Unable to determine private user data directory; specify --data-dir or ORCSYNC_DATA_DIR".into())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -56,10 +86,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let data_dir = parse_arg(&args, "--data-dir")
+    let data_dir = match parse_arg(&args, "--data-dir")
         .or_else(|| std::env::var("ORCSYNC_DATA_DIR").ok())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("orcsync-daemon-data"));
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(p) => PathBuf::from(p),
+        None => resolve_default_data_dir()?,
+    };
     let display_name = parse_arg(&args, "--display-name")
         .or_else(|| std::env::var("ORCSYNC_DISPLAY_NAME").ok())
         .unwrap_or_else(|| "orcsync-desktop-node".to_string());
@@ -73,6 +106,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parse()?;
 
     tokio::fs::create_dir_all(&data_dir).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+    }
     let db_path = data_dir.join("orcsync.db");
     let spool_dir = data_dir.join("spool");
     let archive_dir = parse_arg(&args, "--archive-dir")
@@ -125,7 +163,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = agent
                 .create_management_token("local-desktop-gui", &fresh, &["*".to_string()])
                 .await?;
-            write_restricted_token_file(&token_path, &fresh).await?;
+            write_private_file_atomic(&token_path, fresh.as_bytes()).await?;
             fresh
         }
     } else {
@@ -133,7 +171,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = agent
             .create_management_token("local-desktop-gui", &fresh, &["*".to_string()])
             .await?;
-        write_restricted_token_file(&token_path, &fresh).await?;
+        write_private_file_atomic(&token_path, fresh.as_bytes()).await?;
         fresh
     };
     let _ = raw_token;
@@ -232,9 +270,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "spool_dir": spool_dir.to_string_lossy(),
         "log_file": log_file_path.to_string_lossy(),
     });
-    tokio::fs::write(
-        data_dir.join("daemon_info.json"),
-        serde_json::to_vec_pretty(&daemon_info)?,
+    write_private_file_atomic(
+        &data_dir.join("daemon_info.json"),
+        &serde_json::to_vec_pretty(&daemon_info)?,
     )
     .await?;
 
@@ -291,16 +329,36 @@ async fn wait_for_shutdown_signal(cancel: &CancellationFlag) {
     }
 }
 
-async fn write_restricted_token_file(
+/// Atomically writes a private file (mode `0600` on Unix BEFORE writing bytes) via temp file + rename (ADR-0010 D8).
+async fn write_private_file_atomic(
     path: &std::path::Path,
-    token: &str,
+    bytes: &[u8],
 ) -> Result<(), std::io::Error> {
-    tokio::fs::write(path, token.as_bytes()).await?;
+    use tokio::io::AsyncWriteExt;
+
+    let tmp = path.with_extension(format!("tmp.{}", Uuid::new_v4().simple()));
+    {
+        let mut opts = tokio::fs::OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp).await?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
+        f.write_all(bytes).await?;
+        f.flush().await?;
+        f.sync_all().await?;
+    }
+    tokio::fs::rename(&tmp, path).await?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o600);
-        std::fs::set_permissions(path, perms)?;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
     Ok(())
 }

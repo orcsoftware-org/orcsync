@@ -2778,10 +2778,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Include past file records and activity feed (larger file)';
 
   @override
-  String get settingsExportPassphraseLabel => 'Passphrase (optional)';
+  String get settingsExportPassphraseLabel => 'Passphrase (required)';
 
   @override
-  String get settingsExportPassphraseHint => 'Leave blank for no encryption';
+  String get settingsExportPassphraseHint =>
+      'At least 8 characters to encrypt your device key';
 
   @override
   String get settingsExportButton => 'Export';

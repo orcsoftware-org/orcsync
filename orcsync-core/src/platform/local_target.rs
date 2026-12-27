@@ -186,7 +186,38 @@ pub fn os_available_space_bytes(path: &Path) -> Option<u64> {
         let avail = (st.f_bavail as u128).saturating_mul(block_size);
         Some(avail.min(u64::MAX as u128) as u64)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+        let mut probe = path.to_path_buf();
+        while !probe.exists() {
+            if !probe.pop() {
+                break;
+            }
+        }
+        if probe.as_os_str().is_empty() {
+            return None;
+        }
+        let mut wide: Vec<u16> = probe.as_os_str().encode_wide().collect();
+        wide.push(0);
+        let mut free_bytes_available: u64 = 0;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free_bytes_available,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if ok != 0 {
+            Some(free_bytes_available)
+        } else {
+            None
+        }
+    }
+    #[cfg(all(not(unix), not(windows)))]
     {
         let _ = path;
         None

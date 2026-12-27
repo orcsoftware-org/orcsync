@@ -1,8 +1,36 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        FileInputStream(keystorePropertiesFile).use { load(it) }
+    }
+}
+
+fun releaseSigningProp(propName: String, envName: String): String? {
+    val fromFile = keystoreProperties.getProperty(propName)?.trim()
+    if (!fromFile.isNullOrEmpty()) return fromFile
+    val fromEnv = System.getenv(envName)?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+    return null
+}
+
+val releaseStoreFilePath = releaseSigningProp("storeFile", "ORCSYNC_KEYSTORE_PATH")
+val releaseStorePassword = releaseSigningProp("storePassword", "ORCSYNC_KEYSTORE_PASSWORD")
+val releaseKeyAlias = releaseSigningProp("keyAlias", "ORCSYNC_KEY_ALIAS")
+val releaseKeyPassword = releaseSigningProp("keyPassword", "ORCSYNC_KEY_PASSWORD")
+val hasReleaseSigning =
+    releaseStoreFilePath != null &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
 
 android {
     namespace = "com.orcsync.orcsync_app"
@@ -15,10 +43,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.orcsync.orcsync_app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
@@ -29,11 +54,30 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Enable R8 code shrinking and resource shrinking for release builds (ADR-0010 D7).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "ORCSync release signing is not configured (set android/key.properties or ORCSYNC_KEYSTORE_* env vars); using debug key for local/dev APK only."
+                )
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -54,6 +98,32 @@ flutter {
 
 dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+}
+
+val verifyReleaseSigningForStore by tasks.registering {
+    group = "verification"
+    description = "Prevents Play Store release bundles from being signed with the debug keystore (ADR-0010 D7)."
+    doLast {
+        if (!hasReleaseSigning) {
+            throw GradleException(
+                "Release keystore is required for Play Store release bundles / strict release builds.\n" +
+                    "Configure android/key.properties (storeFile, storePassword, keyAlias, keyPassword) or set " +
+                    "ORCSYNC_KEYSTORE_PATH, ORCSYNC_KEYSTORE_PASSWORD, ORCSYNC_KEY_ALIAS, ORCSYNC_KEY_PASSWORD."
+            )
+        }
+    }
+}
+
+val requireStrictReleaseSigning =
+    (project.findProperty("orcsyncRequireReleaseSigning")?.toString()?.equals("true", ignoreCase = true) == true) ||
+        (System.getenv("ORCSYNC_REQUIRE_RELEASE_SIGNING")?.equals("true", ignoreCase = true) == true)
+
+tasks.matching {
+    it.name.contains("BundleRelease", ignoreCase = true) ||
+        it.name.equals("bundleRelease", ignoreCase = true) ||
+        (requireStrictReleaseSigning && it.name.equals("assembleRelease", ignoreCase = true))
+}.configureEach {
+    dependsOn(verifyReleaseSigningForStore)
 }
 
 val verifyAndroidCoreLib by tasks.registering {

@@ -4,12 +4,21 @@ use super::{
 };
 use crate::domain::{CoreError, ErrorCode};
 use crate::platform::CancellationFlag;
-use crate::protocol::{read_frame, write_frame};
+use crate::protocol::{read_frame_with_timeout, write_frame};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::Semaphore;
+
+/// Maximum concurrent local management IPC connections (ADR-0010 D8).
+const MAX_MGMT_CONNECTIONS: usize = 32;
+/// Maximum concurrent long-lived event subscriptions (ADR-0010 D8).
+const MAX_EVENT_SUBSCRIPTIONS: usize = 8;
+/// Idle read timeout for individual management command frames (ADR-0010 D8).
+const MGMT_FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct LoopbackManagementServer {
     agent: Arc<OrcsyncAgent>,
@@ -34,6 +43,8 @@ impl LoopbackManagementServer {
         let listener = TcpListener::bind(bind_addr).await?;
         let local_addr = listener.local_addr()?;
         let agent = self.agent.clone();
+        let conn_sem = Arc::new(Semaphore::new(MAX_MGMT_CONNECTIONS));
+        let sub_sem = Arc::new(Semaphore::new(MAX_EVENT_SUBSCRIPTIONS));
 
         let handle = tokio::spawn(async move {
             loop {
@@ -45,15 +56,45 @@ impl LoopbackManagementServer {
                 let Ok((mut stream, _)) = accept_res else {
                     continue;
                 };
+                let Ok(conn_permit) = conn_sem.clone().try_acquire_owned() else {
+                    let _ = write_frame(
+                        &mut stream,
+                        &ManagementResponse::Error(CoreError::new(
+                            ErrorCode::InternalFailure,
+                            "Management IPC connection limit reached",
+                        )),
+                    )
+                    .await;
+                    continue;
+                };
                 let ag = agent.clone();
                 let c_flag = cancel.clone();
+                let ev_sem = sub_sem.clone();
                 tokio::spawn(async move {
+                    let _conn_permit = conn_permit;
                     loop {
-                        match read_frame::<_, AuthenticatedManagementEnvelope>(&mut stream).await {
+                        match read_frame_with_timeout::<_, AuthenticatedManagementEnvelope>(
+                            &mut stream,
+                            MGMT_FRAME_READ_TIMEOUT,
+                        )
+                        .await
+                        {
                             Ok(Some(env)) => {
                                 if let ManagementRequest::SubscribeEvents { after_seq } =
                                     env.request
                                 {
+                                    let Ok(sub_permit) = ev_sem.clone().try_acquire_owned() else {
+                                        let _ = write_frame(
+                                            &mut stream,
+                                            &ManagementResponse::Error(CoreError::new(
+                                                ErrorCode::InternalFailure,
+                                                "Too many active event subscriptions",
+                                            )),
+                                        )
+                                        .await;
+                                        break;
+                                    };
+                                    let _sub_permit = sub_permit;
                                     Self::handle_event_subscription(
                                         &ag,
                                         &mut stream,

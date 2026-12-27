@@ -303,7 +303,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     hintText: l10n.settingsExportPassphraseHint,
                     border: const OutlineInputBorder(),
                   ),
-                  onChanged: (v) => passphrase = v,
+                  onChanged: (v) => setDialogState(() => passphrase = v),
                 ),
               ],
             ),
@@ -315,7 +315,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             ),
             FilledButton(
               key: const Key('export_backup_confirm_button'),
-              onPressed: () => Navigator.of(ctx).pop(true),
+              onPressed: passphrase.trim().length >= 8
+                  ? () => Navigator.of(ctx).pop(true)
+                  : null,
               child: Text(l10n.settingsExportButton),
             ),
           ],

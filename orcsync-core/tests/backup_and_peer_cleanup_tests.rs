@@ -298,13 +298,13 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
     )
     .await;
 
-    // 1. Export WITHOUT history, unencrypted
+    // 1. Export WITHOUT history, encrypted with mandatory passphrase (ADR-0010 D9)
     let (backup_no_hist, peers_cnt, contracts_cnt, hist_cnt) = match exec_cmd(
         &agent_a,
         &tok_a,
         ManagementRequest::ExportDatabaseBackup {
             include_history: false,
-            passphrase: None,
+            passphrase: Some("no-hist-passphrase".to_string()),
             output_path: None,
         },
     )
@@ -319,7 +319,7 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
             include_history,
             ..
         } => {
-            assert!(!encrypted);
+            assert!(encrypted);
             assert!(!include_history);
             (
                 backup_json,
@@ -413,7 +413,7 @@ async fn backup_export_import_restores_identity_peers_and_syncs_with_optional_hi
         ManagementRequest::ImportDatabaseBackup {
             backup_json: Some(backup_no_hist),
             input_path: None,
-            passphrase: None,
+            passphrase: Some("no-hist-passphrase".to_string()),
         },
     )
     .await

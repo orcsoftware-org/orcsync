@@ -336,6 +336,32 @@ impl PersistenceStore {
         rows.iter().map(parse_target_staging_row).collect()
     }
 
+    /// Returns the number of uncommitted staging entries currently active for a contract (ADR-0010 D5).
+    pub async fn count_incomplete_target_stagings_for_contract(
+        &self,
+        contract_id: &ContractId,
+    ) -> Result<u64, CoreError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM target_staging_publications WHERE contract_id = ? AND publication_state != 'committed'",
+        )
+        .bind(contract_id.as_str())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count.max(0) as u64)
+    }
+
+    /// Returns the total remaining byte reservation across all uncommitted target stagings (ADR-0010 D5).
+    pub async fn sum_reserved_incomplete_staging_bytes(&self) -> Result<u64, CoreError> {
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(CASE WHEN byte_len > bytes_received THEN byte_len - bytes_received ELSE 0 END), 0)
+             FROM target_staging_publications
+             WHERE publication_state != 'committed'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(total.max(0) as u64)
+    }
+
     /// Atomically transitions staging to `committed` and inserts the `archive_entries` catalog row.
     pub async fn commit_archive_entry(&self, entry: &ArchiveEntryRecord) -> Result<(), CoreError> {
         self.commit_archive_entry_with_collision_transition(entry, None, None)

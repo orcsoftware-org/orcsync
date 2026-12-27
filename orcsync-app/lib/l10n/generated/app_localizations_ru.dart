@@ -2821,10 +2821,11 @@ class AppLocalizationsRu extends AppLocalizations {
       'Добавить записи о переданных файлах и ленту (файл будет больше)';
 
   @override
-  String get settingsExportPassphraseLabel => 'Пароль (необязательно)';
+  String get settingsExportPassphraseLabel => 'Пароль (обязательно)';
 
   @override
-  String get settingsExportPassphraseHint => 'Оставьте пустым без шифрования';
+  String get settingsExportPassphraseHint =>
+      'Минимум 8 символов для шифрования ключа устройства';
 
   @override
   String get settingsExportButton => 'Экспортировать';

@@ -585,3 +585,170 @@ async fn d6_symlink_escape_blocked_and_non_ascii_exif_never_panics() {
         let _ = ArchiveManager::new;
     }
 }
+
+#[tokio::test]
+async fn phase2_d9_backup_passphrase_600k_kdf_and_log_redaction() {
+    let dir = tempdir().unwrap();
+    let (agent, _, tok) = setup_agent(dir.path(), "Backup Node").await;
+
+    // 1. Empty passphrase MUST be rejected
+    match exec_cmd(
+        &agent,
+        &tok,
+        ManagementRequest::ExportDatabaseBackup {
+            include_history: false,
+            passphrase: None,
+            output_path: None,
+        },
+    )
+    .await
+    {
+        ManagementResponse::Error(err) => assert_eq!(err.code, ErrorCode::ValidationError),
+        other => panic!("expected ValidationError on empty backup passphrase, got {other:?}"),
+    }
+
+    // 2. Short passphrase (< 8 chars) MUST be rejected
+    match exec_cmd(
+        &agent,
+        &tok,
+        ManagementRequest::ExportDatabaseBackup {
+            include_history: false,
+            passphrase: Some("1234567".to_string()),
+            output_path: None,
+        },
+    )
+    .await
+    {
+        ManagementResponse::Error(err) => assert_eq!(err.code, ErrorCode::ValidationError),
+        other => panic!("expected ValidationError on short backup passphrase, got {other:?}"),
+    }
+
+    // 3. Valid passphrase (>= 8 chars) exports encrypted bundle with 600,000 PBKDF2 iterations and 0600 file perms
+    let out_file = dir.path().join("node.orcsync");
+    match exec_cmd(
+        &agent,
+        &tok,
+        ManagementRequest::ExportDatabaseBackup {
+            include_history: false,
+            passphrase: Some("correct-horse-battery".to_string()),
+            output_path: Some(out_file.to_string_lossy().to_string()),
+        },
+    )
+    .await
+    {
+        ManagementResponse::DatabaseBackupExported { encrypted, .. } => assert!(encrypted),
+        other => panic!("expected DatabaseBackupExported, got {other:?}"),
+    }
+
+    let raw = std::fs::read_to_string(&out_file).unwrap();
+    let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(val["encrypted"], true);
+    assert_eq!(val["kdf_iterations"], 600_000);
+    assert!(val["payload"].is_null());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&out_file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "exported backup file must have 0600 permissions");
+    }
+
+    // 4. Expanded log redaction covers mgmt token, SAF header/query, pairing secrets, orcsync:// URI, and PEM keys
+    let r1 = orcsync_core::logging::redact_sensitive_tokens(
+        "auth=orc_mgmt_0123456789abcdef X-Orcsync-Saf-Token: saf_secret_999 saf_token=another_secret",
+    );
+    assert!(!r1.contains("0123456789abcdef"));
+    assert!(!r1.contains("saf_secret_999"));
+    assert!(!r1.contains("another_secret"));
+
+    let r2 = orcsync_core::logging::redact_sensitive_tokens(
+        "invite orcsync://pair?v=2&a=10.0.0.1:49210&f=abcd&t=SUPER_SECRET_TOKEN&p=WIFI_PASS_123&s=DIRECT-XY",
+    );
+    assert!(!r2.contains("SUPER_SECRET_TOKEN"));
+    assert!(!r2.contains("WIFI_PASS_123"));
+    assert!(r2.contains("t=[REDACTED]"));
+    assert!(r2.contains("p=[REDACTED]"));
+
+    let r3 = orcsync_core::logging::redact_sensitive_tokens(
+        "pairing_token=\"tok_abc\" passphrase=\"hunter2\"",
+    );
+    assert!(!r3.contains("tok_abc"));
+    assert!(!r3.contains("hunter2"));
+
+    let r4 = orcsync_core::logging::redact_sensitive_tokens(
+        "-----BEGIN EC PRIVATE KEY-----\nMIGHAgEAMBMG...\n-----END EC PRIVATE KEY-----",
+    );
+    assert_eq!(r4, "[REDACTED_PRIVATE_KEY]");
+}
+
+#[tokio::test]
+async fn phase2_d5_and_d8_reserved_staging_bytes_and_credential_store_permissions() {
+    let dir = tempdir().unwrap();
+    let (agent, _, _) = setup_agent(dir.path(), "Quota Node").await;
+    let id_node = agent.current_identity().await;
+    let ctr_id = ContractId::generate();
+
+    // Seed two incomplete stagings and verify count + reserved byte tracking
+    for (byte_len, received) in [(1000u64, 250u64), (2000u64, 500u64)] {
+        let dlv_id = DeliveryId::generate();
+        agent
+            .store()
+            .upsert_target_staging(&orcsync_core::persistence::TargetStagingRecord {
+                delivery_id: dlv_id.clone(),
+                source_device_id: id_node.metadata.device_id.clone(),
+                contract_id: ctr_id.clone(),
+                captured_version_id: orcsync_core::domain::VersionId::generate(),
+                staging_id: format!("stg_{}", dlv_id.as_str()),
+                source_relative_path: "file.bin".to_string(),
+                content_digest: ContentDigest::blake3_from_bytes(b"payload"),
+                byte_len,
+                bytes_received: received,
+                metadata: orcsync_core::domain::ExtractedMetadata::default(),
+                routed_relative_path: format!("{}.bin", dlv_id.as_str()),
+                publication_state: orcsync_core::domain::PublicationState::Receiving,
+                archive_entry_id: ArchiveEntryId::generate(),
+                recovery_record_ref: None,
+                refresh_request_id: None,
+                provenance_hops: vec![],
+                updated_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        agent
+            .store()
+            .count_incomplete_target_stagings_for_contract(&ctr_id)
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        agent
+            .store()
+            .sum_reserved_incomplete_staging_bytes()
+            .await
+            .unwrap(),
+        (1000 - 250) + (2000 - 500)
+    );
+
+    // FileCredentialStore must create 0700 parent dir and 0600 credentials.json on Unix
+    #[cfg(unix)]
+    {
+        use orcsync_core::platform::{CredentialStore, FileCredentialStore};
+        use std::os::unix::fs::PermissionsExt;
+
+        let cred_dir = dir.path().join("creds_test");
+        let cred_store = FileCredentialStore::new(&cred_dir);
+        cred_store.put_secret("device_key", b"super-secret").await.unwrap();
+        let dir_mode = std::fs::metadata(&cred_dir).unwrap().permissions().mode() & 0o777;
+        let file_mode = std::fs::metadata(cred_dir.join("credentials.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        assert_eq!(file_mode, 0o600);
+    }
+}

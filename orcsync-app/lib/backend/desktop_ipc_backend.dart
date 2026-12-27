@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+
 import '../models/orcsync_models.dart';
 import '../utils/folder_display_utils.dart';
 import 'orcsync_backend.dart';
@@ -59,6 +61,7 @@ class DesktopIpcBackend extends OrcsyncBackend {
       currentDirectoryPath: Directory.current.path,
       isWindows: Platform.isWindows,
       isMacOS: Platform.isMacOS,
+      allowDevFallback: kDebugMode,
     );
   }
 
@@ -68,6 +71,7 @@ class DesktopIpcBackend extends OrcsyncBackend {
     required String currentDirectoryPath,
     required bool isWindows,
     required bool isMacOS,
+    bool allowDevFallback = false,
     bool Function(String path)? fileExistsSync,
   }) {
     final exists = fileExistsSync ?? ((String path) => File(path).existsSync());
@@ -95,21 +99,24 @@ class DesktopIpcBackend extends OrcsyncBackend {
     final candidates = <String>[
       '$exeDir$sep$exeName',
       if (isMacOS && exeParentDir.isNotEmpty) '$exeParentDir/Resources/$exeName',
-      '$currentDirectoryPath$sep..${sep}orcsync-core${sep}target${sep}release$sep$exeName',
-      '$currentDirectoryPath${sep}orcsync-core${sep}target${sep}release$sep$exeName',
-      '$currentDirectoryPath$sep..${sep}orcsync-core${sep}target${sep}debug$sep$exeName',
-      '$currentDirectoryPath${sep}orcsync-core${sep}target${sep}debug$sep$exeName',
     ];
-    // Walk up from the executable directory so launching a built desktop bundle
-    // directly from `orcsync-app/build/...` still locates `orcsync-core/target/`.
-    var dir = exeDir;
-    for (var i = 0; i < 8 && dir.isNotEmpty; i++) {
-      final prefix = (dir == '/' || (isWindows && dir.endsWith('\\'))) ? dir : '$dir$sep';
-      candidates.add('${prefix}orcsync-core${sep}target${sep}release$sep$exeName');
-      candidates.add('${prefix}orcsync-core${sep}target${sep}debug$sep$exeName');
-      final parent = parentOf(dir);
-      if (parent == dir || parent.isEmpty) break;
-      dir = parent;
+    // Only search CWD / ancestor Cargo target directories in debug/dev builds (ADR-0010 D8).
+    if (allowDevFallback) {
+      candidates.addAll([
+        '$currentDirectoryPath$sep..${sep}orcsync-core${sep}target${sep}release$sep$exeName',
+        '$currentDirectoryPath${sep}orcsync-core${sep}target${sep}release$sep$exeName',
+        '$currentDirectoryPath$sep..${sep}orcsync-core${sep}target${sep}debug$sep$exeName',
+        '$currentDirectoryPath${sep}orcsync-core${sep}target${sep}debug$sep$exeName',
+      ]);
+      var dir = exeDir;
+      for (var i = 0; i < 8 && dir.isNotEmpty; i++) {
+        final prefix = (dir == '/' || (isWindows && dir.endsWith('\\'))) ? dir : '$dir$sep';
+        candidates.add('${prefix}orcsync-core${sep}target${sep}release$sep$exeName');
+        candidates.add('${prefix}orcsync-core${sep}target${sep}debug$sep$exeName');
+        final parent = parentOf(dir);
+        if (parent == dir || parent.isEmpty) break;
+        dir = parent;
+      }
     }
     for (final c in candidates) {
       if (exists(c)) {
@@ -313,7 +320,44 @@ class DesktopIpcBackend extends OrcsyncBackend {
     _authToken = '';
   }
 
+  /// Verifies that [pid] actually corresponds to an `orcsync-daemon` process before
+  /// delivering termination signals, preventing PID-reuse kills of unrelated processes (ADR-0010 D8).
+  Future<bool> _isPidOrcsyncDaemon(int pid) async {
+    try {
+      if (Platform.isLinux) {
+        final commFile = File('/proc/$pid/comm');
+        if (await commFile.exists()) {
+          final comm = (await commFile.readAsString()).trim().toLowerCase();
+          if (comm.contains('orcsync-daemon')) return true;
+        }
+        final cmdlineFile = File('/proc/$pid/cmdline');
+        if (await cmdlineFile.exists()) {
+          final cmdline = (await cmdlineFile.readAsString()).toLowerCase();
+          if (cmdline.contains('orcsync-daemon')) return true;
+        }
+        return false;
+      }
+      if (Platform.isMacOS) {
+        final res = await Process.run('ps', ['-p', '$pid', '-o', 'comm=']);
+        if (res.exitCode != 0) return false;
+        return res.stdout.toString().toLowerCase().contains('orcsync-daemon');
+      }
+      if (Platform.isWindows) {
+        final res = await Process.run(
+          'tasklist',
+          ['/FI', 'PID eq $pid', '/FO', 'CSV', '/NH'],
+        );
+        if (res.exitCode != 0) return false;
+        return res.stdout.toString().toLowerCase().contains('orcsync-daemon');
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
   Future<void> _terminatePidAndWait(int pid) async {
+    if (!await _isPidOrcsyncDaemon(pid)) return;
     final sent = Process.killPid(pid, ProcessSignal.sigterm);
     if (!sent) return;
     if (Platform.isWindows) {
@@ -336,14 +380,71 @@ class DesktopIpcBackend extends OrcsyncBackend {
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    Process.killPid(pid, ProcessSignal.sigkill);
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    if (await _isPidOrcsyncDaemon(pid)) {
+      Process.killPid(pid, ProcessSignal.sigkill);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+  }
+
+  /// Parses `ipcAddr` and rejects any non-loopback host so a tampered `daemon_info.json`
+  /// cannot redirect the management token to a remote network host (ADR-0010 D8).
+  static ({String host, int port}) parseAndValidateLoopbackIpcAddr(String ipcAddr) {
+    final trimmed = ipcAddr.trim();
+    if (trimmed.isEmpty) {
+      throw const OrcsyncBackendException(
+        code: 'validation_error',
+        disposition: 'terminal',
+        message: 'Empty daemon IPC address',
+      );
+    }
+    late final String rawHost;
+    late final String portStr;
+    if (trimmed.startsWith('[')) {
+      final closeIdx = trimmed.indexOf(']:');
+      if (closeIdx <= 1) {
+        throw OrcsyncBackendException(
+          code: 'validation_error',
+          disposition: 'terminal',
+          message: 'Malformed IPv6 daemon IPC address: $ipcAddr',
+        );
+      }
+      rawHost = trimmed.substring(1, closeIdx);
+      portStr = trimmed.substring(closeIdx + 2);
+    } else {
+      final idx = trimmed.lastIndexOf(':');
+      if (idx <= 0 || idx == trimmed.length - 1) {
+        throw OrcsyncBackendException(
+          code: 'validation_error',
+          disposition: 'terminal',
+          message: 'Malformed daemon IPC address: $ipcAddr',
+        );
+      }
+      rawHost = trimmed.substring(0, idx);
+      portStr = trimmed.substring(idx + 1);
+    }
+    final parsedAddr = InternetAddress.tryParse(rawHost);
+    if (parsedAddr == null || !parsedAddr.isLoopback) {
+      throw OrcsyncBackendException(
+        code: 'unauthorized',
+        disposition: 'terminal',
+        message: 'Refusing non-loopback daemon IPC address: $ipcAddr',
+      );
+    }
+    final parsedPort = int.tryParse(portStr);
+    if (parsedPort == null || parsedPort < 1 || parsedPort > 65535) {
+      throw OrcsyncBackendException(
+        code: 'validation_error',
+        disposition: 'terminal',
+        message: 'Invalid daemon IPC port in address: $ipcAddr',
+      );
+    }
+    return (host: parsedAddr.address, port: parsedPort);
   }
 
   void _applyConnection(String ipcAddr, String token, String archiveDir) {
-    final idx = ipcAddr.lastIndexOf(':');
-    _host = idx > 0 ? ipcAddr.substring(0, idx) : '127.0.0.1';
-    _port = idx > 0 ? int.parse(ipcAddr.substring(idx + 1)) : 0;
+    final endpoint = parseAndValidateLoopbackIpcAddr(ipcAddr);
+    _host = endpoint.host;
+    _port = endpoint.port;
     _authToken = token;
     if (archiveDir.isNotEmpty) {
       _archiveDir = archiveDir;

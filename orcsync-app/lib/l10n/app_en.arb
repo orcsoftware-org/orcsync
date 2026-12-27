@@ -1186,8 +1186,8 @@
   "settingsExportDialogBody": "Saves this device's identity, paired devices, and syncs to a backup file.",
   "settingsExportIncludeHistory": "Include sync history",
   "settingsExportIncludeHistorySub": "Include past file records and activity feed (larger file)",
-  "settingsExportPassphraseLabel": "Passphrase (optional)",
-  "settingsExportPassphraseHint": "Leave blank for no encryption",
+  "settingsExportPassphraseLabel": "Passphrase (required)",
+  "settingsExportPassphraseHint": "At least 8 characters to encrypt your device key",
   "settingsExportButton": "Export",
   "settingsExportedPathSnack": "Backup exported to {path} ({devices}, {syncs})",
   "@settingsExportedPathSnack": {

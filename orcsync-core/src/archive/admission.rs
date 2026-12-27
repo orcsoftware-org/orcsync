@@ -16,6 +16,9 @@ use crate::routing::{
 };
 use chrono::Utc;
 
+/// Maximum concurrent uncommitted staging entries permitted per contract (ADR-0010 D5).
+pub const MAX_ACTIVE_STAGINGS_PER_CONTRACT: u64 = 512;
+
 enum RefreshAuthorization {
     NotRefresh,
     AlreadyCommitted {
@@ -190,6 +193,22 @@ impl ArchiveManager {
             }
         }
 
+        // 2b. Enforce bounded uncommitted stagings per contract (ADR-0010 D5)
+        if existing_staging.is_none() {
+            let active_stagings = self
+                .store
+                .count_incomplete_target_stagings_for_contract(&offer.contract_id)
+                .await?;
+            if active_stagings >= MAX_ACTIVE_STAGINGS_PER_CONTRACT {
+                return Err(CoreError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "Too many active uncommitted transfers ({active_stagings}) for this sync; wait for in-flight transfers to complete"
+                    ),
+                ));
+            }
+        }
+
         // 3. Validate contract authorization and receiver-local file-size cap
         let (contract, peer_name) = self
             .validate_active_contract(&offer.source_device_id, &offer.contract_id)
@@ -221,14 +240,22 @@ impl ArchiveManager {
             .await?;
         let naming_policy = TargetNamingPolicy::default();
 
-        // 5. Check capacity against min_free_bytes + remaining upload size
+        // 5. Check capacity against min_free_bytes + total in-flight reserved staging bytes (ADR-0010 D5)
         if let Some(avail) = target_adapter.available_space_bytes().await? {
-            if avail < offer.byte_len.saturating_add(min_free_bytes) {
+            let reserved_bytes = self.store.sum_reserved_incomplete_staging_bytes().await?;
+            let required_bytes = if existing_staging.is_some() {
+                // Existing staging's remaining bytes are already included in `reserved_bytes`.
+                reserved_bytes.saturating_add(min_free_bytes)
+            } else {
+                reserved_bytes
+                    .saturating_add(offer.byte_len)
+                    .saturating_add(min_free_bytes)
+            };
+            if avail < required_bytes {
                 return Err(CoreError::new(
                     ErrorCode::InsufficientSpace,
                     format!(
-                        "Target available space ({avail}) is below required ({}) + min_free ({min_free_bytes})",
-                        offer.byte_len
+                        "Target available space ({avail}) is below required ({required_bytes}, including {reserved_bytes} in-flight reserved + {min_free_bytes} min_free)"
                     ),
                 ));
             }

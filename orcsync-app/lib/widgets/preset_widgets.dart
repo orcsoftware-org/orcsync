@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../utils/folder_display_utils.dart';
 
@@ -9,6 +10,33 @@ class PresetIconOption {
   final IconData icon;
 
   const PresetIconOption(this.key, this.label, this.icon);
+
+  String localizedLabel(AppLocalizations l10n) =>
+      labelForPresetIconKey(key, l10n, fallback: label);
+}
+
+String labelForPresetIconKey(
+  String key,
+  AppLocalizations l10n, {
+  String? fallback,
+}) {
+  return switch (key) {
+    'folder_copy' => l10n.iconLabelFolders,
+    'calendar_month' => l10n.iconLabelCalendar,
+    'perm_media' => l10n.iconLabelMedia,
+    'group' => l10n.iconLabelPeople,
+    'photo_camera' => l10n.iconLabelCamera,
+    'movie' => l10n.iconLabelVideo,
+    'audiotrack' => l10n.iconLabelAudio,
+    'description' => l10n.iconLabelDocuments,
+    'inventory_2' => l10n.iconLabelStorage,
+    'star' => l10n.iconLabelFavorite,
+    'home' => l10n.iconLabelHome,
+    'work' => l10n.iconLabelWork,
+    'favorite' => l10n.iconLabelFamily,
+    'sd_storage' => l10n.iconLabelDrive,
+    _ => fallback ?? l10n.iconLabelFolders,
+  };
 }
 
 const List<PresetIconOption> kPresetIconOptions = [
@@ -190,30 +218,31 @@ class TemplateTokenPills extends StatelessWidget {
     required this.onInsertToken,
   });
 
-  static const List<(String, String)> _groups = [
-    ('{category}', 'File type'),
-    ('{yyyy}', 'Year'),
-    ('{mm}', 'Month'),
-    ('{dd}', 'Day'),
-    ('{yyyy_mm}', 'YYYY-MM'),
-    ('{rel_dir}', 'Original folder'),
-    ('{filename}', 'Full filename'),
-    ('{stem}', 'Name without ext'),
-    ('{ext}', 'Extension'),
-    ('{peer_name}', 'Sender device'),
-    ('{peer_id}', 'Sender short ID'),
-    ('{sync_name}', 'Sync name'),
-    ('{sync_id}', 'Sync short ID'),
-    ('{digest8}', 'Hash suffix'),
-  ];
+  static List<(String, String)> _groupsFor(AppLocalizations l10n) => [
+        ('{category}', l10n.tokenTipCategory),
+        ('{yyyy}', l10n.tokenTipYear),
+        ('{mm}', l10n.tokenTipMonth),
+        ('{dd}', l10n.tokenTipDay),
+        ('{yyyy_mm}', l10n.tokenTipYearMonth),
+        ('{rel_dir}', l10n.tokenTipRelDir),
+        ('{filename}', l10n.tokenTipFilename),
+        ('{stem}', l10n.tokenTipStem),
+        ('{ext}', l10n.tokenTipExt),
+        ('{peer_name}', l10n.tokenTipPeerName),
+        ('{peer_id}', l10n.tokenTipPeerId),
+        ('{sync_name}', l10n.tokenTipSyncName),
+        ('{sync_id}', l10n.tokenTipSyncId),
+        ('{digest8}', l10n.tokenTipDigest),
+      ];
 
   @override
   Widget build(BuildContext context) {
+    final groups = _groupsFor(context.l10n);
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final item in _groups)
+        for (final item in groups)
           ActionChip(
             tooltip: item.$2,
             label: Text(

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:material_ui/material_ui.dart' show Locale, ThemeMode;
 
 import '../backend/generated/orcsync_api_client.g.dart';
 import '../backend/orcsync_backend.dart';
@@ -365,6 +365,7 @@ class AppController extends ChangeNotifier {
       catalogSettings.isIgnoringBatteryOptimizations;
   bool get autoSyncEnabled => catalogSettings.autoSyncEnabled;
   ThemeMode get themeMode => catalogSettings.themeMode;
+  Locale? get appLocale => catalogSettings.appLocale;
   int? get fixedPeerPort => catalogSettings.fixedPeerPort;
   set fixedPeerPort(int? value) => catalogSettings.fixedPeerPort = value;
   SchedulerConfigDto? get schedulerConfig => catalogSettings.schedulerConfig;
@@ -1520,6 +1521,9 @@ class AppController extends ChangeNotifier {
 
   Future<void> setThemeMode(ThemeMode mode) =>
       catalogSettings.setThemeMode(mode);
+
+  Future<void> setAppLocale(Locale? locale) =>
+      catalogSettings.setAppLocale(locale);
 
   Future<void> setAutoSyncEnabled(bool enabled) =>
       catalogSettings.setAutoSyncEnabled(enabled);

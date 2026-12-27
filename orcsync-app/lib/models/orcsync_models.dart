@@ -1,4 +1,5 @@
 import 'dto_extensions.dart';
+import '../l10n/l10n.dart';
 import 'generated/wire_models.g.dart';
 import 'orcsync_errors.dart';
 
@@ -182,20 +183,25 @@ class PeerReachabilityInfo {
         const Duration(minutes: 2);
   }
 
-  String get statusLabel => switch (state) {
-        PeerReachabilityState.directLink => 'Direct Link',
-        PeerReachabilityState.onlineWifi => 'Online',
-        PeerReachabilityState.offline => 'Offline',
-        PeerReachabilityState.checking => 'Checking…',
-        PeerReachabilityState.revoked => 'Revoked',
+  String get statusLabel => localizedStatusLabel(resolveAppLocalizations(null));
+
+  String localizedStatusLabel(AppLocalizations l10n) => switch (state) {
+        PeerReachabilityState.directLink => l10n.commonDirectLink,
+        PeerReachabilityState.onlineWifi => l10n.statusOnline,
+        PeerReachabilityState.offline => l10n.statusOffline,
+        PeerReachabilityState.checking => l10n.statusChecking,
+        PeerReachabilityState.revoked => l10n.statusRevoked,
       };
 
-  String get transportLabel => switch (state) {
-        PeerReachabilityState.directLink => 'Direct Link',
-        PeerReachabilityState.onlineWifi => 'Wi-Fi',
-        PeerReachabilityState.offline => 'Offline',
-        PeerReachabilityState.checking => 'Checking…',
-        PeerReachabilityState.revoked => 'Revoked',
+  String get transportLabel =>
+      localizedTransportLabel(resolveAppLocalizations(null));
+
+  String localizedTransportLabel(AppLocalizations l10n) => switch (state) {
+        PeerReachabilityState.directLink => l10n.commonDirectLink,
+        PeerReachabilityState.onlineWifi => l10n.statusWifi,
+        PeerReachabilityState.offline => l10n.statusOffline,
+        PeerReachabilityState.checking => l10n.statusChecking,
+        PeerReachabilityState.revoked => l10n.statusRevoked,
       };
 
   PeerReachabilityInfo copyWith({
@@ -400,25 +406,28 @@ class ContractModel {
 
   int? get maxAcceptedFileBytes => localPolicy?.maxAcceptedFileBytes;
 
-  String get friendlyStateLabel {
+  String get friendlyStateLabel =>
+      localizedStateLabel(resolveAppLocalizations(null));
+
+  String localizedStateLabel(AppLocalizations l10n) {
     if (isExpired) {
-      return 'Expired';
+      return l10n.statusExpired;
     }
     switch (state) {
       case 'active':
-        return 'Active';
+        return l10n.statusActive;
       case 'proposed':
-        return 'Pending Approval';
+        return l10n.statusPendingApproval;
       case 'paused':
-        return 'Paused';
+        return l10n.statusPaused;
       case 'rejected':
-        return 'Declined';
+        return l10n.statusDeclined;
       case 'revoked':
-        return 'Stopped';
+        return l10n.statusStopped;
       case 'completed':
-        return 'Completed';
+        return l10n.statusCompleted;
       default:
-        return state;
+        return l10n.statusUnknown;
     }
   }
 }

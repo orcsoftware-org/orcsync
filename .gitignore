@@ -10,3 +10,6 @@ prompts
 
 # Packaged release artifacts
 dist/
+
+# etc
+site/

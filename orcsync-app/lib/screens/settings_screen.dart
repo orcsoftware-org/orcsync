@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
@@ -64,17 +65,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
     String? nextRoot = picked?.pathOrUri;
     if (nextRoot == null && pickerUnavailable && !Platform.isAndroid) {
+      final l10n = context.l10n;
       final current = widget.controller.diagnostics?.effectiveDefaultDestinationRoot ?? '';
       final ctrl = TextEditingController(text: current);
       nextRoot = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Default Received Folder'),
+          title: Text(l10n.settingsDefaultFolder),
           content: TextField(
             controller: ctrl,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: 'Destination folder path',
+              labelText: l10n.approveDestPathLabel,
               hintText: Platform.isWindows
                   ? r'C:\Users\you\ORCSync'
                   : '/home/user/ORCSync',
@@ -84,11 +86,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('Save'),
+              child: Text(l10n.commonSave),
             ),
           ],
         ),
@@ -100,38 +102,43 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       if (mounted) {
         showAppSnack(
           context,
-          'Default received folder updated for new syncs.',
+          context.l10n.settingsDefaultFolderUpdated,
         );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
 
   Future<void> _editDeviceName() async {
+    final l10n = context.l10n;
     final ctrl = TextEditingController(text: widget.controller.myDisplayName);
     final saved = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Device Name'),
+        title: Text(l10n.settingsDeviceName),
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Display name shown to other devices',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: l10n.settingsDeviceNameLabel,
+            border: const OutlineInputBorder(),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Save'),
+            child: Text(l10n.commonSave),
           ),
         ],
       ),
@@ -139,38 +146,41 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     if (saved != null && saved.isNotEmpty && saved != widget.controller.myDisplayName) {
       try {
         await widget.controller.updateDisplayName(saved);
-        if (mounted) showAppSnack(context, 'Device name updated');
+        if (mounted) showAppSnack(context, context.l10n.settingsDeviceNameUpdated);
       } catch (e) {
         if (mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: context.l10n).detail,
+            isError: true,
+          );
         }
       }
     }
   }
 
   Future<void> _editFixedPort() async {
+    final l10n = context.l10n;
     final ctrl = TextEditingController(
       text: widget.controller.fixedPeerPort?.toString() ?? '',
     );
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('LAN Listening Port'),
+        title: Text(l10n.settingsListeningPort),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Leave empty to choose an automatic port, or set a fixed port (e.g. 49210) for easier firewall setup.',
-            ),
+            Text(l10n.settingsPortDialogBody),
             const SizedBox(height: 12),
             TextField(
               controller: ctrl,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Port (optional)',
-                hintText: 'Automatic',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: l10n.settingsPortFieldLabel,
+                hintText: l10n.settingsPortHint,
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -178,11 +188,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Apply'),
+            child: Text(l10n.commonApply),
           ),
         ],
       ),
@@ -194,7 +204,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       parsedPort = int.tryParse(result);
       if (parsedPort == null || parsedPort < 1024 || parsedPort > 65535) {
         if (mounted) {
-          showAppSnack(context, 'Please enter a port between 1024 and 65535', isError: true);
+          showAppSnack(context, context.l10n.settingsPortInvalid, isError: true);
         }
         return;
       }
@@ -202,36 +212,40 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     try {
       await widget.controller.updateFixedPeerPort(parsedPort);
       if (mounted) {
+        final s = context.l10n;
         showAppSnack(
           context,
           parsedPort == null
-              ? 'Switched to automatic LAN port'
-              : 'Listening on LAN port $parsedPort',
+              ? s.settingsPortAutoSnack
+              : s.settingsPortFixedSnack(parsedPort),
         );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
 
   Future<void> _confirmRotateDirectLinkCredentials() async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset Direct Link Credentials?'),
-        content: const Text(
-          'This generates a brand-new Wi-Fi Direct network name and passphrase for this phone. Other phones will need to scan your Direct Link QR once to reconnect.',
-        ),
+        title: Text(l10n.settingsResetDirectDialogTitle),
+        content: Text(l10n.settingsResetDirectBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Reset Credentials'),
+            child: Text(l10n.settingsResetDirectButton),
           ),
         ],
       ),
@@ -240,20 +254,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       try {
         await widget.controller.rotateDirectLinkCredentials();
         if (mounted) {
-          showAppSnack(
-            context,
-            'Direct Link credentials reset. Share your new QR next time you host.',
-          );
+          showAppSnack(context, context.l10n.settingsResetDirectSnack);
         }
       } catch (e) {
         if (mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: context.l10n).detail,
+            isError: true,
+          );
         }
       }
     }
   }
 
   Future<void> _exportBackup() async {
+    final l10n = context.l10n;
     var includeHistory = false;
     var passphrase = '';
 
@@ -262,23 +278,19 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           key: const Key('export_backup_dialog'),
-          title: const Text('Export Database Backup'),
+          title: Text(l10n.settingsExportBackup),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Saves this device\'s identity, paired devices, and sync rules to a backup file so you can restore after reinstalling or migrate to another device.',
-                ),
+                Text(l10n.settingsExportDialogBody),
                 const SizedBox(height: 12),
                 SwitchListTile(
                   key: const Key('export_backup_include_history_switch'),
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Include sync history'),
-                  subtitle: const Text(
-                    'Include records of previously synced files & activity feed (larger file)',
-                  ),
+                  title: Text(l10n.settingsExportIncludeHistory),
+                  subtitle: Text(l10n.settingsExportIncludeHistorySub),
                   value: includeHistory,
                   onChanged: (v) => setDialogState(() => includeHistory = v),
                 ),
@@ -286,10 +298,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 TextField(
                   key: const Key('export_backup_passphrase_field'),
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Encryption passphrase (optional)',
-                    hintText: 'Leave blank for unencrypted JSON',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: l10n.settingsExportPassphraseLabel,
+                    hintText: l10n.settingsExportPassphraseHint,
+                    border: const OutlineInputBorder(),
                   ),
                   onChanged: (v) => passphrase = v,
                 ),
@@ -299,12 +311,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               key: const Key('export_backup_confirm_button'),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Export'),
+              child: Text(l10n.settingsExportButton),
             ),
           ],
         ),
@@ -332,9 +344,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           outputPath: desktopPath,
         );
         if (!mounted) return;
+        final s = context.l10n;
         showAppSnack(
           context,
-          'Backup exported to $desktopPath (${exported.trustedPeersCount} devices, ${exported.contractsCount} syncs)',
+          s.settingsExportedPathSnack(
+            desktopPath,
+            s.commonDeviceCount(exported.trustedPeersCount),
+            s.settingsSyncCount(exported.contractsCount),
+          ),
         );
       } else {
         final exported = await widget.controller.exportDatabaseBackup(
@@ -348,14 +365,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           content: exported.backupJson,
         );
         if (saved == null || !mounted) return;
+        final s = context.l10n;
         showAppSnack(
           context,
-          'Backup exported (${exported.trustedPeersCount} devices, ${exported.contractsCount} syncs)',
+          s.settingsExportedSnack(
+            s.commonDeviceCount(exported.trustedPeersCount),
+            s.settingsSyncCount(exported.contractsCount),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -366,7 +391,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       source = await widget.controller.platformIo.pickBackupSource();
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
       return;
     }
@@ -382,7 +411,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           decoded['format_version'] != 1) {
         showAppSnack(
           context,
-          'Selected file is not a valid ORCSync backup.',
+          context.l10n.settingsImportInvalid,
           isError: true,
         );
         return;
@@ -392,7 +421,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       if (mounted) {
         showAppSnack(
           context,
-          'Could not read backup file: $e',
+          context.l10n.settingsImportReadError('$e'),
           isError: true,
         );
       }
@@ -400,6 +429,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
     if (!mounted) return;
 
+    final l10n = context.l10n;
     final isEncrypted = header['encrypted'] == true;
     final includeHistory = header['include_history'] == true;
     final deviceLabel = header['device_display_name']?.toString();
@@ -411,31 +441,29 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       context: context,
       builder: (ctx) => AlertDialog(
         key: const Key('import_backup_dialog'),
-        title: const Text('Restore from Backup?'),
+        title: Text(l10n.settingsImportDialogTitle),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${deviceLabel != null && deviceLabel.isNotEmpty ? 'Backup from "$deviceLabel"\n' : ''}'
-                '$peersCount paired device(s), $contractsCount sync rule(s)'
-                '${includeHistory ? ' (includes sync history)' : ' (without sync history)'}.',
+                '${deviceLabel != null && deviceLabel.isNotEmpty ? '${l10n.settingsImportFromDevice(deviceLabel)}\n' : ''}'
+                '${l10n.settingsImportCounts(peersCount, contractsCount)}'
+                '${includeHistory ? l10n.settingsImportWithHistory : l10n.settingsImportWithoutHistory}.',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 10),
-              const Text(
-                'Restoring replaces this device\'s identity, paired devices, and sync rules with the backup contents. Files already saved on disk are never deleted.',
-              ),
+              Text(l10n.settingsImportDialogBody),
               if (isEncrypted) ...[
                 const SizedBox(height: 12),
                 TextField(
                   key: const Key('import_backup_passphrase_field'),
                   obscureText: true,
                   autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Backup passphrase',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: l10n.settingsImportPassphraseLabel,
+                    border: const OutlineInputBorder(),
                   ),
                   onChanged: (v) => passphrase = v,
                 ),
@@ -446,12 +474,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             key: const Key('import_backup_confirm_button'),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Restore Backup'),
+            child: Text(l10n.settingsImportButton),
           ),
         ],
       ),
@@ -465,19 +493,37 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         passphrase: passphrase,
       );
       if (!mounted) return;
+      final s = context.l10n;
       showAppSnack(
         context,
-        'Restored ${res.trustedPeersCount} device(s) and ${res.contractsCount} sync(s)',
+        s.settingsRestoredSnack(
+          s.commonDeviceCount(res.trustedPeersCount),
+          s.settingsSyncCount(res.contractsCount),
+        ),
       );
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
 
+  String _languageSubtitle(AppLocalizations l10n, Locale? locale) {
+    return switch (locale?.languageCode) {
+      'en' => 'English',
+      'ru' => 'Русский',
+      'nl' => 'Nederlands',
+      _ => l10n.settingsLanguageFollowSystem,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
@@ -487,7 +533,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             diag!.peerListenAddr!.trim().isNotEmpty;
 
         return Scaffold(
-          appBar: AppBar(title: const Text('Settings')),
+          appBar: AppBar(title: Text(l10n.settingsTitle)),
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
@@ -499,14 +545,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   scrollBottomPadding(context),
                 ),
                 children: [
-                  _sectionLabel(context, 'This Device'),
+                  _sectionLabel(context, l10n.settingsSectionDevice),
                   OrcCard(
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
                         ListTile(
                           leading: const Icon(Icons.badge_outlined),
-                          title: const Text('Device Name'),
+                          title: Text(l10n.settingsDeviceName),
                           subtitle: Text(widget.controller.myDisplayName),
                           trailing: const Icon(Icons.edit_outlined, size: 18),
                           onTap: _editDeviceName,
@@ -527,9 +573,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Text('LAN Address'),
+                              Text(l10n.settingsNetworkAddress),
                               OrcPill(
-                                label: isOnline ? 'mTLS Active' : 'Offline',
+                                label: isOnline
+                                    ? l10n.statusActive
+                                    : l10n.statusOffline,
                                 tone: isOnline
                                     ? OrcPillTone.green
                                     : OrcPillTone.muted,
@@ -539,7 +587,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
-                              diag?.peerListenAddr ?? 'Offline',
+                              diag?.peerListenAddr ?? l10n.statusOffline,
                               style: OrcTypography.mono(
                                 fontSize: 12,
                                 color: t.textSecondary,
@@ -547,7 +595,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                             ),
                           ),
                           trailing: IconButton(
-                            tooltip: 'Copy address',
+                            tooltip: l10n.settingsAddressCopied,
                             icon: const Icon(Icons.copy_outlined, size: 18),
                             onPressed: diag?.peerListenAddr == null
                                 ? null
@@ -557,7 +605,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                         text: diag!.peerListenAddr!,
                                       ),
                                     );
-                                    showAppSnack(context, 'LAN address copied');
+                                    showAppSnack(
+                                      context,
+                                      l10n.settingsAddressCopied,
+                                    );
                                   },
                           ),
                         ),
@@ -569,7 +620,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Device ID',
+                                  l10n.settingsDeviceId,
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -582,7 +633,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                     Clipboard.setData(
                                       ClipboardData(text: diag.deviceId),
                                     );
-                                    showAppSnack(context, 'Device ID copied');
+                                    showAppSnack(
+                                      context,
+                                      l10n.settingsDeviceIdCopied,
+                                    );
                                   },
                                   child: Row(
                                     children: [
@@ -613,41 +667,39 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         const Divider(height: 1),
                         ListTile(
                           leading: const Icon(Icons.settings_ethernet),
-                          title: const Text('LAN Port'),
+                          title: Text(l10n.settingsListeningPort),
                           subtitle: Text(
                             widget.controller.fixedPeerPort != null
-                                ? 'Fixed (${widget.controller.fixedPeerPort})'
-                                : 'Default (49210)',
+                                ? l10n.settingsPortFixed(
+                                    widget.controller.fixedPeerPort!,
+                                  )
+                                : l10n.settingsPortDefault,
                           ),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: _editFixedPort,
                         ),
                         const Divider(height: 1),
-                        const ListTile(
-                          leading: Icon(Icons.radar),
-                          title: Text('Wi-Fi Discovery'),
-                          subtitle: Text(
-                            'UDP port 42024 • Runs on startup, Wi-Fi connect & manual scan',
-                          ),
+                        ListTile(
+                          leading: const Icon(Icons.radar),
+                          title: Text(l10n.settingsWifiDiscovery),
+                          subtitle: Text(l10n.settingsWifiDiscoverySub),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _sectionLabel(context, 'Sync Behavior'),
+                  _sectionLabel(context, l10n.settingsSectionSync),
                   OrcCard(
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
                         ListTile(
                           leading: const Icon(Icons.autorenew),
-                          title: const Text('Auto-Sync on LAN'),
-                          subtitle: const Text(
-                            'Detect Wi-Fi connection, rediscover peers & sync automatically',
-                          ),
+                          title: Text(l10n.settingsAutoSync),
+                          subtitle: Text(l10n.settingsAutoSyncSub),
                           trailing: OrcSwitch(
                             value: widget.controller.autoSyncEnabled,
-                            semanticLabel: 'Auto-Sync on LAN',
+                            semanticLabel: l10n.settingsAutoSync,
                             onChanged: (val) =>
                                 widget.controller.setAutoSyncEnabled(val),
                           ),
@@ -667,11 +719,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                   ? t.statusGreen
                                   : t.statusAmber,
                             ),
-                            title: const Text('Background Run Permission'),
+                            title: Text(l10n.settingsBackgroundPerm),
                             subtitle: Text(
                               widget.controller.isIgnoringBatteryOptimizations
-                                  ? 'Allowed (Unrestricted) — can detect Wi-Fi and sync in background'
-                                  : 'Restricted by Android battery saver — tap to allow background Wi-Fi sync',
+                                  ? l10n.settingsBackgroundAllowed
+                                  : l10n.settingsBackgroundRestricted,
                             ),
                             trailing: widget
                                     .controller.isIgnoringBatteryOptimizations
@@ -680,7 +732,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                     color: t.statusGreen,
                                   )
                                 : OrcButton(
-                                    label: 'Allow',
+                                    label: l10n.commonAllow,
                                     variant: OrcButtonVariant.olive,
                                     size: OrcButtonSize.xs,
                                     onPressed: () async {
@@ -701,10 +753,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                               'settings_reset_direct_credentials_tile',
                             ),
                             leading: const Icon(Icons.wifi_tethering),
-                            title: const Text('Reset Direct Link Credentials'),
-                            subtitle: const Text(
-                              'Generate a new Wi-Fi Direct network name and passphrase for this phone',
-                            ),
+                            title: Text(l10n.settingsResetDirectTitle),
+                            subtitle: Text(l10n.settingsResetDirectSub),
                             trailing: const Icon(Icons.refresh, size: 18),
                             onTap: _confirmRotateDirectLinkCredentials,
                           ),
@@ -713,7 +763,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _sectionLabel(context, 'Storage & Organization'),
+                  _sectionLabel(context, l10n.settingsSectionStorage),
                   OrcCard(
                     padding: EdgeInsets.zero,
                     child: Column(
@@ -738,13 +788,19 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                             final readablePath = effectiveDefault.isNotEmpty
                                 ? formatReadableFolderPath(effectiveDefault)
                                 : '';
+                            final freePart = diag?.availableArchiveBytes != null
+                                ? l10n.settingsFreeSpace(
+                                    formatBytes(diag!.availableArchiveBytes!),
+                                  )
+                                : '';
                             final subtitleText = diag == null
-                                ? 'Not available'
+                                ? l10n.settingsDefaultFolderNotAvailable
                                 : !isConfigured || isAppPrivate
-                                    ? 'Not set — choose a shared folder on this device. Received files are never saved into app-private storage.\nUsed for new incoming syncs.'
-                                    : '$readablePath'
-                                        '${diag.availableArchiveBytes != null ? " • ${formatBytes(diag.availableArchiveBytes!)} free" : ""}'
-                                        '\nUsed for new incoming syncs. Existing syncs stay in their current folders.';
+                                    ? l10n.settingsDefaultFolderNotSet
+                                    : l10n.settingsDefaultFolderConfigured(
+                                        readablePath,
+                                        freePart,
+                                      );
 
                             return ListTile(
                               key: const Key(
@@ -755,7 +811,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                     ? Icons.create_new_folder_outlined
                                     : Icons.folder_outlined,
                               ),
-                              title: const Text('Default Received Folder'),
+                              title: Text(l10n.settingsDefaultFolder),
                               subtitle: Text(subtitleText),
                               isThreeLine: true,
                               trailing: Row(
@@ -764,7 +820,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                   if (effectiveDefault.isNotEmpty &&
                                       !isAppPrivate)
                                     IconButton(
-                                      tooltip: 'Open folder in file explorer',
+                                      tooltip: l10n.commonOpenFolderTooltip,
                                       icon: const Icon(
                                         Icons.folder_open_outlined,
                                       ),
@@ -781,8 +837,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                             outcome ==
                                                     OpenFolderOutcome
                                                         .appPrivateInaccessible
-                                                ? 'This folder is in app-private storage. Choose a shared folder instead.'
-                                                : 'Could not open folder in your file manager ($readablePath)',
+                                                ? l10n
+                                                    .settingsAppPrivateOpenError
+                                                : l10n.commonCouldNotOpenFolder(
+                                                    readablePath,
+                                                  ),
                                             isError: true,
                                           );
                                         }
@@ -793,8 +852,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                                       'change_default_destination_button',
                                     ),
                                     label: !isConfigured || isAppPrivate
-                                        ? 'Choose'
-                                        : 'Change',
+                                        ? l10n.commonChoose
+                                        : l10n.commonChange,
                                     variant: OrcButtonVariant.steel,
                                     size: OrcButtonSize.xs,
                                     onPressed: _changeDefaultDestinationFolder,
@@ -807,11 +866,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         const Divider(height: 1),
                         ListTile(
                           leading: const Icon(Icons.style_outlined),
-                          title: const Text('Organization Presets'),
+                          title: Text(l10n.presetsTitle),
                           subtitle: Text(
                             widget.controller.organizationPresets.isEmpty
-                                ? 'Manage destination layout presets'
-                                : '${widget.controller.organizationPresets.length} saved presets',
+                                ? l10n.settingsPresetsSubEmpty
+                                : l10n.settingsPresetsSubCount(
+                                    widget
+                                        .controller.organizationPresets.length,
+                                  ),
                           ),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () {
@@ -827,10 +889,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         const Divider(height: 1),
                         ListTile(
                           leading: const Icon(Icons.category_outlined),
-                          title: const Text('File Types (Categories)'),
+                          title: Text(l10n.fileTypesTitle),
                           subtitle: Text(
                             widget.controller.fileTypeMappings.isEmpty
-                                ? 'Customize PHOTO, VIDEO, AUDIO, DOCUMENT & custom types'
+                                ? l10n.settingsFileTypesSubEmpty
                                 : widget.controller.fileTypeMappings
                                     .where((f) => !f.isSystemFallback)
                                     .map((f) => f.categoryName)
@@ -851,7 +913,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _sectionLabel(context, 'Backup & Restore'),
+                  _sectionLabel(context, l10n.settingsSectionBackup),
                   OrcCard(
                     padding: EdgeInsets.zero,
                     child: Column(
@@ -859,10 +921,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         ListTile(
                           key: const Key('settings_export_backup_tile'),
                           leading: const Icon(Icons.upload_file_outlined),
-                          title: const Text('Export Database Backup'),
-                          subtitle: const Text(
-                            'Save paired devices, syncs, and optional sync history to a file',
-                          ),
+                          title: Text(l10n.settingsExportBackup),
+                          subtitle: Text(l10n.settingsExportBackupSub),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: _exportBackup,
                         ),
@@ -870,10 +930,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         ListTile(
                           key: const Key('settings_import_backup_tile'),
                           leading: const Icon(Icons.download_outlined),
-                          title: const Text('Import Database Backup'),
-                          subtitle: const Text(
-                            'Restore trusted devices and sync rules from a backup file',
-                          ),
+                          title: Text(l10n.settingsImportBackup),
+                          subtitle: Text(l10n.settingsImportBackupSub),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: _importBackup,
                         ),
@@ -881,49 +939,105 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _sectionLabel(context, 'Appearance'),
+                  _sectionLabel(context, l10n.settingsSectionAppearance),
                   OrcCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Theme',
+                          l10n.settingsTheme,
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
                             color: t.textPrimary,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Tactile Industrial Utility palette (Dark by default)',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: t.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         OrcSegmentedControl<ThemeMode>(
                           key: const Key('theme_mode_selector'),
                           expand: true,
                           selected: widget.controller.themeMode,
                           onChanged: (mode) =>
                               widget.controller.setThemeMode(mode),
-                          options: const [
+                          options: [
                             OrcSegmentOption(
-                              key: Key('theme_mode_dark'),
+                              key: const Key('theme_mode_dark'),
                               value: ThemeMode.dark,
-                              label: 'Dark',
+                              label: l10n.settingsThemeDark,
                             ),
                             OrcSegmentOption(
-                              key: Key('theme_mode_light'),
+                              key: const Key('theme_mode_light'),
                               value: ThemeMode.light,
-                              label: 'Light',
+                              label: l10n.settingsThemeLight,
                             ),
                             OrcSegmentOption(
-                              key: Key('theme_mode_system'),
+                              key: const Key('theme_mode_system'),
                               value: ThemeMode.system,
-                              label: 'System',
+                              label: l10n.settingsThemeSystem,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        const Divider(height: 1),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Text(
+                              l10n.settingsLanguage,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: t.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _languageSubtitle(
+                                  l10n,
+                                  widget.controller.appLocale,
+                                ),
+                                textAlign: TextAlign.end,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: t.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        OrcSegmentedControl<String>(
+                          key: const Key('language_selector'),
+                          expand: true,
+                          selected:
+                              widget.controller.appLocale?.languageCode ??
+                                  'auto',
+                          onChanged: (code) => widget.controller.setAppLocale(
+                            code == 'auto' ? null : Locale(code),
+                          ),
+                          options: [
+                            OrcSegmentOption(
+                              key: const Key('language_auto'),
+                              value: 'auto',
+                              label: l10n.settingsLanguageAuto,
+                            ),
+                            const OrcSegmentOption(
+                              key: Key('language_en'),
+                              value: 'en',
+                              label: 'EN',
+                            ),
+                            const OrcSegmentOption(
+                              key: Key('language_ru'),
+                              value: 'ru',
+                              label: 'RU',
+                            ),
+                            const OrcSegmentOption(
+                              key: Key('language_nl'),
+                              value: 'nl',
+                              label: 'NL',
                             ),
                           ],
                         ),
@@ -931,7 +1045,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _sectionLabel(context, 'Diagnostics'),
+                  _sectionLabel(context, l10n.settingsSectionDiagnostics),
                   OrcCard(
                     padding: EdgeInsets.zero,
                     child: Column(
@@ -939,10 +1053,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         ListTile(
                           key: const Key('settings_diagnostic_logs_tile'),
                           leading: const Icon(Icons.receipt_long_outlined),
-                          title: const Text('Diagnostic Logs'),
-                          subtitle: const Text(
-                            'View live runtime & audit logs, filter, copy, or export',
-                          ),
+                          title: Text(l10n.logsTitle),
+                          subtitle: Text(l10n.settingsDiagnosticLogsSub),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () {
                             Navigator.of(context).push(
@@ -963,10 +1075,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                               Icons.power_settings_new,
                               color: t.statusRed,
                             ),
-                            title: const Text('Quit ORCSync Completely'),
-                            subtitle: const Text(
-                              'Stop the background sync service and close the app (useful before upgrading)',
-                            ),
+                            title: Text(l10n.settingsQuitApp),
+                            subtitle: Text(l10n.settingsQuitAppSub),
                             onTap: () =>
                                 widget.controller.quitDesktopApplication(),
                           ),
@@ -975,29 +1085,24 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _sectionLabel(context, 'About ORCSync'),
+                  _sectionLabel(context, l10n.settingsSectionAbout),
                   OrcCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'ORCSync App $kOrcsyncAppVersion • Core ${diag?.coreVersion ?? kOrcsyncAppVersion}',
+                          l10n.settingsAboutVersion(
+                            kOrcsyncAppVersion,
+                            diag?.coreVersion ?? kOrcsyncAppVersion,
+                          ),
                           style: Theme.of(context)
                               .textTheme
                               .titleSmall
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 8),
                         Text(
-                          'Backend: ${widget.controller.backend.backendLabel}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: t.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'ORCSync saves observed and successfully read file versions. Deleting a file on the sending device never deletes copies already saved on the receiving device.',
+                          l10n.settingsAboutNote,
                           style: TextStyle(
                             fontSize: 12.5,
                             color: t.textSecondary,

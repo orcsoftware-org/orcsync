@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common_widgets.dart';
@@ -35,6 +36,7 @@ class _LogsScreenState extends State<LogsScreen> {
   }
 
   Future<void> _downloadLogs() async {
+    final l10n = context.l10n;
     setState(() => _isDownloading = true);
     try {
       final path = await widget.controller.downloadLogs(
@@ -43,14 +45,18 @@ class _LogsScreenState extends State<LogsScreen> {
       );
       if (mounted) {
         if (path != null) {
-          showAppSnack(context, 'Logs saved to $path');
+          showAppSnack(context, l10n.logsSavedSnack(path));
         } else {
-          showAppSnack(context, 'Log export cancelled');
+          showAppSnack(context, l10n.logsExportCancelled);
         }
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, 'Could not export logs: $e', isError: true);
+        showAppSnack(
+          context,
+          l10n.logsExportError(e.toString()),
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _isDownloading = false);
@@ -58,6 +64,7 @@ class _LogsScreenState extends State<LogsScreen> {
   }
 
   Future<void> _copyLogs() async {
+    final l10n = context.l10n;
     final text = widget.controller.logStore.buildExportDocument(
       diagnostics: widget.controller.diagnostics,
       levelFilter: _levelFilter,
@@ -65,12 +72,13 @@ class _LogsScreenState extends State<LogsScreen> {
     );
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) {
-      showAppSnack(context, 'Copied logs to clipboard');
+      showAppSnack(context, l10n.logsCopiedSnack);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final lines = widget.controller.logStore.filtered(
       levelFilter: _levelFilter,
@@ -105,18 +113,18 @@ class _LogsScreenState extends State<LogsScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.download_outlined, size: 18),
-                      label: const Text('Download Logs'),
+                      label: Text(l10n.logsDownloadButton),
                     ),
                   ),
                   const SizedBox(width: 8),
                   IconButton.outlined(
-                    tooltip: 'Copy all visible logs',
+                    tooltip: l10n.logsCopyTooltip,
                     onPressed: _copyLogs,
                     icon: const Icon(Icons.copy_outlined, size: 18),
                   ),
                   const SizedBox(width: 4),
                   IconButton.outlined(
-                    tooltip: 'Clear current view',
+                    tooltip: l10n.logsClearTooltip,
                     onPressed: () {
                       setState(() {
                         widget.controller.logStore.clearView();
@@ -135,19 +143,19 @@ class _LogsScreenState extends State<LogsScreen> {
                       child: Row(
                         children: [
                           ChoiceChip(
-                            label: const Text('All'),
+                            label: Text(l10n.logsFilterAll),
                             selected: _levelFilter == 'all',
                             onSelected: (_) => setState(() => _levelFilter = 'all'),
                           ),
                           const SizedBox(width: 6),
                           ChoiceChip(
-                            label: const Text('Info'),
+                            label: Text(l10n.logsFilterInfo),
                             selected: _levelFilter == 'info',
                             onSelected: (_) => setState(() => _levelFilter = 'info'),
                           ),
                           const SizedBox(width: 6),
                           ChoiceChip(
-                            label: const Text('Warn / Error'),
+                            label: Text(l10n.logsFilterWarnError),
                             selected: _levelFilter == 'warn_error',
                             onSelected: (_) => setState(() => _levelFilter = 'warn_error'),
                           ),
@@ -157,7 +165,7 @@ class _LogsScreenState extends State<LogsScreen> {
                   ),
                   const SizedBox(width: 8),
                   FilterChip(
-                    label: const Text('Follow'),
+                    label: Text(l10n.logsFollow),
                     selected: _autoScroll,
                     onSelected: (v) => setState(() => _autoScroll = v),
                   ),
@@ -167,7 +175,7 @@ class _LogsScreenState extends State<LogsScreen> {
               TextField(
                 controller: _searchCtrl,
                 decoration: InputDecoration(
-                  hintText: 'Filter logs (e.g. mTLS, sync, error)…',
+                  hintText: l10n.logsSearchHint,
                   prefixIcon: const Icon(Icons.search, size: 20),
                   suffixIcon: _searchCtrl.text.isNotEmpty
                       ? IconButton(
@@ -191,10 +199,10 @@ class _LogsScreenState extends State<LogsScreen> {
         const Divider(height: 1),
         Expanded(
           child: lines.isEmpty
-              ? const EmptyStateView(
+              ? EmptyStateView(
                   icon: Icons.receipt_long_outlined,
-                  title: 'No matching logs',
-                  subtitle: 'Activity, transfers, and errors will appear here.',
+                  title: l10n.logsEmptyTitle,
+                  subtitle: l10n.logsEmptySub,
                 )
               : Container(
                   color: scheme.surfaceContainerLowest,
@@ -259,7 +267,7 @@ class _LogsScreenState extends State<LogsScreen> {
 
     if (!widget.showAppBar) return content;
     return Scaffold(
-      appBar: AppBar(title: const Text('Diagnostic Logs')),
+      appBar: AppBar(title: Text(l10n.logsTitle)),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),

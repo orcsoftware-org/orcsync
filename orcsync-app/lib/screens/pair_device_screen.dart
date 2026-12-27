@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../models/pairing_invite_codec.dart';
 import '../state/app_controller.dart';
@@ -97,12 +98,16 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
               .toList();
           _justPairedName = req.peerDisplayName;
         });
-        showAppSnack(context, 'Mutually paired with ${req.peerDisplayName}!');
+        showAppSnack(context, context.l10n.pairPairedWith(req.peerDisplayName));
         await _startOrRefreshV2Qr();
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -116,12 +121,16 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
               .where((r) => r.requestId != req.requestId)
               .toList();
         });
-        showAppSnack(context, 'Rejected pairing request from ${req.peerDisplayName}');
+        showAppSnack(
+          context,
+          context.l10n.pairDeclinedFrom(req.peerDisplayName),
+        );
       }
     } catch (_) {}
   }
 
   void _tryParseInvite(String raw) {
+    final l10n = context.l10n;
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
       setState(() {
@@ -138,7 +147,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         if (!widget.controller.isDirectLinkSupported) {
           setState(() {
             _parsedLegacyOffer = null;
-            _parseError = 'Direct Link QR codes are supported on Android devices.';
+            _parseError = l10n.pairDirectAndroidOnly;
           });
           return;
         }
@@ -164,7 +173,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         if (v2.deviceId == widget.controller.myDeviceId) {
           setState(() {
             _parsedLegacyOffer = null;
-            _parseError = "That's this device's own code. Scan or paste another device's code.";
+            _parseError = l10n.pairOwnCodeError;
           });
           return;
         }
@@ -189,7 +198,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
       if (offer.deviceId == widget.controller.myDeviceId) {
         setState(() {
           _parsedLegacyOffer = null;
-          _parseError = "That's this device's own code. Scan or paste another device's code.";
+          _parseError = l10n.pairOwnCodeError;
         });
         return;
       }
@@ -200,7 +209,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     } catch (_) {
       setState(() {
         _parsedLegacyOffer = null;
-        _parseError = 'Not a valid ORCSync invite code yet.';
+        _parseError = l10n.pairInvalidCode;
       });
     }
   }
@@ -227,7 +236,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         });
         showAppSnack(
           context,
-          'Connected directly to ${join.peerDisplayName}!',
+          context.l10n.pairConnectedDirect(join.peerDisplayName),
         );
         return;
       }
@@ -259,7 +268,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         setState(() {
           _pairing = false;
           _outboundStatus = null;
-          _parseError = ErrorTranslator.translate(e).detail;
+          _parseError = ErrorTranslator.translate(e, l10n: context.l10n).detail;
         });
       }
     }
@@ -294,7 +303,10 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
             _justPairedName = session.peerDisplayName;
             _pasteCtrl.clear();
           });
-          showAppSnack(context, 'Mutually paired with ${session.peerDisplayName}!');
+          showAppSnack(
+            context,
+            context.l10n.pairPairedWith(session.peerDisplayName),
+          );
         }
         return;
       }
@@ -309,7 +321,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         setState(() {
           _pairing = false;
           _outboundStatus = null;
-          _parseError = ErrorTranslator.translate(e).detail;
+          _parseError = ErrorTranslator.translate(e, l10n: context.l10n).detail;
         });
       }
     }
@@ -335,7 +347,11 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _pairing = false);
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -366,7 +382,11 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         _sasLocallyConfirmed = false;
         _outboundStatus = 'sas_verify';
       });
-      showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+      showAppSnack(
+        context,
+        ErrorTranslator.translate(e, l10n: context.l10n).detail,
+        isError: true,
+      );
     }
   }
 
@@ -399,10 +419,13 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                 passphrase: pendingDirect.directPassphrase ?? '',
               );
             } catch (e) {
-              directSetupWarning = ErrorTranslator.translate(e).detail;
+              directSetupWarning = mounted
+                  ? ErrorTranslator.translate(e, l10n: context.l10n).detail
+                  : ErrorTranslator.translate(e).detail;
             }
           }
           if (!mounted) return;
+          final l10n = context.l10n;
           setState(() {
             _outboundSession = null;
             _outboundStatus = null;
@@ -412,15 +435,18 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
           if (directSetupWarning != null) {
             showAppSnack(
               context,
-              'Paired with ${session.peerDisplayName}, but Direct Link setup hit an issue: $directSetupWarning',
+              l10n.pairDirectWarning(
+                session.peerDisplayName,
+                directSetupWarning,
+              ),
               isError: true,
             );
           } else {
             showAppSnack(
               context,
               pendingDirect != null
-                  ? 'Paired & connected directly to ${session.peerDisplayName}!'
-                  : 'Mutually paired with ${session.peerDisplayName}!',
+                  ? l10n.pairPairedAndDirect(session.peerDisplayName)
+                  : l10n.pairPairedWith(session.peerDisplayName),
             );
           }
         } else if (st == 'rejected' || st == 'expired') {
@@ -430,11 +456,12 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
             _outboundSession = null;
             _outboundStatus = null;
           });
+          final l10n = context.l10n;
           showAppSnack(
             context,
             st == 'rejected'
-                ? '${session.peerDisplayName} rejected the pairing request'
-                : 'Pairing session expired. Try again.',
+                ? l10n.pairPeerDeclined(session.peerDisplayName)
+                : l10n.pairSessionExpired,
             isError: true,
           );
         }
@@ -446,7 +473,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text ?? '';
     if (text.trim().isEmpty) {
-      if (mounted) showAppSnack(context, 'Clipboard is empty');
+      if (mounted) showAppSnack(context, context.l10n.pairClipboardEmpty);
       return;
     }
     _pasteCtrl.text = text.trim();
@@ -460,11 +487,11 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         _pasteCtrl.text = scanned;
         _tryParseInvite(scanned);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         showAppSnack(
           context,
-          'QR scanner unavailable ($e). You can paste the invite code below.',
+          context.l10n.pairScannerUnavailable,
           isError: true,
         );
       }
@@ -483,11 +510,15 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
           _parsedLegacyOffer = null;
           _pasteCtrl.clear();
         });
-        showAppSnack(context, 'Paired with ${offer.displayName}');
+        showAppSnack(context, context.l10n.pairPairedWith(offer.displayName));
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _pairing = false);
@@ -496,12 +527,13 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final offer = widget.controller.myPairingOffer;
 
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) => Scaffold(
-        appBar: AppBar(title: const Text('Pair Device')),
+        appBar: AppBar(title: Text(l10n.pairTitle)),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
@@ -537,7 +569,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  '${req.peerDisplayName} wants to pair',
+                                  l10n.devicesWantsToPair(req.peerDisplayName),
                                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -548,8 +580,8 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                           const SizedBox(height: 8),
                           Text(
                             req.mode == PendingPairingModeDto.lanSas
-                                ? 'Confirm this 6-digit code matches on ${req.peerDisplayName}:'
-                                : 'Scanned your QR code. Verification code:',
+                                ? l10n.pairConfirmCode(req.peerDisplayName)
+                                : l10n.pairScannedQrCode,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           const SizedBox(height: 6),
@@ -568,7 +600,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                               Expanded(
                                 child: OutlinedButton(
                                   onPressed: () => _rejectIncoming(req),
-                                  child: const Text('Reject'),
+                                  child: Text(l10n.commonDecline),
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -580,8 +612,8 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                                   icon: const Icon(Icons.verified_user_outlined, size: 18),
                                   label: Text(
                                     req.mode == PendingPairingModeDto.lanSas
-                                        ? 'Codes Match — Trust'
-                                        : 'Trust Device',
+                                        ? l10n.pairCodesMatchTrust
+                                        : l10n.pairTrustDevice,
                                   ),
                                 ),
                               ),
@@ -593,16 +625,16 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                   ),
 
                 SegmentedButton<int>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: 0,
-                      label: Text('Show My QR'),
-                      icon: Icon(Icons.qr_code_2),
+                      label: Text(l10n.pairTabShowQr),
+                      icon: const Icon(Icons.qr_code_2),
                     ),
                     ButtonSegment(
                       value: 1,
-                      label: Text('Add Device'),
-                      icon: Icon(Icons.add_link),
+                      label: Text(l10n.pairTabAddDevice),
+                      icon: const Icon(Icons.add_link),
                     ),
                   ],
                   selected: {_segment},
@@ -622,12 +654,13 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
   }
 
   Widget _buildMyCodeTab(BuildContext context, PairingOfferDto? legacyOffer) {
+    final l10n = context.l10n;
     final v2 = _offerV2;
     if (v2 == null && legacyOffer == null) {
-      return const EmptyStateView(
+      return EmptyStateView(
         icon: Icons.qr_code_2,
-        title: 'Preparing device code…',
-        subtitle: 'Waiting for local network service to start.',
+        title: l10n.pairPreparingTitle,
+        subtitle: l10n.pairPreparingSub,
       );
     }
 
@@ -635,7 +668,8 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         ? PairingInviteCodec.encodeV2(v2)
         : PairingInviteCodec.encode(legacyOffer!);
     final displayName = v2?.displayName ?? legacyOffer!.displayName;
-    final endpoint = v2?.endpointAddr ?? legacyOffer!.endpointAddr ?? 'Offline';
+    final endpoint =
+        v2?.endpointAddr ?? legacyOffer!.endpointAddr ?? l10n.statusOffline;
     final fp = v2?.certFingerprintBlake3 ?? legacyOffer!.certFingerprintBlake3;
     final scheme = Theme.of(context).colorScheme;
 
@@ -676,9 +710,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  v2 != null
-                      ? 'Single-use QR • Scan from phone, then click Trust here'
-                      : 'Scan or paste on your other device',
+                  v2 != null ? l10n.pairQrCaption : l10n.pairQrCaptionSimple,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: scheme.primary,
@@ -688,7 +720,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                 const SizedBox(height: 14),
                 VerificationCodeBox(
                   fullFingerprintHex: fp,
-                  label: 'My Verification Code',
+                  label: l10n.pairMySecurityCode,
                 ),
                 const SizedBox(height: 16),
                 Row(
@@ -697,15 +729,15 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                       child: FilledButton.icon(
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: encodedInvite));
-                          showAppSnack(context, 'Compact invite copied (${encodedInvite.length} chars)');
+                          showAppSnack(context, l10n.pairInviteCopied);
                         },
                         icon: const Icon(Icons.copy_outlined, size: 18),
-                        label: const Text('Copy Compact Invite'),
+                        label: Text(l10n.pairCopyInvite),
                       ),
                     ),
                     const SizedBox(width: 8),
                     IconButton.filledTonal(
-                      tooltip: 'Generate fresh QR code',
+                      tooltip: l10n.pairRefreshQrTooltip,
                       onPressed: _startingV2 ? null : _startOrRefreshV2Qr,
                       icon: const Icon(Icons.refresh),
                     ),
@@ -717,7 +749,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
         ),
         const SizedBox(height: 12),
         Text(
-          'No need to copy anything back: once your phone scans this QR, a 1-click Trust prompt appears at the top of this screen.',
+          l10n.pairQrHelper,
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
@@ -728,6 +760,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
   }
 
   Widget _buildAddDeviceTab(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final myId = widget.controller.myDeviceId;
     final trustedIds = widget.controller.activePeers.map((p) => p.deviceId).toSet();
@@ -749,7 +782,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Paired with $_justPairedName! You can start syncing right away.',
+                      l10n.pairSuccessBanner(_justPairedName!),
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF0F766E),
@@ -774,15 +807,17 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                 children: [
                   Text(
                     _outboundStatus == 'sas_verify'
-                        ? 'Verify Code with ${_outboundSession!.peerDisplayName}'
-                        : 'Waiting for ${_outboundSession!.peerDisplayName} to click Trust…',
+                        ? l10n.pairVerifyWith(_outboundSession!.peerDisplayName)
+                        : l10n.pairWaitingForTrust(
+                            _outboundSession!.peerDisplayName,
+                          ),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Verification code (check both screens match):',
+                    l10n.pairVerifyBothScreens,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 6),
@@ -801,7 +836,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                       key: const Key('confirm_sas_trust_button'),
                       onPressed: _confirmOutboundSas,
                       icon: const Icon(Icons.verified_user_outlined),
-                      label: const Text('Codes Match — Trust Device'),
+                      label: Text(l10n.pairCodesMatchTrust),
                     )
                   else
                     const LinearProgressIndicator(),
@@ -816,7 +851,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
           FilledButton.icon(
             onPressed: _pairing ? null : _scanQr,
             icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('Scan QR Code'),
+            label: Text(l10n.pairScanQrButton),
           ),
           const SizedBox(height: 12),
         ],
@@ -833,7 +868,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                     const Icon(Icons.radar, size: 18),
                     const SizedBox(width: 8),
                     Text(
-                      'Nearby on Wi-Fi',
+                      l10n.pairNearbyTitle,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
@@ -845,14 +880,16 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                           : () => widget.controller
                               .discoverLanPeers(reason: 'pair_scan', triggerRefresh: false),
                       child: Text(
-                        widget.controller.isDiscoveringPeers ? 'Scanning…' : 'Scan',
+                        widget.controller.isDiscoveringPeers
+                            ? l10n.commonScanning
+                            : l10n.commonScan,
                       ),
                     ),
                   ],
                 ),
                 if (nearbyPeers.isEmpty)
                   Text(
-                    'No unpaired ORCSync devices found on Wi-Fi yet. Tap Scan or use a QR / compact invite.',
+                    l10n.pairNoNearby,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
@@ -866,7 +903,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                       subtitle: Text(peer.endpointAddr),
                       trailing: FilledButton.tonal(
                         onPressed: _pairing ? null : () => _startOutboundSas(peer),
-                        child: const Text('Pair'),
+                        child: Text(l10n.commonPair),
                       ),
                     ),
               ],
@@ -885,7 +922,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Compact Invite Fallback',
+                      l10n.pairPasteSectionTitle,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
@@ -893,7 +930,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                     TextButton.icon(
                       onPressed: _pasteFromClipboard,
                       icon: const Icon(Icons.content_paste, size: 18),
-                      label: const Text('Paste'),
+                      label: Text(l10n.commonPaste),
                     ),
                   ],
                 ),
@@ -903,7 +940,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                   minLines: 2,
                   maxLines: 3,
                   decoration: InputDecoration(
-                    hintText: 'Paste compact orcsync://pair?v=2&… code',
+                    hintText: l10n.pairPasteHint,
                     border: const OutlineInputBorder(),
                     errorText: _parseError,
                   ),
@@ -922,14 +959,14 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Verify Device Identity',
+                    l10n.pairVerifyIdentityTitle,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '${_parsedLegacyOffer!.displayName} • ${_parsedLegacyOffer!.endpointAddr ?? "No address"}',
+                    '${_parsedLegacyOffer!.displayName} • ${_parsedLegacyOffer!.endpointAddr ?? l10n.pairNoAddress}',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
@@ -937,7 +974,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                   const SizedBox(height: 12),
                   VerificationCodeBox(
                     fullFingerprintHex: _parsedLegacyOffer!.certFingerprintBlake3,
-                    label: 'Check this matches on ${_parsedLegacyOffer!.displayName}',
+                    label: l10n.pairCheckMatchesOn(_parsedLegacyOffer!.displayName),
                   ),
                   const SizedBox(height: 16),
                   FilledButton.icon(
@@ -950,7 +987,7 @@ class _PairDeviceScreenState extends State<PairDeviceScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.verified_user_outlined),
-                    label: const Text('Codes Match — Trust Device'),
+                    label: Text(l10n.pairCodesMatchTrust),
                   ),
                 ],
               ),

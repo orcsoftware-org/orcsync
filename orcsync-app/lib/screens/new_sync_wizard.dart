@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/contract_suggestion_cache.dart';
 import '../services/platform_io_service.dart';
@@ -118,35 +119,42 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
         }
       } catch (e) {
         if (mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: context.l10n).detail,
+            isError: true,
+          );
         }
       }
       return;
     }
 
     if (pickerUnavailable && !Platform.isAndroid && mounted) {
+      final l10n = context.l10n;
       final pathCtrl = TextEditingController();
-      final labelCtrl = TextEditingController(text: 'Photos');
+      final labelCtrl = TextEditingController(
+        text: l10n.wizardDefaultFolderLabel,
+      );
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Add Folder Path'),
+          title: Text(l10n.wizardAddFolderTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: labelCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Label',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: l10n.wizardFolderLabel,
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: pathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Folder path',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: l10n.wizardFolderPath,
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -154,11 +162,11 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Add'),
+              child: Text(l10n.commonAdd),
             ),
           ],
         ),
@@ -166,7 +174,9 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       if (ok == true && pathCtrl.text.trim().isNotEmpty && mounted) {
         try {
           final col = await widget.controller.addSourceFolder(
-            labelCtrl.text.trim().isEmpty ? 'Folder' : labelCtrl.text.trim(),
+            labelCtrl.text.trim().isEmpty
+                ? l10n.commonFolder
+                : labelCtrl.text.trim(),
             pathCtrl.text.trim(),
           );
           if (mounted) {
@@ -180,7 +190,11 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
           }
         } catch (e) {
           if (mounted) {
-            showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+            showAppSnack(
+              context,
+              ErrorTranslator.translate(e, l10n: context.l10n).detail,
+              isError: true,
+            );
           }
         }
       }
@@ -194,7 +208,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
     } else if (_selectedFiles.length == 1) {
       _titleCtrl.text = _selectedFiles.first.displayName;
     } else {
-      _titleCtrl.text = '${_selectedFiles.length} files';
+      _titleCtrl.text = context.l10n.commonFileCount(_selectedFiles.length);
     }
   }
 
@@ -220,27 +234,28 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       return;
     }
     if (pickerUnavailable && !Platform.isAndroid && mounted) {
+      final l10n = context.l10n;
       final pathCtrl = TextEditingController();
       final entered = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Add File Path'),
+          title: Text(l10n.wizardAddFileTitle),
           content: TextField(
             controller: pathCtrl,
             autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'File path',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: l10n.wizardFilePath,
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(pathCtrl.text.trim()),
-              child: const Text('Add'),
+              child: Text(l10n.commonAdd),
             ),
           ],
         ),
@@ -286,6 +301,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       return;
     }
     setState(() => _submitting = true);
+    final l10n = context.l10n;
     final peerId = _selectedPeerId!;
     final peerName = widget.controller.peerNameFor(peerId);
     final messenger = ScaffoldMessenger.of(context);
@@ -294,7 +310,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       if (_isOneTime) {
         final defaultLabel = _selectedFiles.length == 1
             ? _selectedFiles.first.displayName
-            : '${_selectedFiles.length} files';
+            : l10n.commonFileCount(_selectedFiles.length);
         final title =
             _titleCtrl.text.trim().isEmpty ? defaultLabel : _titleCtrl.text.trim();
         final result = await widget.controller.proposeOneTimeSend(
@@ -317,21 +333,26 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
               ..hideCurrentSnackBar()
               ..showSnackBar(
                 SnackBar(
-                  content: Text('Sent one-time transfer "$title" to $peerName'),
+                  content: Text(l10n.wizardSentOneTime(title, peerName)),
                   behavior: SnackBarBehavior.floating,
                 ),
               );
           } else {
             final friendly = ErrorTranslator.translate(
-              result.deliveryError ?? 'Peer unreachable',
+              result.deliveryError ?? l10n.errorDeviceUnreachable,
               peerName: peerName,
+              l10n: l10n,
             );
             messenger
               ..hideCurrentSnackBar()
               ..showSnackBar(
                 SnackBar(
                   content: Text(
-                    'Saved transfer "$title", but $peerName couldn\'t be reached (${friendly.detail})',
+                    l10n.wizardSavedOneTimeOffline(
+                      title,
+                      peerName,
+                      friendly.detail,
+                    ),
                   ),
                   behavior: SnackBarBehavior.floating,
                   backgroundColor: errorBg,
@@ -362,21 +383,26 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
             ..hideCurrentSnackBar()
             ..showSnackBar(
               SnackBar(
-                content: Text('Sent sync request "$title" to $peerName'),
+                content: Text(l10n.wizardSentInvite(title, peerName)),
                 behavior: SnackBarBehavior.floating,
               ),
             );
         } else {
           final friendly = ErrorTranslator.translate(
-            result.deliveryError ?? 'Peer unreachable',
+            result.deliveryError ?? l10n.errorDeviceUnreachable,
             peerName: peerName,
+            l10n: l10n,
           );
           messenger
             ..hideCurrentSnackBar()
             ..showSnackBar(
               SnackBar(
                 content: Text(
-                  'Saved sync "$title", but $peerName couldn\'t be reached (${friendly.detail})',
+                  l10n.wizardSavedSyncOffline(
+                    title,
+                    peerName,
+                    friendly.detail,
+                  ),
                 ),
                 behavior: SnackBarBehavior.floating,
                 backgroundColor: errorBg,
@@ -386,7 +412,8 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
       }
     } catch (e) {
       if (mounted) {
-        final friendly = ErrorTranslator.translate(e, peerName: peerName);
+        final friendly =
+            ErrorTranslator.translate(e, peerName: peerName, l10n: l10n);
         if (friendly.detail.toLowerCase().contains('sync loop') ||
             friendly.detail.toLowerCase().contains('overlaps')) {
           setState(() => _submitOverlapError = friendly.detail);
@@ -441,10 +468,13 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
     );
     final hasAnyFileSize = _selectedFiles.any((f) => f.sizeBytes != null);
 
+    final l10n = context.l10n;
     final t = context.orc;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isOneTime ? 'Send Files Once' : 'New Sync'),
+        title: Text(
+          _isOneTime ? l10n.wizardTitleOneTime : l10n.wizardTitleContinuous,
+        ),
       ),
       body: Center(
         child: ConstrainedBox(
@@ -483,24 +513,24 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                           }
                         });
                       },
-                      options: const [
+                      options: [
                         OrcSegmentOption(
-                          key: Key('new_sync_mode_continuous'),
+                          key: const Key('new_sync_mode_continuous'),
                           value: false,
-                          label: 'Continuous Sync',
+                          label: l10n.wizardModeContinuous,
                         ),
                         OrcSegmentOption(
-                          key: Key('new_sync_mode_one_time'),
+                          key: const Key('new_sync_mode_one_time'),
                           value: true,
-                          label: 'Send Once',
+                          label: l10n.wizardModeOneTime,
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Text(
                       _isOneTime
-                          ? 'Send selected files once — auto-completes after delivery and stays out of your Folders tab.'
-                          : 'Continuously sync a folder to the target device whenever files are added.',
+                          ? l10n.wizardModeOneTimeHint
+                          : l10n.wizardModeContinuousHint,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: t.textSecondary,
@@ -517,13 +547,13 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, 'Send to device'),
+                    _stepTitle(context, l10n.wizardSectionDevice),
                     if (peers.isEmpty)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.devices_outlined),
-                        title: const Text('No paired devices yet'),
-                        subtitle: const Text('Pair a target device first.'),
+                        title: Text(l10n.devicesEmptyTitle),
+                        subtitle: Text(l10n.wizardNoPeersSub),
                         trailing: FilledButton.tonal(
                           onPressed: () async {
                             await Navigator.of(context).push(
@@ -534,7 +564,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                             );
                             if (mounted) setState(() {});
                           },
-                          child: const Text('Pair'),
+                          child: Text(l10n.commonPair),
                         ),
                       )
                     else
@@ -576,13 +606,19 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _stepTitle(context, 'Files to send', bottomPadding: 0),
+                          _stepTitle(
+                            context,
+                            l10n.wizardSectionFiles,
+                            bottomPadding: 0,
+                          ),
                           TextButton.icon(
                             key: const Key('pick_one_time_files_button'),
                             onPressed: _pickFiles,
                             icon: const Icon(Icons.attach_file, size: 18),
                             label: Text(
-                              _selectedFiles.isEmpty ? 'Choose Files' : 'Add More',
+                              _selectedFiles.isEmpty
+                                  ? l10n.wizardChooseFiles
+                                  : l10n.wizardAddMore,
                             ),
                           ),
                         ],
@@ -592,13 +628,11 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.insert_drive_file_outlined),
-                          title: const Text('No files selected yet'),
-                          subtitle: const Text(
-                            'Choose one or more files from this device to send once.',
-                          ),
+                          title: Text(l10n.wizardNoFilesTitle),
+                          subtitle: Text(l10n.wizardNoFilesSub),
                           trailing: FilledButton.tonal(
                             onPressed: _pickFiles,
-                            child: const Text('Choose'),
+                            child: Text(l10n.commonChoose),
                           ),
                         )
                       else ...[
@@ -639,7 +673,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                               ),
                               IconButton(
                                 key: Key('remove_one_time_file_$i'),
-                                tooltip: 'Remove file',
+                                tooltip: l10n.wizardRemoveFile,
                                 icon: const Icon(Icons.close, size: 18),
                                 onPressed: () => _removeSelectedFile(i),
                               ),
@@ -658,8 +692,12 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                               const SizedBox(width: 6),
                               Text(
                                 hasAnyFileSize
-                                    ? '${_selectedFiles.length} ${_selectedFiles.length == 1 ? "file" : "files"} • ${formatBytes(totalSelectedBytes)}'
-                                    : '${_selectedFiles.length} ${_selectedFiles.length == 1 ? "file" : "files"} selected',
+                                    ? '${l10n.commonFileCount(_selectedFiles.length)} • ${formatBytes(totalSelectedBytes)}'
+                                    : l10n.wizardFilesSelected(
+                                        l10n.commonFileCount(
+                                          _selectedFiles.length,
+                                        ),
+                                      ),
                                 style: OrcTypography.mono(
                                   fontSize: 11.5,
                                   color: t.textSecondary,
@@ -680,17 +718,17 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _stepTitle(context, 'Transfer name (optional)'),
+                      _stepTitle(context, l10n.wizardSectionTransferName),
                       TextField(
                         key: const Key('new_sync_name_field'),
                         controller: _titleCtrl,
                         onChanged: (val) {
                           _userEditedTitle = val.trim().isNotEmpty;
                         },
-                        decoration: const InputDecoration(
-                          labelText: 'Transfer name',
-                          hintText: 'e.g. Demo Slides',
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: l10n.wizardTransferNameLabel,
+                          hintText: l10n.wizardTransferNameHint,
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ],
@@ -706,11 +744,15 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _stepTitle(context, 'Send from folder', bottomPadding: 0),
+                        _stepTitle(
+                          context,
+                          l10n.wizardSectionFolder,
+                          bottomPadding: 0,
+                        ),
                         TextButton.icon(
                           onPressed: _pickNewFolder,
                           icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Pick Folder'),
+                          label: Text(l10n.wizardPickFolder),
                         ),
                       ],
                     ),
@@ -719,11 +761,11 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.folder_outlined),
-                        title: const Text('No active folders yet'),
-                        subtitle: const Text('Pick a folder from this device to share.'),
+                        title: Text(l10n.wizardNoFoldersTitle),
+                        subtitle: Text(l10n.wizardNoFoldersSub),
                         trailing: FilledButton.tonal(
                           onPressed: _pickNewFolder,
-                          child: const Text('Pick'),
+                          child: Text(l10n.commonChoose),
                         ),
                       )
                     else
@@ -776,17 +818,17 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, 'Sync name'),
+                    _stepTitle(context, l10n.wizardSectionSyncName),
                     TextField(
                       key: const Key('new_sync_name_field'),
                       controller: _titleCtrl,
                       onChanged: (val) {
                         _userEditedTitle = val.trim().isNotEmpty;
                       },
-                      decoration: const InputDecoration(
-                        labelText: 'Sync name',
-                        hintText: 'e.g. Camera Roll',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: l10n.wizardSectionSyncName,
+                        hintText: l10n.wizardSyncNameHint,
+                        border: const OutlineInputBorder(),
                       ),
                     ),
                   ],
@@ -800,7 +842,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, 'Which files'),
+                    _stepTitle(context, l10n.wizardSectionWhichFiles),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -809,8 +851,8 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                           ChoiceChip(
                             label: Text(
                               s.sourceLabel != null
-                                  ? '${s.label} (${s.sourceLabel})'
-                                  : s.label,
+                                  ? '${_localizedExtSuggestionLabel(l10n, s)} (${s.sourceLabel})'
+                                  : _localizedExtSuggestionLabel(l10n, s),
                             ),
                             selected: _extKey(_extensions) == s.key,
                             onSelected: (_) {
@@ -826,12 +868,11 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                     TextField(
                       key: const Key('new_sync_custom_ext_field'),
                       controller: _customExtCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Custom file extensions (optional)',
-                        hintText:
-                            'Leave empty for all files, or e.g. jpg, png, mp4',
+                      decoration: InputDecoration(
+                        labelText: l10n.wizardCustomExtLabel,
+                        hintText: l10n.wizardCustomExtHint,
                         isDense: true,
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
                       onChanged: (val) {
                         setState(() {
@@ -852,16 +893,16 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _stepTitle(context, 'Starting point'),
+                    _stepTitle(context, l10n.wizardSectionStartingPoint),
                     SegmentedButton<String>(
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                           value: 'include_existing',
-                          label: Text('Existing & new'),
+                          label: Text(l10n.wizardIncludeExisting),
                         ),
                         ButtonSegment(
                           value: 'from_activation',
-                          label: Text('New files only'),
+                          label: Text(l10n.wizardNewOnly),
                         ),
                       ],
                       selected: {_startMode},
@@ -884,9 +925,9 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                   collapsedShape: const Border(),
                   initiallyExpanded: _showMoreOptions,
                   onExpansionChanged: (v) => setState(() => _showMoreOptions = v),
-                  title: const Text('More options'),
+                  title: Text(l10n.commonMoreOptions),
                   subtitle: Text(
-                    '${_maxFileBytes == null ? "No size limit" : "Max ${formatBytes(_maxFileBytes!)}"} • ${_renamePolicyLabel(_renamePolicy)}',
+                    '${_maxFileBytes == null ? l10n.sizeLimitNoLimit : l10n.sizeLimitMax(formatBytes(_maxFileBytes!))} • ${_renamePolicyLabel(l10n, _renamePolicy)}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   children: [
@@ -894,7 +935,7 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Maximum file size',
+                        l10n.incomingMaxAcceptedSize,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                     ),
@@ -912,24 +953,24 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'When a file is renamed',
+                        l10n.wizardWhenRenamed,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                     ),
                     const SizedBox(height: 8),
                     SegmentedButton<String>(
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                           value: 'rename_existing',
-                          label: Text('Rename'),
+                          label: Text(l10n.wizardRenameUpdate),
                         ),
                         ButtonSegment(
                           value: 'create_new_entry',
-                          label: Text('Save copy'),
+                          label: Text(l10n.wizardRenameCopy),
                         ),
                         ButtonSegment(
                           value: 'provenance_event_only',
-                          label: Text('Track only'),
+                          label: Text(l10n.wizardRenameKeep),
                         ),
                       ],
                       selected: {_renamePolicy},
@@ -941,16 +982,16 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Invite expires in',
+                        l10n.wizardExpiresIn,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                     ),
                     const SizedBox(height: 8),
                     SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 1, label: Text('24 hours')),
-                        ButtonSegment(value: 7, label: Text('7 days')),
-                        ButtonSegment(value: 30, label: Text('30 days')),
+                      segments: [
+                        ButtonSegment(value: 1, label: Text(l10n.wizardExpires24h)),
+                        ButtonSegment(value: 7, label: Text(l10n.wizardExpires7d)),
+                        ButtonSegment(value: 30, label: Text(l10n.wizardExpires30d)),
                       ],
                       selected: {_inviteExpiryDays},
                       onSelectionChanged: (s) => setState(() {
@@ -973,7 +1014,9 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.send_outlined),
-                label: Text(_isOneTime ? 'Send Files Once' : 'Send Invite'),
+                label: Text(
+                  _isOneTime ? l10n.wizardTitleOneTime : l10n.wizardSendInvite,
+                ),
               ),
             ],
           ),
@@ -1001,10 +1044,24 @@ class _NewSyncWizardScreenState extends State<NewSyncWizardScreen> {
   String _extKey(List<String> exts) =>
       ContractSuggestionCache.normalizeExtensions(exts).join(',');
 
-  static String _renamePolicyLabel(String policy) => switch (policy) {
-        'rename_existing' => 'Renames rename synced file',
-        'create_new_entry' => 'Renamed files saved as new',
-        'provenance_event_only' => 'Renames tracked only',
-        _ => 'Renames rename synced file',
+  static String _localizedExtSuggestionLabel(
+    AppLocalizations l10n,
+    SuggestionEntry<List<String>> s,
+  ) {
+    if (!s.isBuiltIn) return s.label;
+    return switch (s.key) {
+      '' => l10n.commonAllFiles,
+      'heic,jpeg,jpg,mov,mp4,png,webp' => l10n.suggestionPhotosVideos,
+      'doc,docx,md,pdf,txt' => l10n.suggestionDocuments,
+      _ => s.label,
+    };
+  }
+
+  static String _renamePolicyLabel(AppLocalizations l10n, String policy) =>
+      switch (policy) {
+        'rename_existing' => l10n.wizardRenameSummaryUpdate,
+        'create_new_entry' => l10n.wizardRenameSummaryCopy,
+        'provenance_event_only' => l10n.wizardRenameSummaryKeep,
+        _ => l10n.wizardRenameSummaryUpdate,
       };
 }

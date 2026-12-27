@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
@@ -31,7 +32,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _focusPeerNonce = 0;
   bool _startupFolderDialogShown = false;
 
-  static const _titles = ['Devices', 'ORCSync', 'Folders'];
+  List<String> _titles(AppLocalizations l10n) => [
+        l10n.homeTitleDevices,
+        l10n.homeTitleSync,
+        l10n.homeTitleFolders,
+      ];
 
   @override
   void initState() {
@@ -54,24 +59,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _startupFolderDialogShown = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !widget.controller.shouldPromptStartupSaveFolder) return;
+      final l10n = context.l10n;
       final grant = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           key: const Key('startup_default_folder_dialog'),
-          title: const Text('Choose Save Folder'),
-          content: const Text(
-            'ORCSync recommends saving received files in Download/ORCSync on this device. Grant folder access now so incoming syncs work right away.',
-          ),
+          title: Text(l10n.homeStartupFolderTitle),
+          content: Text(l10n.homeStartupFolderBody),
           actions: [
             TextButton(
               key: const Key('startup_default_folder_later'),
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Not now'),
+              child: Text(l10n.commonNotNow),
             ),
             FilledButton(
               key: const Key('startup_default_folder_grant'),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Grant Access'),
+              child: Text(l10n.homeStartupFolderGrant),
             ),
           ],
         ),
@@ -95,7 +99,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (mounted) {
           showAppSnack(
             context,
-            'Default save folder set to ${formatReadableFolderPath(picked.pathOrUri)}',
+            context.l10n.homeStartupFolderSaved(
+              formatReadableFolderPath(picked.pathOrUri),
+            ),
           );
         }
       } on SafWritePermissionDeniedException catch (e) {
@@ -106,7 +112,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       } catch (e) {
         widget.controller.dismissStartupFolderPrompt();
         if (mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: context.l10n).detail,
+            isError: true,
+          );
         }
       }
     });
@@ -141,7 +151,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
-  Widget? _buildFab() {
+  Widget? _buildFab(AppLocalizations l10n) {
     if (_selectedIndex == 0) {
       return FloatingActionButton.extended(
         key: const Key('pair_device_fab'),
@@ -153,7 +163,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           );
         },
         icon: const Icon(Icons.qr_code_2),
-        label: const Text('Pair Device'),
+        label: Text(l10n.homePairDevice),
       );
     }
     return FloatingActionButton.extended(
@@ -166,26 +176,27 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         );
       },
       icon: const Icon(Icons.add),
-      label: const Text('New Sync'),
+      label: Text(l10n.homeNewSync),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
         final c = widget.controller;
 
         if (c.isInitializing) {
-          return const Scaffold(
+          return Scaffold(
             body: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text('Starting ORCSync…'),
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  Text(l10n.homeStarting),
                 ],
               ),
             ),
@@ -194,12 +205,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
         if (c.startupError != null) {
           return Scaffold(
-            appBar: AppBar(title: const Text('ORCSync')),
+            appBar: AppBar(title: Text(l10n.appTitle)),
             body: EmptyStateView(
               icon: Icons.error_outline,
               title: c.startupError!.title,
               subtitle: c.startupError!.detail,
-              actionLabel: 'Retry',
+              actionLabel: l10n.commonRetry,
               onAction: c.initialize,
             ),
           );
@@ -266,7 +277,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'Direct Link active • ${c.directLinkBannerSubtitle}',
+                                l10n.homeDirectLinkBanner(
+                                  c.directLinkBannerSubtitle,
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -285,7 +298,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                                 visualDensity: VisualDensity.compact,
                               ),
                               onPressed: () => c.stopDirectLink(),
-                              child: const Text('End'),
+                              child: Text(l10n.commonEnd),
                             ),
                           ],
                         ),
@@ -309,7 +322,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    _titles[_selectedIndex],
+                    _titles(l10n)[_selectedIndex],
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ],
@@ -334,7 +347,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 else
                   IconButton(
                     key: const Key('top_bar_refresh_button'),
-                    tooltip: 'Refresh',
+                    tooltip: l10n.commonRefresh,
                     icon: const Icon(Icons.refresh),
                     onPressed: () {
                       c.refreshAll();
@@ -343,7 +356,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                 IconButton(
                   key: const Key('settings_button'),
-                  tooltip: 'Settings',
+                  tooltip: l10n.commonSettings,
                   icon: const Icon(Icons.settings_outlined),
                   onPressed: _openSettings,
                 ),
@@ -354,7 +367,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             if (isWide) {
               return Scaffold(
                 appBar: appBar,
-                floatingActionButton: _buildFab(),
+                floatingActionButton: _buildFab(l10n),
                 body: Row(
                   children: [
                     NavigationRail(
@@ -368,7 +381,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           child: Padding(
                             padding: const EdgeInsets.only(bottom: 16),
                             child: IconButton(
-                              tooltip: 'Settings',
+                              tooltip: l10n.commonSettings,
                               icon: const Icon(Icons.settings_outlined),
                               onPressed: _openSettings,
                             ),
@@ -376,10 +389,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         ),
                       ),
                       destinations: [
-                        const NavigationRailDestination(
-                          icon: Icon(Icons.devices_outlined),
-                          selectedIcon: Icon(Icons.devices),
-                          label: Text('Devices'),
+                        NavigationRailDestination(
+                          icon: const Icon(Icons.devices_outlined),
+                          selectedIcon: const Icon(Icons.devices),
+                          label: Text(l10n.homeTabDevices),
                         ),
                         NavigationRailDestination(
                           icon: Badge(
@@ -392,12 +405,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             label: Text('$attentionCount'),
                             child: const Icon(Icons.dynamic_feed),
                           ),
-                          label: const Text('Feed'),
+                          label: Text(l10n.homeTabFeed),
                         ),
-                        const NavigationRailDestination(
-                          icon: Icon(Icons.folder_outlined),
-                          selectedIcon: Icon(Icons.folder),
-                          label: Text('Folders'),
+                        NavigationRailDestination(
+                          icon: const Icon(Icons.folder_outlined),
+                          selectedIcon: const Icon(Icons.folder),
+                          label: Text(l10n.homeTabFolders),
                         ),
                       ],
                     ),
@@ -411,16 +424,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             return Scaffold(
               appBar: appBar,
               body: bodyContent,
-              floatingActionButton: _buildFab(),
+              floatingActionButton: _buildFab(l10n),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: _selectedIndex,
                 onDestinationSelected: (i) =>
                     setState(() => _selectedIndex = i),
                 destinations: [
-                  const NavigationDestination(
-                    icon: Icon(Icons.devices_outlined),
-                    selectedIcon: Icon(Icons.devices),
-                    label: 'Devices',
+                  NavigationDestination(
+                    icon: const Icon(Icons.devices_outlined),
+                    selectedIcon: const Icon(Icons.devices),
+                    label: l10n.homeTabDevices,
                   ),
                   NavigationDestination(
                     icon: Badge(
@@ -433,12 +446,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       label: Text('$attentionCount'),
                       child: const Icon(Icons.dynamic_feed),
                     ),
-                    label: 'Feed',
+                    label: l10n.homeTabFeed,
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.folder_outlined),
-                    selectedIcon: Icon(Icons.folder),
-                    label: 'Folders',
+                  NavigationDestination(
+                    icon: const Icon(Icons.folder_outlined),
+                    selectedIcon: const Icon(Icons.folder),
+                    label: l10n.homeTabFolders,
                   ),
                 ],
               ),

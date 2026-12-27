@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
@@ -148,16 +149,17 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
       return;
     }
     if (pickerUnavailable && !Platform.isAndroid && mounted) {
+      final l10n = context.l10n;
       final ctrl = TextEditingController(text: _destinationRoot);
       final entered = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Destination Folder Path'),
+          title: Text(l10n.approveDestPathTitle),
           content: TextField(
             controller: ctrl,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: 'Destination folder path',
+              labelText: l10n.approveDestPathLabel,
               hintText: Platform.isWindows
                   ? r'C:\Users\you\ORCSync\Camera'
                   : '/home/user/ORCSync/Camera',
@@ -167,11 +169,11 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('Use Folder'),
+              child: Text(l10n.approveUseFolder),
             ),
           ],
         ),
@@ -227,7 +229,10 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
       });
       _refreshPreview();
       if (result.savedPreset != null) {
-        showAppSnack(context, 'Saved preset "${result.savedPreset!.name}"');
+        showAppSnack(
+          context,
+          context.l10n.approveSavedPreset(result.savedPreset!.name),
+        );
       }
     }
   }
@@ -262,12 +267,13 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
   }
 
   Future<void> _approve() async {
+    final l10n = context.l10n;
     var chosenDest = _destinationRoot.trim();
     if (widget.controller.requireSafTargetsOnly &&
         !chosenDest.toLowerCase().startsWith('content://')) {
       showAppSnack(
         context,
-        'Please choose a shared folder on this device before accepting.',
+        l10n.approveChooseFolderFirst,
         isError: true,
       );
       return;
@@ -317,7 +323,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
         try {
           await widget.controller.setDefaultDestinationRoot(chosenDest);
         } catch (e) {
-          defaultWarning = ErrorTranslator.translate(e).detail;
+          defaultWarning = ErrorTranslator.translate(e, l10n: l10n).detail;
         }
       }
 
@@ -329,8 +335,11 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
             SnackBar(
               content: Text(
                 defaultWarning == null
-                    ? 'Accepted "${widget.contract.mappingLabel}".'
-                    : 'Accepted "${widget.contract.mappingLabel}", but could not save default folder ($defaultWarning)',
+                    ? l10n.approveAccepted(widget.contract.mappingLabel)
+                    : l10n.approveAcceptedDefaultWarn(
+                        widget.contract.mappingLabel,
+                        defaultWarning,
+                      ),
               ),
               behavior: SnackBarBehavior.floating,
               backgroundColor: defaultWarning != null ? errorBg : null,
@@ -339,7 +348,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
       }
     } catch (e) {
       if (mounted) {
-        final detail = ErrorTranslator.translate(e).detail;
+        final detail = ErrorTranslator.translate(e, l10n: l10n).detail;
         if (detail.toLowerCase().contains('sync loop') ||
             detail.toLowerCase().contains('overlaps')) {
           setState(() => _submitOverlapError = detail);
@@ -352,16 +361,21 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
   }
 
   Future<void> _decline() async {
+    final l10n = context.l10n;
     setState(() => _submitting = true);
     try {
       await widget.controller.declineIncomingSync(widget.contract);
       if (mounted) {
         Navigator.of(context).pop(false);
-        showAppSnack(context, 'Declined sync request');
+        showAppSnack(context, l10n.approveDeclined);
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: l10n).detail,
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -373,6 +387,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
+        final l10n = context.l10n;
         final scheme = Theme.of(context).colorScheme;
         final c = widget.contract;
         final sourceName = widget.controller.peerNameFor(c.sourceDeviceId);
@@ -400,18 +415,18 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
               );
         final displayDest = trimmedDest.isEmpty
             ? (mustChooseSharedFolder
-                ? 'No shared folder selected yet'
+                ? l10n.approveNoFolderSelected
                 : (widget.controller.diagnostics?.effectiveDefaultDestinationRoot.isNotEmpty == true
                     ? formatReadableFolderPath(
                         widget.controller.diagnostics!.effectiveDefaultDestinationRoot,
                       )
-                    : 'Default Received Folder'))
+                    : l10n.settingsDefaultFolder))
             : formatReadableFolderPath(trimmedDest);
 
         return Scaffold(
       appBar: AppBar(
         title: Text(
-          c.oneTime ? 'Incoming One-Time Transfer' : 'Review Incoming Share',
+          c.oneTime ? l10n.approveTitleOneTime : l10n.approveTitleContinuous,
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -430,7 +445,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _submitting ? null : _decline,
-                      child: const Text('Decline'),
+                      child: Text(l10n.commonDecline),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -452,7 +467,9 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                             )
                           : const Icon(Icons.check_circle_outline),
                       label: Text(
-                        c.oneTime ? 'Accept & Receive' : 'Accept & Start',
+                        c.oneTime
+                            ? l10n.approveAcceptReceive
+                            : l10n.approveAcceptStart,
                       ),
                     ),
                   ),
@@ -501,9 +518,9 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                                   ),
                                   if (c.oneTime) ...[
                                     const SizedBox(width: 8),
-                                    const OrcPill(
-                                      key: Key('approve_one_time_pill'),
-                                      label: 'One-Time',
+                                    OrcPill(
+                                      key: const Key('approve_one_time_pill'),
+                                      label: l10n.commonOneTime,
                                       tone: OrcPillTone.amber,
                                     ),
                                   ],
@@ -511,8 +528,8 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                               ),
                               Text(
                                 c.oneTime
-                                    ? 'Sent once by $sourceName'
-                                    : 'Shared by $sourceName',
+                                    ? l10n.approveSentOnceBy(sourceName)
+                                    : l10n.approveSharedBy(sourceName),
                                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                       color: scheme.onSurfaceVariant,
                                     ),
@@ -532,14 +549,15 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                             Chip(
                               avatar: const Icon(Icons.insert_drive_file_outlined, size: 15),
                               label: Text(
-                                '${c.oneTimeFileCount} ${c.oneTimeFileCount == 1 ? "file" : "files"}'
-                                '${c.oneTimeTotalBytes != null ? " • ${formatBytes(c.oneTimeTotalBytes!)}" : ""}',
+                                c.oneTimeTotalBytes != null
+                                    ? '${l10n.commonFileCount(c.oneTimeFileCount!)} • ${formatBytes(c.oneTimeTotalBytes!)}'
+                                    : l10n.commonFileCount(c.oneTimeFileCount!),
                               ),
                               visualDensity: VisualDensity.compact,
                             ),
-                          const Chip(
-                            avatar: Icon(Icons.check_circle_outline, size: 15),
-                            label: Text('Auto-completes once received'),
+                          Chip(
+                            avatar: const Icon(Icons.check_circle_outline, size: 15),
+                            label: Text(l10n.approveAutoCompletes),
                             visualDensity: VisualDensity.compact,
                           ),
                         ] else ...[
@@ -547,7 +565,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                           avatar: const Icon(Icons.filter_list, size: 15),
                           label: Text(
                             c.includeExtensions.isEmpty
-                                ? 'All files'
+                                ? l10n.commonAllFiles
                                 : c.includeExtensions.join(', '),
                           ),
                           visualDensity: VisualDensity.compact,
@@ -556,8 +574,8 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                           avatar: const Icon(Icons.schedule, size: 15),
                           label: Text(
                             c.selectionStartMode == 'from_activation'
-                                ? 'New files only'
-                                : 'Existing & new files',
+                                ? l10n.wizardNewOnly
+                                : l10n.approveExistingAndNew,
                           ),
                           visualDensity: VisualDensity.compact,
                         ),
@@ -565,7 +583,7 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                         if (c.maxFileBytes != null)
                           Chip(
                             avatar: const Icon(Icons.data_usage_outlined, size: 15),
-                            label: Text('Max ${formatBytes(c.maxFileBytes!)}'),
+                            label: Text(l10n.sizeLimitMax(formatBytes(c.maxFileBytes!))),
                             visualDensity: VisualDensity.compact,
                           ),
                       ],

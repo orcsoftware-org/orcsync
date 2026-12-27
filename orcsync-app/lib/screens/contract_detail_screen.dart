@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
@@ -223,16 +224,17 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
       return;
     }
     if (pickerUnavailable && !Platform.isAndroid && mounted) {
+      final l10n = context.l10n;
       final ctrl = TextEditingController(text: _destinationRoot);
       final entered = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Destination Folder for This Sync'),
+          title: Text(l10n.contractDestDialogTitle),
           content: TextField(
             controller: ctrl,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: 'Destination folder (leave empty for default)',
+              labelText: l10n.contractDestDialogLabel,
               hintText: Platform.isWindows
                   ? r'C:\Users\you\ORCSync\Camera'
                   : '/home/user/ORCSync/Camera',
@@ -242,11 +244,11 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('Use Folder'),
+              child: Text(l10n.approveUseFolder),
             ),
           ],
         ),
@@ -284,11 +286,18 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
           _destinationCleared = false;
           _dirty = false;
         });
-        showAppSnack(context, _postSaveMigrationMessage(mig, nextRoot: nextRoot));
+        showAppSnack(
+          context,
+          _postSaveMigrationMessage(context.l10n, mig, nextRoot: nextRoot),
+        );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -337,11 +346,15 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     });
     _refreshPreview(contract);
     if (result.savedPreset != null) {
-      showAppSnack(context, 'Saved preset "${result.savedPreset!.name}"');
+      showAppSnack(
+        context,
+        context.l10n.approveSavedPreset(result.savedPreset!.name),
+      );
     }
   }
 
   Future<void> _saveChanges(ContractModel contract) async {
+    final l10n = context.l10n;
     setState(() => _saving = true);
     try {
       final String? destArg;
@@ -372,13 +385,14 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
       showAppSnack(
         context,
         _postSaveMigrationMessage(
+          l10n,
           mig,
           nextRoot: destArg,
         ),
       );
     } catch (e) {
       if (mounted) {
-        final detail = ErrorTranslator.translate(e).detail;
+        final detail = ErrorTranslator.translate(e, l10n: l10n).detail;
         if (detail.toLowerCase().contains('sync loop') ||
             detail.toLowerCase().contains('overlaps')) {
           setState(() => _submitOverlapError = detail);
@@ -396,25 +410,23 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     String rawTarget,
     String displayTarget,
   ) async {
+    final l10n = context.l10n;
     final outcome = await controller.openFolderInExplorerDetailed(rawTarget);
     if (!context.mounted || outcome == OpenFolderOutcome.opened) return;
     if (outcome == OpenFolderOutcome.appPrivateInaccessible) {
       final move = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Saved in App-Private Storage'),
-          content: const Text(
-            'Android file managers cannot browse app-private storage. '
-            'Move this sync to a shared folder (such as Download/ORCSync) to open and view your files directly.',
-          ),
+          title: Text(l10n.foldersAppPrivateTitle),
+          content: Text(l10n.foldersAppPrivateBody),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Move to Shared Folder'),
+              child: Text(l10n.incomingMoveToShared),
             ),
           ],
         ),
@@ -426,23 +438,24 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     }
     showAppSnack(
       context,
-      'Could not open folder in your file manager ($displayTarget)',
+      l10n.commonCouldNotOpenFolder(displayTarget),
       isError: true,
     );
   }
 
   Future<void> _editAlias(BuildContext context, ContractModel contract) async {
+    final l10n = context.l10n;
     final ctrl = TextEditingController(text: contract.localAlias ?? '');
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Edit Sync Alias'),
+        title: Text(l10n.contractEditAliasTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Give "${contract.rawMappingLabel}" a local nickname on this device (leave empty to reset).',
+              l10n.contractEditAliasBody(contract.rawMappingLabel),
               style: Theme.of(ctx).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -452,7 +465,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
               autofocus: true,
               maxLength: 64,
               decoration: InputDecoration(
-                labelText: 'Custom alias',
+                labelText: l10n.contractAliasLabel,
                 hintText: contract.rawMappingLabel,
                 border: const OutlineInputBorder(),
               ),
@@ -462,12 +475,12 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             key: const Key('contract_alias_save_button'),
             onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Save Alias'),
+            child: Text(l10n.commonSave),
           ),
         ],
       ),
@@ -482,13 +495,17 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
         showAppSnack(
           context,
           saved != null
-              ? 'Sync renamed to "$saved"'
-              : 'Sync alias cleared — using "${contract.rawMappingLabel}"',
+              ? l10n.contractRenamedSnack(saved)
+              : l10n.contractAliasCleared(contract.rawMappingLabel),
         );
       }
     } catch (e) {
       if (context.mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -497,24 +514,23 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     BuildContext context,
     ContractModel contract,
   ) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Stop this sync permanently?'),
-        content: const Text(
-          'Stopping (revoking) a sync rule is permanent for this revision and notifies the paired device. Previously saved files are never deleted.',
-        ),
+        title: Text(l10n.contractStopTitle),
+        content: Text(l10n.contractStopBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Stop Permanently'),
+            child: Text(l10n.contractStopButton),
           ),
         ],
       ),
@@ -523,11 +539,15 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
       try {
         await controller.revokeContract(contract);
         if (context.mounted) {
-          showAppSnack(context, 'Sync stopped permanently');
+          showAppSnack(context, l10n.contractStoppedSnack);
         }
       } catch (e) {
         if (context.mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: l10n).detail,
+            isError: true,
+          );
         }
       }
     }
@@ -537,24 +557,23 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     BuildContext context,
     ContractModel contract,
   ) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this sync?'),
-        content: Text(
-          'Remove "${contract.mappingLabel}" from this device? Previously saved files are never deleted.',
-        ),
+        title: Text(l10n.contractDeleteTitle),
+        content: Text(l10n.contractDeleteBody(contract.mappingLabel)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
+            child: Text(l10n.commonDelete),
           ),
         ],
       ),
@@ -563,34 +582,39 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
       try {
         await controller.deleteContract(contract);
         if (context.mounted) {
-          showAppSnack(context, 'Deleted "${contract.mappingLabel}"');
+          showAppSnack(context, l10n.contractDeletedSnack(contract.mappingLabel));
           Navigator.of(context).pop();
         }
       } catch (e) {
         if (context.mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: l10n).detail,
+            isError: true,
+          );
         }
       }
     }
   }
 
   String _postSaveMigrationMessage(
+    AppLocalizations l10n,
     ContractMigrationStatusModel? mig, {
     String? nextRoot,
   }) {
     if (mig != null && (mig.isActive || mig.isOutOfSync)) {
-      return 'Folder is out of sync — moving saved files to the new location…';
+      return l10n.syncMovingFilesSnack;
     }
     if (mig != null && mig.hasMissing) {
       final missing = mig.job?.missingCount ?? 0;
-      return "Couldn't find all files locally — $missing not found in previous folders";
+      return l10n.contractMissingFoundSnack(missing);
     }
     if (nextRoot != null) {
       return nextRoot.isEmpty
-          ? 'Using default received folder for future files'
-          : 'Updated destination folder for future files';
+          ? l10n.contractUpdatedDefaultSnack
+          : l10n.contractUpdatedDestSnack;
     }
-    return 'Updated destination & organization rules for future files';
+    return l10n.contractUpdatedRulesSnack;
   }
 
   Future<void> _confirmAndRequestRefresh(
@@ -599,23 +623,20 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     String peerName,
     int missingCount,
   ) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Request Refresh from $peerName?'),
-        content: Text(
-          '$missingCount saved ${missingCount == 1 ? "file was" : "files were"} not found locally. '
-          'ORCSync can ask $peerName to re-transfer only those missing files into your current destination folder. '
-          'If $peerName is offline right now, it will start automatically when it reconnects to Wi-Fi.',
-        ),
+        title: Text(l10n.contractRefreshTitle(peerName)),
+        content: Text(l10n.contractRefreshBody(missingCount, peerName)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Request Refresh'),
+            child: Text(l10n.contractRefreshButton),
           ),
         ],
       ),
@@ -626,21 +647,25 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
         if (context.mounted) {
           final req = status.request;
           if (req == null) {
-            showAppSnack(context, 'Refresh request sent to $peerName');
+            showAppSnack(context, l10n.contractRefreshSent(peerName));
           } else if (req.status == RefreshRequestStatusDto.queuedForPeer) {
             showAppSnack(
               context,
-              'Refresh queued — $peerName will send missing files when it reconnects',
+              l10n.contractRefreshQueuedSnack(peerName),
             );
           } else if (req.availableOnSender == 0) {
             showAppSnack(
               context,
-              'No missing files are still available unchanged on $peerName',
+              l10n.contractRefreshNoneAvail(peerName),
             );
           } else {
             showAppSnack(
               context,
-              'Refreshing ${req.availableOnSender} of ${req.totalRequested} missing files from $peerName…',
+              l10n.contractRefreshStarting(
+                req.availableOnSender,
+                req.totalRequested,
+                peerName,
+              ),
             );
           }
         }
@@ -648,7 +673,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
         if (context.mounted) {
           showAppSnack(
             context,
-            ErrorTranslator.translate(e, peerName: peerName).detail,
+            ErrorTranslator.translate(e, peerName: peerName, l10n: l10n).detail,
             isError: true,
           );
         }
@@ -670,14 +695,15 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        final l10n = context.l10n;
         final contract = _findContract();
         if (contract == null) {
           return Scaffold(
-            appBar: AppBar(title: const Text('Sync Details')),
-            body: const EmptyStateView(
+            appBar: AppBar(title: Text(l10n.contractTitle)),
+            body: EmptyStateView(
               icon: Icons.sync_disabled,
-              title: 'Sync not found',
-              subtitle: 'This sync rule is no longer present.',
+              title: l10n.contractNotFound,
+              subtitle: l10n.contractNotFoundSub,
             ),
           );
         }
@@ -727,8 +753,12 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
               ? (controller.diagnostics?.effectiveDefaultDestinationRoot
                           .isNotEmpty ==
                       true
-                  ? '${formatReadableFolderPath(controller.diagnostics!.effectiveDefaultDestinationRoot)} (default)'
-                  : 'Default Received Folder')
+                  ? l10n.contractDefaultSuffix(
+                      formatReadableFolderPath(
+                        controller.diagnostics!.effectiveDefaultDestinationRoot,
+                      ),
+                    )
+                  : l10n.settingsDefaultFolder)
               : formatReadableFolderPath(trimmedDest);
           final overlapCheck = controller.checkFolderOverlap(
             folderPath: effectiveCheckDest,
@@ -743,8 +773,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
               actions: [
                 IconButton(
                   key: const Key('contract_edit_alias_button'),
-                  tooltip:
-                      contract.hasCustomAlias ? 'Edit Sync Alias' : 'Rename Sync',
+                  tooltip: l10n.contractEditAliasTitle,
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () => _editAlias(context, contract),
                 ),
@@ -771,7 +800,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                                       ? null
                                       : () =>
                                           _syncFromContract(contract, force: true),
-                                  child: const Text('Discard'),
+                                  child: Text(l10n.commonDiscard),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -793,7 +822,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                                               strokeWidth: 2),
                                         )
                                       : const Icon(Icons.check_circle_outline),
-                                  label: const Text('Save Changes'),
+                                  label: Text(l10n.contractSaveChanges),
                                 ),
                               ),
                             ],
@@ -913,13 +942,18 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                             );
                             if (context.mounted) {
                               showAppSnack(
-                                  context, _postSaveMigrationMessage(st));
+                                context,
+                                _postSaveMigrationMessage(context.l10n, st),
+                              );
                             }
                           } catch (e) {
                             if (context.mounted) {
                               showAppSnack(
                                 context,
-                                ErrorTranslator.translate(e).detail,
+                                ErrorTranslator.translate(
+                                  e,
+                                  l10n: context.l10n,
+                                ).detail,
                                 isError: true,
                               );
                             }
@@ -929,13 +963,19 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                           try {
                             await controller.cancelContractMigration(contract);
                             if (context.mounted) {
-                              showAppSnack(context, 'File move cancelled');
+                              showAppSnack(
+                                context,
+                                context.l10n.contractMoveCancelled,
+                              );
                             }
                           } catch (e) {
                             if (context.mounted) {
                               showAppSnack(
                                 context,
-                                ErrorTranslator.translate(e).detail,
+                                ErrorTranslator.translate(
+                                  e,
+                                  l10n: context.l10n,
+                                ).detail,
                                 isError: true,
                               );
                             }
@@ -955,14 +995,17 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                             if (context.mounted) {
                               showAppSnack(
                                 context,
-                                'Missing files acknowledged and cleared.',
+                                context.l10n.syncMissingCleared,
                               );
                             }
                           } catch (e) {
                             if (context.mounted) {
                               showAppSnack(
                                 context,
-                                ErrorTranslator.translate(e).detail,
+                                ErrorTranslator.translate(
+                                  e,
+                                  l10n: context.l10n,
+                                ).detail,
                                 isError: true,
                               );
                             }
@@ -987,8 +1030,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
             actions: [
               IconButton(
                 key: const Key('contract_edit_alias_button'),
-                tooltip:
-                    contract.hasCustomAlias ? 'Edit Sync Alias' : 'Rename Sync',
+                tooltip: l10n.contractEditAliasTitle,
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () => _editAlias(context, contract),
               ),
@@ -1024,7 +1066,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Source folder',
+                                  l10n.contractSourceFolder,
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleSmall
@@ -1042,7 +1084,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Open folder in file explorer',
+                            tooltip: l10n.commonOpenFolderTooltip,
                             icon: const Icon(Icons.folder_open_outlined),
                             onPressed: () async {
                               final outcome = await controller
@@ -1053,7 +1095,9 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                               }
                               showAppSnack(
                                 context,
-                                'Could not open folder (${formatReadableFolderPath(srcPath)})',
+                                context.l10n.commonCouldNotOpenFolder(
+                                  formatReadableFolderPath(srcPath),
+                                ),
                                 isError: true,
                               );
                             },
@@ -1080,7 +1124,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Receiver storage layout',
+                                l10n.contractReceiverLayout,
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleSmall
@@ -1089,7 +1133,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 contract.sharedLayoutPreview ??
-                                    'Organized privately by $peerName',
+                                    l10n.contractOrganizedPrivately(peerName),
                                 style: contract.sharedLayoutPreview != null
                                     ? OrcTypography.mono(
                                         fontSize: 12,
@@ -1117,6 +1161,50 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     );
   }
 
+  StatusPill _contractStatusPill(ContractModel contract, AppLocalizations l10n) {
+    final label = contract.localizedStateLabel(l10n);
+    if (contract.state == 'proposed' && contract.isExpired) {
+      return StatusPill(
+        label: label,
+        color: const Color(0xFF64748B),
+        icon: Icons.timer_off_outlined,
+      );
+    }
+    return switch (contract.state) {
+      'active' => StatusPill(
+          label: label,
+          color: const Color(0xFF0F766E),
+          icon: Icons.check_circle_outline,
+        ),
+      'proposed' => StatusPill(
+          label: label,
+          color: const Color(0xFFD97706),
+          icon: Icons.hourglass_top_rounded,
+        ),
+      'paused' => StatusPill(
+          label: label,
+          color: const Color(0xFF64748B),
+          icon: Icons.pause_circle_outline,
+        ),
+      'rejected' => StatusPill(
+          label: label,
+          color: const Color(0xFFDC2626),
+          icon: Icons.cancel_outlined,
+        ),
+      'revoked' => StatusPill(
+          label: label,
+          color: const Color(0xFFDC2626),
+          icon: Icons.stop_circle_outlined,
+        ),
+      'completed' => StatusPill(
+          label: label,
+          color: const Color(0xFF0F766E),
+          icon: Icons.check_circle_outline,
+        ),
+      _ => StatusPill(label: label, color: const Color(0xFF64748B)),
+    };
+  }
+
   Widget _buildHeaderCard(
     BuildContext context, {
     required ContractModel contract,
@@ -1125,6 +1213,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     required String peerName,
     required ActiveTransferSnapshotDto? activeTransfer,
   }) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final t = context.orc;
 
@@ -1150,15 +1239,15 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                   children: [
                     Text(
                       isSending
-                          ? 'Sending to $peerName'
-                          : 'Receiving from $peerName',
+                          ? l10n.contractSendingTo(peerName)
+                          : l10n.contractReceivingFrom(peerName),
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                     ),
                     if (contract.hasCustomAlias)
                       Text(
-                        'Original name: ${contract.rawMappingLabel}',
+                        l10n.contractOriginalName(contract.rawMappingLabel),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
@@ -1166,10 +1255,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                   ],
                 ),
               ),
-              StatusPill.forContractState(
-                contract.state,
-                isExpired: contract.isExpired,
-              ),
+              _contractStatusPill(contract, l10n),
             ],
           ),
           const SizedBox(height: 10),
@@ -1181,7 +1267,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                 avatar: const Icon(Icons.filter_list, size: 15),
                 label: Text(
                   contract.includeExtensions.isEmpty
-                      ? 'All files'
+                      ? l10n.commonAllFiles
                       : contract.includeExtensions.join(', '),
                 ),
                 visualDensity: VisualDensity.compact,
@@ -1190,15 +1276,17 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                 avatar: const Icon(Icons.schedule, size: 15),
                 label: Text(
                   contract.selectionStartMode == 'from_activation'
-                      ? 'New files only'
-                      : 'Existing & new files',
+                      ? l10n.wizardNewOnly
+                      : l10n.approveExistingAndNew,
                 ),
                 visualDensity: VisualDensity.compact,
               ),
               if (contract.maxFileBytes != null)
                 Chip(
                   avatar: const Icon(Icons.data_usage_outlined, size: 15),
-                  label: Text('Max ${formatBytes(contract.maxFileBytes!)}'),
+                  label: Text(
+                    l10n.sizeLimitMax(formatBytes(contract.maxFileBytes!)),
+                  ),
                   visualDensity: VisualDensity.compact,
                 ),
             ],
@@ -1206,8 +1294,11 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
           if (contract.progress != null) ...[
             const SizedBox(height: 10),
             Text(
-              '${contract.progress!.committedCount} files synced • '
-              '${contract.progress!.pendingCount + contract.progress!.inFlightCount} pending',
+              l10n.contractProgressSummary(
+                l10n.commonFileCount(contract.progress!.committedCount),
+                contract.progress!.pendingCount +
+                    contract.progress!.inFlightCount,
+              ),
               style: TextStyle(
                 color: isSending ? t.oliveText : t.amberText,
                 fontWeight: FontWeight.w600,
@@ -1237,19 +1328,25 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                             try {
                               final res = await controller.syncNow(contract);
                               if (context.mounted) {
+                                final s = context.l10n;
                                 showAppSnack(
                                   context,
                                   res.deliveriesCommitted == 0
-                                      ? 'Already up to date'
-                                      : 'Synced ${res.deliveriesCommitted} files',
+                                      ? s.contractUpToDate
+                                      : s.syncSyncedCount(
+                                          res.deliveriesCommitted,
+                                        ),
                                 );
                               }
                             } catch (e) {
                               if (context.mounted) {
                                 showAppSnack(
                                   context,
-                                  ErrorTranslator.translate(e, peerName: peerName)
-                                      .detail,
+                                  ErrorTranslator.translate(
+                                    e,
+                                    peerName: peerName,
+                                    l10n: context.l10n,
+                                  ).detail,
                                   isError: true,
                                 );
                               }
@@ -1262,7 +1359,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.sync),
-                    label: const Text('Sync Now'),
+                    label: Text(l10n.commonSyncNow),
                   ),
                 if (contract.state == 'active')
                   OutlinedButton.icon(
@@ -1273,14 +1370,17 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                         if (context.mounted) {
                           showAppSnack(
                             context,
-                            ErrorTranslator.translate(e).detail,
+                            ErrorTranslator.translate(
+                              e,
+                              l10n: context.l10n,
+                            ).detail,
                             isError: true,
                           );
                         }
                       }
                     },
                     icon: const Icon(Icons.pause),
-                    label: const Text('Pause'),
+                    label: Text(l10n.commonPause),
                   ),
                 if (contract.state == 'paused')
                   FilledButton.tonalIcon(
@@ -1291,14 +1391,17 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                         if (context.mounted) {
                           showAppSnack(
                             context,
-                            ErrorTranslator.translate(e).detail,
+                            ErrorTranslator.translate(
+                              e,
+                              l10n: context.l10n,
+                            ).detail,
                             isError: true,
                           );
                         }
                       }
                     },
                     icon: const Icon(Icons.play_arrow),
-                    label: const Text('Resume'),
+                    label: Text(l10n.commonResume),
                   ),
                 if (isSending &&
                     contract.state == 'proposed' &&
@@ -1311,22 +1414,25 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                         if (context.mounted) {
                           showAppSnack(
                             context,
-                            'Sent sync invite to $peerName',
+                            context.l10n.contractInviteSent(peerName),
                           );
                         }
                       } catch (e) {
                         if (context.mounted) {
                           showAppSnack(
                             context,
-                            ErrorTranslator.translate(e, peerName: peerName)
-                                .detail,
+                            ErrorTranslator.translate(
+                              e,
+                              peerName: peerName,
+                              l10n: context.l10n,
+                            ).detail,
                             isError: true,
                           );
                         }
                       }
                     },
                     icon: const Icon(Icons.send_outlined),
-                    label: const Text('Resend Invite'),
+                    label: Text(l10n.contractResendInvite),
                   ),
               ],
             ),
@@ -1341,6 +1447,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     ContractModel contract,
     ColorScheme scheme,
   ) {
+    final l10n = context.l10n;
     return Column(
       children: [
         if (!contract.isDeletable)
@@ -1349,15 +1456,13 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
             child: ListTile(
               leading: Icon(Icons.stop_circle_outlined, color: scheme.error),
               title: Text(
-                'Stop Permanently',
+                l10n.contractStopButton,
                 style: TextStyle(
                   color: scheme.error,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              subtitle: const Text(
-                'Revoke this sync rule on both devices. Saved copies remain safe.',
-              ),
+              subtitle: Text(l10n.contractStopSub),
               onTap: () => _confirmRevoke(context, contract),
             ),
           )
@@ -1367,27 +1472,23 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
             child: ListTile(
               leading: Icon(Icons.delete_outline, color: scheme.error),
               title: Text(
-                'Delete Sync from This Device',
+                l10n.contractDeleteTileTitle,
                 style: TextStyle(
                   color: scheme.error,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              subtitle: Text(
-                contract.isCompleted
-                    ? 'Remove this completed transfer from your list. Saved copies remain untouched.'
-                    : 'Remove this stopped sync from your list. Saved copies remain untouched.',
-              ),
+              subtitle: Text(l10n.contractDeleteTileSub),
               onTap: () => _confirmDelete(context, contract),
             ),
           ),
         const SizedBox(height: 8),
         ExpansionTile(
-          title: const Text('Technical details'),
+          title: Text(l10n.contractTechDetails),
           children: [
             ListTile(
               dense: true,
-              title: const Text('Contract ID'),
+              title: Text(l10n.contractSyncId),
               subtitle: SelectableText(
                 contract.contractId,
                 style: const TextStyle(fontFamily: 'monospace'),
@@ -1395,7 +1496,7 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
             ),
             ListTile(
               dense: true,
-              title: const Text('Protocol'),
+              title: Text(l10n.contractProtocol),
               subtitle: SelectableText(
                 'v${contract.protocolVersion}',
                 style: const TextStyle(fontFamily: 'monospace'),

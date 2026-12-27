@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
@@ -160,12 +161,19 @@ class _FoldersScreenState extends State<FoldersScreen> {
       if (mounted) {
         showAppSnack(
           context,
-          'Moving "${contract.mappingLabel}" to ${formatReadableFolderPath(picked.pathOrUri)}…',
+          context.l10n.foldersMovingSnack(
+            contract.mappingLabel,
+            formatReadableFolderPath(picked.pathOrUri),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -177,24 +185,22 @@ class _FoldersScreenState extends State<FoldersScreen> {
   }) async {
     final outcome = await controller.openFolderInExplorerDetailed(pathOrUri);
     if (!mounted || outcome == OpenFolderOutcome.opened) return;
+    final l10n = context.l10n;
     if (outcome == OpenFolderOutcome.appPrivateInaccessible) {
       final move = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Saved in App-Private Storage'),
-          content: const Text(
-            'Android file managers cannot browse app-private storage. '
-            'Move this sync to a shared folder (such as Download/ORCSync) to browse your saved files directly.',
-          ),
+          title: Text(l10n.foldersAppPrivateTitle),
+          content: Text(l10n.foldersAppPrivateBody),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             if (receivingContract != null)
               FilledButton(
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Move to Shared Folder'),
+                child: Text(l10n.incomingMoveToShared),
               ),
           ],
         ),
@@ -206,7 +212,10 @@ class _FoldersScreenState extends State<FoldersScreen> {
     }
     showAppSnack(
       context,
-      'Could not open "$label" in your file manager (${formatReadableFolderPath(pathOrUri)})',
+      l10n.commonCouldNotOpenNamedFolder(
+        label,
+        formatReadableFolderPath(pathOrUri),
+      ),
       isError: true,
     );
   }
@@ -215,13 +224,17 @@ class _FoldersScreenState extends State<FoldersScreen> {
     try {
       final res = await controller.syncNow(contract);
       if (mounted) {
+        final l10n = context.l10n;
         showAppSnack(
           context,
           res.deliveriesCommitted == 0
-              ? '"${contract.mappingLabel}" is up to date'
+              ? l10n.devicesSyncUpToDate(contract.mappingLabel)
               : res.bytesSent > 0
-                  ? 'Synced ${res.deliveriesCommitted} files (${formatBytes(res.bytesSent)})'
-                  : 'Synced ${res.deliveriesCommitted} files',
+                  ? l10n.syncSyncedWithBytes(
+                      res.deliveriesCommitted,
+                      formatBytes(res.bytesSent),
+                    )
+                  : l10n.syncSyncedCount(res.deliveriesCommitted),
         );
       }
     } catch (e) {
@@ -231,6 +244,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
           ErrorTranslator.translate(
             e,
             peerName: controller.peerNameFor(contract.targetDeviceId),
+            l10n: context.l10n,
           ).detail,
           isError: true,
         );
@@ -255,16 +269,24 @@ class _FoldersScreenState extends State<FoldersScreen> {
         totalCommitted += res.deliveriesCommitted;
       }
       if (mounted) {
+        final l10n = context.l10n;
         showAppSnack(
           context,
           totalCommitted == 0
-              ? 'Folder is up to date across ${toSync.length} device(s)'
-              : 'Synced $totalCommitted file(s) across ${toSync.length} device(s)',
+              ? l10n.foldersUpToDateDevices(toSync.length)
+              : l10n.foldersSyncedDevices(
+                  l10n.commonFileCount(totalCommitted),
+                  l10n.commonDeviceCount(toSync.length),
+                ),
         );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -284,6 +306,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
   }
 
   List<_ReceivingFolderGroup> _buildReceivingGroups(
+    AppLocalizations l10n,
     List<ContractModel> receivingContracts,
     Map<String, ReceivedDestinationSummaryDto> destByContractId,
     List<ReceivedDestinationSummaryDto> extraReceived,
@@ -342,8 +365,9 @@ class _FoldersScreenState extends State<FoldersScreen> {
           primary?.localPolicy?.destinationRoot ??
           controller.diagnostics?.effectiveDefaultDestinationRoot ??
           '';
-      final readablePath =
-          rawPath.isNotEmpty ? formatReadableFolderPath(rawPath) : 'Default folder';
+      final readablePath = rawPath.isNotEmpty
+          ? formatReadableFolderPath(rawPath)
+          : l10n.commonDefaultFolder;
       final contractSum = list.fold<int>(
         0,
         (sum, c) => sum + (c.progress?.committedCount ?? 0),
@@ -383,7 +407,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
           readablePath: readablePath,
           totalFiles: totalFiles,
           lastAdded: lastAdded,
-          presetName: _presetNameFor(primary),
+          presetName: _presetNameFor(l10n, primary),
           migration: migration,
           isAppPrivate: isAppPrivate,
         ),
@@ -393,6 +417,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
   }
 
   List<_SendingFolderGroup> _buildSendingGroups(
+    AppLocalizations l10n,
     List<ContractModel> sendingContracts,
     Map<String, SourceCollectionOverviewDto> colById,
   ) {
@@ -430,8 +455,9 @@ class _FoldersScreenState extends State<FoldersScreen> {
         }
       }
       final rawPath = col?.localPath ?? '';
-      final readablePath =
-          rawPath.isNotEmpty ? formatReadableFolderPath(rawPath) : 'Local folder';
+      final readablePath = rawPath.isNotEmpty
+          ? formatReadableFolderPath(rawPath)
+          : l10n.commonLocalFolder;
       final maxCommitted = list.fold<int>(
         0,
         (m, c) => (c.progress?.committedCount ?? 0) > m
@@ -455,12 +481,12 @@ class _FoldersScreenState extends State<FoldersScreen> {
       if (list.length == 1) {
         final exts = primary.includeExtensions;
         filterSummary = exts.isEmpty
-            ? 'All files'
+            ? l10n.commonAllFiles
             : exts.take(5).map((e) => '.$e').join(', ');
       } else if (hasAllFiles && filterSet.isEmpty) {
-        filterSummary = 'All files';
+        filterSummary = l10n.commonAllFiles;
       } else if (hasAllFiles && filterSet.isNotEmpty) {
-        filterSummary = 'Mixed file filters';
+        filterSummary = l10n.foldersMixedFilters;
       } else {
         filterSummary = filterSet.take(5).map((e) => '.$e').join(', ');
       }
@@ -481,7 +507,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     return groups;
   }
 
-  String? _presetNameFor(ContractModel? contract) {
+  String? _presetNameFor(AppLocalizations l10n, ContractModel? contract) {
     if (contract == null) return null;
     final pid = contract.localPolicy?.presetId;
     if (pid != null && pid.isNotEmpty) {
@@ -494,7 +520,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     for (final p in controller.organizationPresets) {
       if (p.template == tpl) return p.name;
     }
-    return 'Custom Layout';
+    return l10n.incomingCustomLayout;
   }
 
   @override
@@ -502,6 +528,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        final l10n = context.l10n;
         final myId = controller.myDeviceId;
 
         final receivingContracts = controller.contracts
@@ -525,8 +552,10 @@ class _FoldersScreenState extends State<FoldersScreen> {
                 !receivingContracts.any((c) => c.contractId == d.contractId))
             .toList(growable: false);
 
-        final sendingGroups = _buildSendingGroups(sendingContracts, colById);
+        final sendingGroups =
+            _buildSendingGroups(l10n, sendingContracts, colById);
         final receivingGroups = _buildReceivingGroups(
+          l10n,
           receivingContracts,
           destByContractId,
           extraReceived,
@@ -562,17 +591,17 @@ class _FoldersScreenState extends State<FoldersScreen> {
                   OrcSegmentOption(
                     key: const Key('folders_filter_all'),
                     value: _FolderFilter.all,
-                    label: 'All ($totalCount)',
+                    label: l10n.foldersFilterAll(totalCount),
                   ),
                   OrcSegmentOption(
                     key: const Key('folders_filter_receiving'),
                     value: _FolderFilter.receiving,
-                    label: 'Receiving ($recvCount)',
+                    label: l10n.foldersFilterReceiving(recvCount),
                   ),
                   OrcSegmentOption(
                     key: const Key('folders_filter_sending'),
                     value: _FolderFilter.sending,
-                    label: 'Sending ($sendCount)',
+                    label: l10n.foldersFilterSending(sendCount),
                   ),
                 ],
               ),
@@ -581,10 +610,9 @@ class _FoldersScreenState extends State<FoldersScreen> {
               if (totalCount == 0)
                 EmptyStateView(
                   icon: Icons.folder_outlined,
-                  title: 'No synced folders yet',
-                  subtitle:
-                      'Share a local folder or accept an incoming share from a paired device.',
-                  actionLabel: 'New Sync',
+                  title: l10n.foldersEmptyTitle,
+                  subtitle: l10n.foldersEmptySub,
+                  actionLabel: l10n.homeNewSync,
                   onAction: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -623,17 +651,21 @@ class _FoldersScreenState extends State<FoldersScreen> {
     };
   }
 
-  String _deviceRuleSubtitle(ContractModel c, {required String folderTitle}) {
+  String _deviceRuleSubtitle(
+    AppLocalizations l10n,
+    ContractModel c, {
+    required String folderTitle,
+  }) {
     final committed = c.progress?.committedCount ?? 0;
     final failed = c.progress?.failedCount ?? 0;
     final stateStr = c.isExpired
-        ? 'Expired'
+        ? l10n.statusExpired
         : switch (c.state) {
-            'proposed' => 'Waiting for approval',
-            'paused' => 'Paused • $committed files',
+            'proposed' => l10n.devicesWaitingApproval,
+            'paused' => l10n.devicesPausedFiles(committed),
             _ => failed > 0
-                ? '$failed failed • $committed synced'
-                : '$committed files synced',
+                ? l10n.foldersFailedSynced(failed, committed)
+                : l10n.foldersFilesSynced(l10n.commonFileCount(committed)),
           };
     if (c.mappingLabel.isNotEmpty && c.mappingLabel != folderTitle) {
       return '${c.mappingLabel} • $stateStr';
@@ -646,6 +678,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     required String expandKey,
     required List<_FolderDeviceEntry> devices,
   }) {
+    final l10n = context.l10n;
     final t = context.orc;
     final expanded = _expandedDeviceLists[expandKey] ?? false;
     final namesPreview = devices
@@ -653,8 +686,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
         .where((n) => n.isNotEmpty)
         .toSet()
         .join(', ');
-    final countLabel =
-        '${devices.length} ${devices.length == 1 ? 'device' : 'devices'}';
+    final countLabel = l10n.commonDeviceCount(devices.length);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -756,7 +788,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
                     ),
                     if (widget.onFocusDevice != null && dev.peerId.isNotEmpty)
                       IconButton(
-                        tooltip: 'View ${dev.peerName}',
+                        tooltip: l10n.foldersViewDevice(dev.peerName),
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints(
                           minWidth: 32,
@@ -789,6 +821,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     BuildContext context,
     _ReceivingFolderGroup group,
   ) {
+    final l10n = context.l10n;
     final t = context.orc;
     final primary = group.primaryContract;
     final cardId = group.cardContractId;
@@ -799,7 +832,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
             ? group.extraSummaries.first.syncName
             : _folderTitleFromPath(
                 group.rawPath,
-                fallback: primary?.mappingLabel ?? 'Saved Folder',
+                fallback: primary?.mappingLabel ?? l10n.commonSavedFolder,
               ));
 
     final devices = <_FolderDeviceEntry>[
@@ -808,7 +841,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
           peerId: c.sourceDeviceId,
           peerName: controller.peerNameFor(c.sourceDeviceId),
           contract: c,
-          subtitle: _deviceRuleSubtitle(c, folderTitle: folderTitle),
+          subtitle: _deviceRuleSubtitle(l10n, c, folderTitle: folderTitle),
           hasError: (c.progress?.failedCount ?? 0) > 0,
         ),
       for (final d in group.extraSummaries)
@@ -817,7 +850,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
           peerName: controller.peers.any((p) => p.deviceId == d.sourceDeviceId)
               ? controller.peerNameFor(d.sourceDeviceId)
               : d.sourceDeviceName,
-          subtitle: '${d.totalFiles} files',
+          subtitle: l10n.commonFileCount(d.totalFiles),
         ),
     ];
 
@@ -844,16 +877,16 @@ class _FoldersScreenState extends State<FoldersScreen> {
           children: [
             Row(
               children: [
-                const OrcPill(
-                  label: 'Receiving',
+                OrcPill(
+                  label: l10n.commonReceiving,
                   tone: OrcPillTone.amber,
                 ),
                 const Spacer(),
                 const SizedBox(width: 8),
                 Text(
                   group.lastAdded > 0
-                      ? '${group.totalFiles} files • +${group.lastAdded}'
-                      : '${group.totalFiles} files',
+                      ? '${l10n.commonFileCount(group.totalFiles)} • +${group.lastAdded}'
+                      : l10n.commonFileCount(group.totalFiles),
                   style: OrcTypography.mono(
                     fontSize: 11.5,
                     color: t.textSecondary,
@@ -922,22 +955,23 @@ class _FoldersScreenState extends State<FoldersScreen> {
                   if (group.isAppPrivate)
                     OrcPill(
                       key: Key('received_app_private_banner_$cardId'),
-                      label: 'App-private storage',
+                      label: l10n.foldersAppPrivatePill,
                       tone: OrcPillTone.amber,
                       icon: Icons.visibility_off_outlined,
                     ),
                   if (migration != null && migration.hasMissing)
                     OrcPill(
                       key: Key('received_migration_strip_$cardId'),
-                      label:
-                          '${migration.job?.missingCount ?? 0} files not found locally',
+                      label: l10n.foldersMissingLocalPill(
+                        migration.job?.missingCount ?? 0,
+                      ),
                       tone: OrcPillTone.red,
                       icon: Icons.warning_amber_rounded,
                     )
                   else if (migration != null && migration.isOutOfSync)
                     OrcPill(
                       key: Key('received_migration_strip_$cardId'),
-                      label: 'Out of sync',
+                      label: l10n.foldersOutOfSyncPill,
                       tone: OrcPillTone.amber,
                       icon: Icons.drive_file_move_outlined,
                     ),
@@ -952,7 +986,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
                 children: [
                   OrcButton(
                     key: Key('open_received_folder_$cardId'),
-                    label: 'Open Folder',
+                    label: l10n.commonOpenFolder,
                     icon: Icons.folder_open_outlined,
                     variant: OrcButtonVariant.olive,
                     size: OrcButtonSize.xs,
@@ -981,6 +1015,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
     BuildContext context,
     _SendingFolderGroup group,
   ) {
+    final l10n = context.l10n;
     final t = context.orc;
     final primary = group.primaryContract;
     final expandKey = 'send_${group.groupKey}';
@@ -997,7 +1032,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
           peerId: c.targetDeviceId,
           peerName: controller.peerNameFor(c.targetDeviceId),
           contract: c,
-          subtitle: _deviceRuleSubtitle(c, folderTitle: folderTitle),
+          subtitle: _deviceRuleSubtitle(l10n, c, folderTitle: folderTitle),
           hasError: (c.progress?.failedCount ?? 0) > 0,
         ),
     ];
@@ -1019,14 +1054,14 @@ class _FoldersScreenState extends State<FoldersScreen> {
           children: [
             Row(
               children: [
-                const OrcPill(
-                  label: 'Sending',
+                OrcPill(
+                  label: l10n.commonSending,
                   tone: OrcPillTone.olive,
                 ),
                 const Spacer(),
                 const SizedBox(width: 8),
                 Text(
-                  '${group.fileCount} files',
+                  l10n.commonFileCount(group.fileCount),
                   style: OrcTypography.mono(
                     fontSize: 11.5,
                     color: t.textSecondary,
@@ -1091,7 +1126,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
                 children: [
                   if (group.rawPath.isNotEmpty)
                     OrcButton(
-                      label: 'Open Folder',
+                      label: l10n.commonOpenFolder,
                       icon: Icons.folder_open_outlined,
                       variant: OrcButtonVariant.steel,
                       size: OrcButtonSize.xs,
@@ -1100,7 +1135,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
                     ),
                   if (activeContracts.isNotEmpty)
                     OrcButton(
-                      label: isSyncing ? 'Syncing…' : 'Sync Now',
+                      label: isSyncing ? l10n.commonSyncing : l10n.commonSyncNow,
                       icon: Icons.sync,
                       loading: isSyncing,
                       variant: OrcButtonVariant.olive,

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:material_ui/material_ui.dart' show Locale, ThemeMode;
 
 import '../backend/desktop_ipc_backend.dart';
 import '../backend/generated/orcsync_api_client.g.dart';
@@ -42,6 +42,7 @@ class CatalogSettingsController {
   bool isIgnoringBatteryOptimizations = true;
   bool autoSyncEnabled = true;
   ThemeMode themeMode = ThemeMode.dark;
+  Locale? appLocale;
   int? fixedPeerPort;
   SchedulerConfigDto? schedulerConfig;
   SchedulerStatusSummaryDto? schedulerStatus;
@@ -93,6 +94,12 @@ class CatalogSettingsController {
         } else if (rawTheme == 'dark') {
           themeMode = ThemeMode.dark;
         }
+        final rawLocale = raw['app_locale']?.toString();
+        if (rawLocale == 'en' || rawLocale == 'ru' || rawLocale == 'nl') {
+          appLocale = Locale(rawLocale!);
+        } else {
+          appLocale = null;
+        }
       } catch (_) {}
     }
   }
@@ -111,6 +118,7 @@ class CatalogSettingsController {
           ThemeMode.system => 'system',
           ThemeMode.dark => 'dark',
         },
+        'app_locale': appLocale?.languageCode,
       }));
     } catch (_) {}
   }
@@ -160,6 +168,17 @@ class CatalogSettingsController {
   Future<void> setThemeMode(ThemeMode mode) async {
     if (themeMode == mode) return;
     themeMode = mode;
+    notifyChanged();
+    await saveLocalSettings();
+  }
+
+  Future<void> setAppLocale(Locale? locale) async {
+    final normalized = locale != null &&
+            const {'en', 'ru', 'nl'}.contains(locale.languageCode)
+        ? Locale(locale.languageCode)
+        : null;
+    if (appLocale == normalized) return;
+    appLocale = normalized;
     notifyChanged();
     await saveLocalSettings();
   }

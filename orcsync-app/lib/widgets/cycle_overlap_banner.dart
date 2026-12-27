@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../state/app_controller.dart';
 import '../theme/orcsync_theme.dart';
 import 'tactile/tactile_widgets.dart';
@@ -20,6 +21,7 @@ class CycleOverlapBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final t = context.orc;
     if (serverErrorMessage != null && serverErrorMessage!.trim().isNotEmpty) {
       return OrcCard(
@@ -39,7 +41,7 @@ class CycleOverlapBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Sync loop prevented',
+                    l10n.cycleLoopBlockedTitle,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13,
@@ -64,11 +66,11 @@ class CycleOverlapBanner extends StatelessWidget {
     }
 
     if (result.isBlockingConflict) {
-      final peer = result.otherPeerName ?? 'this device';
-      final syncLabel = result.conflictingSyncLabel ?? 'another sync';
+      final peer = result.otherPeerName ?? l10n.commonOtherDevice;
+      final syncLabel = result.conflictingSyncLabel ?? l10n.cycleAnotherSync;
       final message = isSending
-          ? 'This folder overlaps your receiving folder for "$syncLabel" from $peer. Sharing it back to $peer would create a sync loop. Please pick a separate folder.'
-          : 'This destination folder overlaps your outgoing sync "$syncLabel" to $peer. Saving files from $peer here would send them back in a sync loop. Please choose a different folder.';
+          ? l10n.cycleLoopSendingBody(syncLabel, peer)
+          : l10n.cycleLoopReceivingBody(syncLabel, peer);
       return OrcCard(
         key: const Key('cycle_overlap_error_card'),
         tone: OrcCardTone.error,
@@ -86,7 +88,7 @@ class CycleOverlapBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Sync loop prevented',
+                    l10n.cycleLoopBlockedTitle,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13,
@@ -111,8 +113,8 @@ class CycleOverlapBanner extends StatelessWidget {
     }
 
     if (result.isCrossPeerRelay) {
-      final peer = result.otherPeerName ?? 'another device';
-      final syncLabel = result.conflictingSyncLabel ?? 'another sync';
+      final peer = result.otherPeerName ?? l10n.cycleAnotherDevice;
+      final syncLabel = result.conflictingSyncLabel ?? l10n.cycleAnotherSync;
       return OrcCard(
         key: const Key('cross_peer_relay_info_card'),
         tone: OrcCardTone.incoming,
@@ -130,7 +132,7 @@ class CycleOverlapBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Cross-device relay enabled',
+                    l10n.cycleRelayTitle,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13,
@@ -139,7 +141,7 @@ class CycleOverlapBanner extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'This folder already receives "$syncLabel" from $peer. Sharing it to a different device is allowed — ORCSync tracks provenance to prevent multi-hop loops.',
+                    l10n.cycleRelayBody(syncLabel, peer),
                     style: TextStyle(
                       fontSize: 12,
                       color: t.textSecondary,

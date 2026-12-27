@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../theme/orcsync_theme.dart';
 import '../utils/folder_display_utils.dart';
@@ -66,14 +67,25 @@ class LiveTransferFeedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final t = context.orc;
     final isIncoming = transfer.isDownloading;
     final speedLabel = transfer.bytesPerSec > 0
         ? '${formatBytes(transfer.bytesPerSec)}/s'
-        : 'Transferring…';
+        : l10n.transferringEllipsis;
     final fileCounter = transfer.batchFilesTotal > 0
-        ? '${isIncoming ? "Receiving" : "Sending"} ${transfer.batchFilesDone} of ${transfer.batchFilesTotal} files'
-        : (isIncoming ? 'Receiving files…' : 'Sending files…');
+        ? (isIncoming
+            ? l10n.transferLiveCounterReceiving(
+                transfer.batchFilesDone,
+                transfer.batchFilesTotal,
+              )
+            : l10n.transferLiveCounterSending(
+                transfer.batchFilesDone,
+                transfer.batchFilesTotal,
+              ))
+        : (isIncoming
+            ? l10n.transferReceivingEllipsis
+            : l10n.transferSendingEllipsis);
     final bytesSummary = transfer.batchBytesTotal > 0
         ? '${formatBytes(transfer.batchBytesTransferred)} / ${formatBytes(transfer.batchBytesTotal)}'
         : formatBytes(transfer.batchBytesTransferred);
@@ -98,7 +110,9 @@ class LiveTransferFeedCard extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: OrcPill(
-                      label: isIncoming ? 'Receiving' : 'Sending',
+                      label: isIncoming
+                          ? l10n.commonReceiving
+                          : l10n.commonSending,
                       tone: isIncoming ? OrcPillTone.amber : OrcPillTone.olive,
                     ),
                   ),
@@ -180,7 +194,7 @@ class LiveTransferFeedCard extends StatelessWidget {
               children: [
                 if (isIncoming && onOpenFolder != null)
                   OrcButton(
-                    label: 'Open Folder',
+                    label: l10n.commonOpenFolder,
                     icon: Icons.folder_open_outlined,
                     variant: OrcButtonVariant.olive,
                     size: OrcButtonSize.xs,
@@ -196,7 +210,7 @@ class LiveTransferFeedCard extends StatelessWidget {
                   ),
                 if (onCancel != null)
                   OrcButton(
-                    label: 'Cancel',
+                    label: l10n.commonCancel,
                     icon: Icons.stop_circle_outlined,
                     variant: OrcButtonVariant.outline,
                     size: OrcButtonSize.xs,
@@ -281,6 +295,7 @@ class SyncFeedEventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final t = context.orc;
     final kind = event.eventKind;
     final isIncoming = event.isIncoming;
@@ -316,16 +331,19 @@ class SyncFeedEventCard extends StatelessWidget {
     final isOneTime =
         event.payload['one_time'] == true || (contract?.oneTime ?? false);
     final String directionLabel = switch (kind) {
-      'proposal_incoming' => isOneTime ? 'One-Time Transfer' : 'Share Request',
-      'missing_files_detected' || 'source_files_missing' => 'Missing Files',
-      'transfer_error' => isIncoming ? 'Receive Error' : 'Send Error',
-      'transfer_batch_received' => 'Received',
-      'transfer_batch_sent' => 'Sent',
+      'proposal_incoming' =>
+        isOneTime ? l10n.feedPillOneTime : l10n.feedPillShareRequest,
+      'missing_files_detected' || 'source_files_missing' =>
+        l10n.feedPillMissingFiles,
+      'transfer_error' =>
+        isIncoming ? l10n.feedPillReceiveError : l10n.feedPillSendError,
+      'transfer_batch_received' => l10n.commonReceived,
+      'transfer_batch_sent' => l10n.commonSent,
       _ => isIncoming
-          ? 'Incoming'
+          ? l10n.commonIncoming
           : isOutgoing
-              ? 'Outgoing'
-              : 'System',
+              ? l10n.commonOutgoing
+              : l10n.commonSystem,
     };
 
     final OrcPillTone pillTone = switch (event.severity) {
@@ -344,7 +362,7 @@ class SyncFeedEventCard extends StatelessWidget {
         ? totalFiles - sampleFiles.length
         : 0;
 
-    final actions = _buildActions();
+    final actions = _buildActions(l10n);
     final folderLabel = _resolvedFolderLabel();
 
     return SpatialAlignBox(
@@ -374,8 +392,8 @@ class SyncFeedEventCard extends StatelessWidget {
                           tone: pillTone,
                         ),
                         if (isOneTime && kind != 'proposal_incoming')
-                          const OrcPill(
-                            label: 'One-Time',
+                          OrcPill(
+                            label: l10n.commonOneTime,
                             tone: OrcPillTone.muted,
                           ),
                       ],
@@ -444,7 +462,7 @@ class SyncFeedEventCard extends StatelessWidget {
               OrcWell(
                 child: Text(
                   extraCount > 0
-                      ? '${sampleFiles.take(3).join(", ")} + $extraCount more'
+                      ? l10n.feedMoreFiles(sampleFiles.take(3).join(', '), extraCount)
                       : sampleFiles.take(3).join(', '),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -469,7 +487,7 @@ class SyncFeedEventCard extends StatelessWidget {
     );
   }
 
-  List<Widget> _buildActions() {
+  List<Widget> _buildActions(AppLocalizations l10n) {
     final list = <Widget>[];
     final kind = event.eventKind;
 
@@ -478,7 +496,7 @@ class SyncFeedEventCard extends StatelessWidget {
         list.add(
           OrcButton(
             key: Key('feed_review_proposal_${event.eventId}'),
-            label: 'Review & Accept',
+            label: l10n.feedReviewAccept,
             variant: OrcButtonVariant.primary,
             size: OrcButtonSize.xs,
             onPressed: onReviewProposal,
@@ -489,7 +507,7 @@ class SyncFeedEventCard extends StatelessWidget {
         list.add(
           OrcButton(
             key: Key('feed_decline_proposal_${event.eventId}'),
-            label: 'Decline',
+            label: l10n.commonDecline,
             variant: OrcButtonVariant.steel,
             size: OrcButtonSize.xs,
             onPressed: onDeclineProposal,
@@ -501,7 +519,7 @@ class SyncFeedEventCard extends StatelessWidget {
         list.add(
           OrcButton(
             key: Key('feed_retry_error_${event.eventId}'),
-            label: 'Retry Now',
+            label: l10n.feedRetryNow,
             icon: Icons.refresh,
             variant: OrcButtonVariant.danger,
             size: OrcButtonSize.xs,
@@ -513,7 +531,7 @@ class SyncFeedEventCard extends StatelessWidget {
         list.add(
           OrcButton(
             key: Key('feed_dismiss_${event.eventId}'),
-            label: 'Dismiss',
+            label: l10n.commonDismiss,
             variant: OrcButtonVariant.steel,
             size: OrcButtonSize.xs,
             onPressed: onDismiss,
@@ -525,7 +543,7 @@ class SyncFeedEventCard extends StatelessWidget {
         list.add(
           OrcButton(
             key: Key('feed_ack_source_missing_${event.eventId}'),
-            label: 'Acknowledge',
+            label: l10n.feedAcknowledge,
             icon: Icons.check,
             variant: OrcButtonVariant.steel,
             size: OrcButtonSize.xs,
@@ -538,7 +556,7 @@ class SyncFeedEventCard extends StatelessWidget {
         list.add(
           OrcButton(
             key: Key('feed_refresh_missing_${event.eventId}'),
-            label: 'Refresh from Sender',
+            label: l10n.feedRefreshFromSender,
             icon: Icons.cloud_download_outlined,
             variant: OrcButtonVariant.primary,
             size: OrcButtonSize.xs,
@@ -550,7 +568,7 @@ class SyncFeedEventCard extends StatelessWidget {
         list.add(
           OrcButton(
             key: Key('feed_ack_missing_${event.eventId}'),
-            label: 'Acknowledge & Dismiss',
+            label: l10n.migrationAcknowledgeDismiss,
             icon: Icons.check,
             variant: OrcButtonVariant.steel,
             size: OrcButtonSize.xs,
@@ -561,7 +579,7 @@ class SyncFeedEventCard extends StatelessWidget {
       if (onTapCard != null) {
         list.add(
           OrcButton(
-            label: 'Details',
+            label: l10n.commonDetails,
             variant: OrcButtonVariant.outline,
             size: OrcButtonSize.xs,
             onPressed: onTapCard,
@@ -573,7 +591,7 @@ class SyncFeedEventCard extends StatelessWidget {
       if (onOpenFolder != null) {
         list.add(
           OrcButton(
-            label: 'Open Folder',
+            label: l10n.commonOpenFolder,
             icon: Icons.folder_open_outlined,
             variant: OrcButtonVariant.olive,
             size: OrcButtonSize.xs,

@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
@@ -186,17 +188,18 @@ class _SyncScreenState extends State<SyncScreen> {
   Future<void> _openFolderPath(String path) async {
     final outcome = await widget.controller.openFolderInExplorerDetailed(path);
     if (!mounted || outcome == OpenFolderOutcome.opened) return;
+    final l10n = context.l10n;
     if (outcome == OpenFolderOutcome.appPrivateInaccessible) {
       showAppSnack(
         context,
-        'Files are in app-private storage. Open Sync Rule to move them to a shared folder.',
+        l10n.devicesAppPrivateSnack,
         isError: true,
       );
       return;
     }
     showAppSnack(
       context,
-      'Could not open folder (${formatReadableFolderPath(path)})',
+      l10n.commonCouldNotOpenFolder(formatReadableFolderPath(path)),
       isError: true,
     );
   }
@@ -225,24 +228,30 @@ class _SyncScreenState extends State<SyncScreen> {
     try {
       final result = await widget.controller.syncNow(contract);
       if (mounted) {
+        final l10n = context.l10n;
         final msg = result.deliveriesCommitted == 0
-            ? '"${contract.mappingLabel}" is up to date'
+            ? l10n.devicesSyncUpToDate(contract.mappingLabel)
             : result.bytesSent > 0
-                ? 'Synced ${result.deliveriesCommitted} files (${formatBytes(result.bytesSent)})'
-                : 'Synced ${result.deliveriesCommitted} files';
+                ? l10n.syncSyncedWithBytes(
+                    result.deliveriesCommitted,
+                    formatBytes(result.bytesSent),
+                  )
+                : l10n.syncSyncedCount(result.deliveriesCommitted);
         showAppSnack(context, msg);
       }
     } catch (e) {
       if (mounted) {
+        final l10n = context.l10n;
         final friendly = ErrorTranslator.translate(
           e,
           peerName: widget.controller.peerNameFor(contract.targetDeviceId),
+          l10n: l10n,
         );
         showAppSnack(
           context,
           '${friendly.title}: ${friendly.detail}',
           isError: true,
-          actionLabel: 'Logs',
+          actionLabel: l10n.commonLogs,
           onAction: widget.onOpenLogs,
         );
       }
@@ -253,11 +262,15 @@ class _SyncScreenState extends State<SyncScreen> {
     try {
       await widget.controller.declineIncomingSync(contract);
       if (mounted) {
-        showAppSnack(context, 'Declined "${contract.mappingLabel}"');
+        showAppSnack(context, context.l10n.syncDeclinedSnack(contract.mappingLabel));
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -266,17 +279,22 @@ class _SyncScreenState extends State<SyncScreen> {
     try {
       await widget.controller.dismissFeedEvent(ev.eventId);
       if (mounted) {
+        final l10n = context.l10n;
         showAppSnack(
           context,
           ev.eventKind == 'missing_files_detected' ||
                   ev.eventKind == 'source_files_missing'
-              ? 'Missing files acknowledged and cleared.'
-              : 'Notice dismissed.',
+              ? l10n.syncMissingCleared
+              : l10n.syncNoticeDismissed,
         );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -287,45 +305,39 @@ class _SyncScreenState extends State<SyncScreen> {
       if (mounted) {
         showAppSnack(
           context,
-          'Requested missing files from ${widget.controller.peerNameFor(contract.sourceDeviceId)}',
+          context.l10n.syncRequestedMissing(
+            widget.controller.peerNameFor(contract.sourceDeviceId),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
 
-  String _dayBucketLabel(DateTime? dt) {
-    if (dt == null) return 'Earlier';
+  String _dayBucketLabel(AppLocalizations l10n, DateTime? dt) {
+    if (dt == null) return l10n.timeEarlier;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final target = DateTime(dt.year, dt.month, dt.day);
     final diff = today.difference(target).inDays;
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Yesterday';
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final m = months[(dt.month - 1).clamp(0, 11)];
-    if (dt.year == now.year) return '$m ${dt.day}';
-    return '$m ${dt.day}, ${dt.year}';
+    if (diff == 0) return l10n.timeToday;
+    if (diff == 1) return l10n.timeYesterday;
+    if (dt.year == now.year) {
+      return DateFormat.MMMd(l10n.localeName).format(dt);
+    }
+    return DateFormat.yMMMd(l10n.localeName).format(dt);
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final c = widget.controller;
     final t = context.orc;
     final myId = c.myDeviceId;
@@ -386,15 +398,15 @@ class _SyncScreenState extends State<SyncScreen> {
               : SyncFeedFilterDto.all,
           onChanged: (next) => c.setFeedFilter(next),
           options: [
-            const OrcSegmentOption(
-              key: Key('feed_filter_all'),
+            OrcSegmentOption(
+              key: const Key('feed_filter_all'),
               value: SyncFeedFilterDto.all,
-              label: 'All Activity',
+              label: l10n.syncFilterAll,
             ),
             OrcSegmentOption(
               key: const Key('feed_filter_attention'),
               value: SyncFeedFilterDto.needsAttention,
-              label: 'Needs Attention (${c.syncAttentionCount})',
+              label: l10n.syncFilterAttention(c.syncAttentionCount),
             ),
           ],
         ),
@@ -423,7 +435,7 @@ class _SyncScreenState extends State<SyncScreen> {
               ),
               const SizedBox(width: 8),
               OrcButton(
-                label: 'Retry',
+                label: l10n.commonRetry,
                 variant: OrcButtonVariant.danger,
                 size: OrcButtonSize.xs,
                 onPressed: () => c.refreshAll(),
@@ -444,7 +456,7 @@ class _SyncScreenState extends State<SyncScreen> {
         LiveTransferFeedCard(
           transfer: tr,
           peerName: peerName,
-          mappingLabel: contract?.mappingLabel ?? 'Sync Transfer',
+          mappingLabel: contract?.mappingLabel ?? l10n.syncTransferFallback,
           locationPath: location,
           onTapCard:
               contract != null ? () => _openContractDetail(contract) : null,
@@ -477,9 +489,9 @@ class _SyncScreenState extends State<SyncScreen> {
                   children: [
                     const OrcStatusLed(color: OrcLedColor.amber, size: 8.5),
                     const SizedBox(width: 8),
-                    const Flexible(
+                    Flexible(
                       child: OrcPill(
-                        label: 'Share Request',
+                        label: l10n.feedPillShareRequest,
                         tone: OrcPillTone.amber,
                       ),
                     ),
@@ -487,7 +499,7 @@ class _SyncScreenState extends State<SyncScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '$peerName wants to share "${proposal.mappingLabel}"',
+                  l10n.syncWantsToShare(peerName, proposal.mappingLabel),
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 14.5,
@@ -500,7 +512,7 @@ class _SyncScreenState extends State<SyncScreen> {
                   runSpacing: 6,
                   children: [
                     OrcButton(
-                      label: 'Review & Accept',
+                      label: l10n.feedReviewAccept,
                       variant: OrcButtonVariant.primary,
                       size: OrcButtonSize.xs,
                       onPressed: () {
@@ -515,7 +527,7 @@ class _SyncScreenState extends State<SyncScreen> {
                       },
                     ),
                     OrcButton(
-                      label: 'Decline',
+                      label: l10n.commonDecline,
                       variant: OrcButtonVariant.steel,
                       size: OrcButtonSize.xs,
                       onPressed: () => _declineProposal(proposal),
@@ -557,14 +569,14 @@ class _SyncScreenState extends State<SyncScreen> {
                 if (context.mounted) {
                   showAppSnack(
                     context,
-                    'Folder is out of sync — moving saved files to the new location…',
+                    context.l10n.syncMovingFilesSnack,
                   );
                 }
               } catch (e) {
                 if (context.mounted) {
                   showAppSnack(
                     context,
-                    ErrorTranslator.translate(e).detail,
+                    ErrorTranslator.translate(e, l10n: context.l10n).detail,
                     isError: true,
                   );
                 }
@@ -576,14 +588,14 @@ class _SyncScreenState extends State<SyncScreen> {
                 if (context.mounted) {
                   showAppSnack(
                     context,
-                    'Missing files acknowledged and cleared.',
+                    context.l10n.syncMissingCleared,
                   );
                 }
               } catch (e) {
                 if (context.mounted) {
                   showAppSnack(
                     context,
-                    ErrorTranslator.translate(e).detail,
+                    ErrorTranslator.translate(e, l10n: context.l10n).detail,
                     isError: true,
                   );
                 }
@@ -602,7 +614,7 @@ class _SyncScreenState extends State<SyncScreen> {
 
       String? lastDayLabel;
       for (final ev in feedItems) {
-        final dayLabel = _dayBucketLabel(ev.createdAtDateTime);
+        final dayLabel = _dayBucketLabel(l10n, ev.createdAtDateTime);
         if (dayLabel != lastDayLabel) {
           final dividerKey = _dayDividerKeys.putIfAbsent(
             dayLabel,
@@ -712,8 +724,8 @@ class _SyncScreenState extends State<SyncScreen> {
               child: OrcButton(
                 key: const Key('load_more_feed_button'),
                 label: c.isLoadingMoreFeed
-                    ? 'Loading earlier events…'
-                    : 'Load earlier sync events…',
+                    ? l10n.commonLoading
+                    : l10n.syncLoadEarlier,
                 icon: Icons.history,
                 loading: c.isLoadingMoreFeed,
                 variant: OrcButtonVariant.steel,
@@ -759,8 +771,8 @@ class _SyncScreenState extends State<SyncScreen> {
                 const SizedBox(height: 16),
                 Text(
                   c.activeFeedFilter == SyncFeedFilterDto.needsAttention
-                      ? 'Nothing needs attention'
-                      : 'No sync activity yet',
+                      ? l10n.syncEmptyAttentionTitle
+                      : l10n.syncEmptyActivityTitle,
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
@@ -771,10 +783,10 @@ class _SyncScreenState extends State<SyncScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Text(
                     c.activeFeedFilter == SyncFeedFilterDto.needsAttention
-                        ? 'All proposals, errors, and folder notices are resolved.'
+                        ? l10n.syncEmptyAttentionSub
                         : c.activePeers.isEmpty
-                            ? 'Pair another device on your local network first, then choose a folder to share.'
-                            : 'Create your first rule to start sending or receiving files directly over LAN.',
+                            ? l10n.syncEmptyNoPeersSub
+                            : l10n.syncEmptyNoRulesSub,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: t.textSecondary, fontSize: 13),
                   ),
@@ -782,7 +794,7 @@ class _SyncScreenState extends State<SyncScreen> {
                 const SizedBox(height: 20),
                 if (c.activeFeedFilter == SyncFeedFilterDto.needsAttention)
                   OrcButton(
-                    label: 'Show All Activity',
+                    label: l10n.syncShowAllActivity,
                     variant: OrcButtonVariant.steel,
                     size: OrcButtonSize.md,
                     onPressed: () => c.setFeedFilter(SyncFeedFilterDto.all),
@@ -790,8 +802,8 @@ class _SyncScreenState extends State<SyncScreen> {
                 else
                   OrcButton(
                     label: c.activePeers.isEmpty
-                        ? 'Pair a Device'
-                        : 'Create Your First Sync',
+                        ? l10n.syncPairADevice
+                        : l10n.syncCreateFirst,
                     icon: c.activePeers.isEmpty ? Icons.qr_code_2 : Icons.add,
                     variant: OrcButtonVariant.primary,
                     size: OrcButtonSize.md,
@@ -829,7 +841,7 @@ class _SyncScreenState extends State<SyncScreen> {
     final showFloatingDate = _stickyDayLabel != null &&
         _renderedEvents.isNotEmpty &&
         (_isScrolling ||
-            (_stickyDayLabel != 'Today' && _stickyDividerOffScreen));
+            (_stickyDayLabel != l10n.timeToday && _stickyDividerOffScreen));
 
     return Stack(
       children: [

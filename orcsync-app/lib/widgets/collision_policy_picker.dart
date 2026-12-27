@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../theme/orcsync_theme.dart';
 import 'tactile/tactile_widgets.dart';
@@ -19,39 +20,47 @@ class CollisionPolicyPicker extends StatelessWidget {
     this.compact = false,
   });
 
-  static String shortLabelFor(CollisionPolicyDto policy) => switch (policy) {
-        CollisionPolicyDto.addTimestamp => 'Keep both (timestamp new)',
-        CollisionPolicyDto.renameAndReplace =>
-          'Keep latest & timestamp previous',
-        CollisionPolicyDto.replace => 'Replace existing file',
-      };
+  static String shortLabelFor(
+    CollisionPolicyDto policy, {
+    AppLocalizations? l10n,
+  }) {
+    final strings = l10n ?? resolveAppLocalizations(null);
+    return switch (policy) {
+      CollisionPolicyDto.addTimestamp => strings.collisionAddTitle,
+      CollisionPolicyDto.renameAndReplace => strings.collisionRenameTitle,
+      CollisionPolicyDto.replace => strings.collisionReplaceTitle,
+    };
+  }
 
   static String previewLineFor(
     CollisionPolicyDto policy, {
     String filename = 'photo.jpg',
+    AppLocalizations? l10n,
   }) {
+    final strings = l10n ?? resolveAppLocalizations(null);
     final dot = filename.lastIndexOf('.');
     final stem = dot > 0 ? filename.substring(0, dot) : filename;
     final ext = dot > 0 ? filename.substring(dot) : '';
     final stamped = '${stem}_20261201140512$ext';
     return switch (policy) {
       CollisionPolicyDto.addTimestamp =>
-        'Existing: $filename  •  New saved as: $stamped',
+        strings.collisionPreviewAdd(filename, stamped),
       CollisionPolicyDto.renameAndReplace =>
-        'Latest: $filename  •  Previous moved to: $stamped',
+        strings.collisionPreviewRename(filename, stamped),
       CollisionPolicyDto.replace =>
-        'Latest overwrites synced copy at: $filename',
+        strings.collisionPreviewReplace(filename),
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final t = context.orc;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Same-Name File Updates',
+          l10n.collisionSectionTitle,
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: compact ? 13 : 14,
@@ -60,7 +69,7 @@ class CollisionPolicyPicker extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          'Choose how updated files with the same name are saved on this device.',
+          l10n.collisionSectionSubtitle,
           style: TextStyle(fontSize: 12, color: t.textSecondary),
         ),
         const SizedBox(height: 10),
@@ -68,24 +77,24 @@ class CollisionPolicyPicker extends StatelessWidget {
           context,
           key: const Key('collision_policy_replace'),
           policy: CollisionPolicyDto.replace,
-          title: 'Replace existing file',
-          subtitle: 'Default • Overwrites the previous synced copy (unrelated or locally edited files are never overwritten)',
+          title: l10n.collisionReplaceTitle,
+          subtitle: l10n.collisionReplaceSubtitle,
         ),
         const SizedBox(height: 8),
         _optionTile(
           context,
           key: const Key('collision_policy_rename_and_replace'),
           policy: CollisionPolicyDto.renameAndReplace,
-          title: 'Keep latest & timestamp previous',
-          subtitle: 'Latest always uses the original name; previous copy gets timestamped',
+          title: l10n.collisionRenameTitle,
+          subtitle: l10n.collisionRenameSubtitle,
         ),
         const SizedBox(height: 8),
         _optionTile(
           context,
           key: const Key('collision_policy_add_timestamp'),
           policy: CollisionPolicyDto.addTimestamp,
-          title: 'Keep both (timestamp new)',
-          subtitle: 'Keeps existing file untouched; new copy gets _YYYYMMDDHHMMSS',
+          title: l10n.collisionAddTitle,
+          subtitle: l10n.collisionAddSubtitle,
         ),
         const SizedBox(height: 10),
         OrcWell(
@@ -95,7 +104,7 @@ class CollisionPolicyPicker extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  previewLineFor(value, filename: sampleFilename),
+                  previewLineFor(value, filename: sampleFilename, l10n: l10n),
                   key: const Key('collision_policy_preview'),
                   style: OrcTypography.mono(
                     fontSize: 11.5,

@@ -133,7 +133,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('import_backup_dialog')), findsOneWidget);
-    expect(find.textContaining('2 paired device(s), 3 sync rule(s)'), findsOneWidget);
+    expect(find.textContaining('2 paired devices, 3 syncs'), findsOneWidget);
     expect(
       find.byKey(const Key('import_backup_passphrase_field')),
       findsOneWidget,

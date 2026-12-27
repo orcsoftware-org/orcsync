@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../widgets/common_widgets.dart';
 
@@ -10,8 +11,10 @@ class LiveBatchProgressView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    final dirLabel = transfer.isUploading ? 'Uploading batch' : 'Downloading batch';
+    final dirLabel =
+        transfer.isUploading ? l10n.transferSending : l10n.transferReceiving;
     final fileIndex = transfer.batchFilesTotal > 0
         ? (transfer.batchFilesDone + (transfer.batchFilesDone < transfer.batchFilesTotal ? 1 : 0))
             .clamp(0, transfer.batchFilesTotal)
@@ -41,7 +44,12 @@ class LiveBatchProgressView extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '$dirLabel • $fileIndex / ${transfer.batchFilesTotal} files • $bytesSummary',
+                  l10n.transferHeader(
+                    dirLabel,
+                    fileIndex,
+                    transfer.batchFilesTotal,
+                    bytesSummary,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -74,7 +82,7 @@ class LiveBatchProgressView extends StatelessWidget {
             const SizedBox(height: 5),
             Text(
               transfer.phase == 'finalizing'
-                  ? 'Verifying ${transfer.currentFileName}…'
+                  ? l10n.transferVerifyingFile(transfer.currentFileName!)
                   : '${transfer.currentFileName} (${formatBytes(transfer.currentFileBytesTransferred)} / ${formatBytes(transfer.currentFileByteLen)})',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -108,6 +116,7 @@ class MigrationAttentionBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final job = status.job;
     final isMoving = status.isActive;
     final isMissing = status.hasMissing && !isMoving;
@@ -128,27 +137,35 @@ class MigrationAttentionBanner extends StatelessWidget {
     String title;
     if (isMoving) {
       if (job != null && job.movableCount > 0) {
-        final missingSuffix =
-            job.missingCount > 0 ? ' • ${job.missingCount} not found locally' : '';
-        title =
-            'Moving saved files for "${contract.mappingLabel}" • ${job.movedCount} / ${job.movableCount} moved$missingSuffix';
+        final missingSuffix = job.missingCount > 0
+            ? l10n.migrationMissingSuffix(job.missingCount)
+            : '';
+        title = l10n.migrationMovingBanner(
+          contract.mappingLabel,
+          job.movedCount,
+          job.movableCount,
+          missingSuffix,
+        );
       } else {
-        title = 'Checking saved files for "${contract.mappingLabel}"…';
+        title = l10n.migrationCheckingBanner(contract.mappingLabel);
       }
     } else if (isMissing && job != null) {
-      title =
-          "Couldn't find all files for \"${contract.mappingLabel}\" — ${job.movedCount} moved, ${job.missingCount} not found locally";
+      title = l10n.migrationPartialMissingBanner(
+        contract.mappingLabel,
+        job.movedCount,
+        job.missingCount,
+      );
     } else if (isFailed) {
-      title = 'Could not finish moving saved files for "${contract.mappingLabel}"';
+      title = l10n.migrationFailedBanner(contract.mappingLabel);
     } else {
-      title = 'Folder is out of sync for "${contract.mappingLabel}" — saved files need moving';
+      title = l10n.migrationOutOfSyncBanner(contract.mappingLabel);
     }
 
     final actionLabel = isMoving
-        ? 'Details'
+        ? l10n.commonDetails
         : status.isOutOfSync
-            ? 'Reorganize'
-            : 'Review';
+            ? l10n.migrationReorganize
+            : l10n.commonReview;
 
     return Card(
       key: Key('migration_banner_${contract.contractId}'),
@@ -177,7 +194,7 @@ class MigrationAttentionBanner extends StatelessWidget {
                   TextButton(
                     key: Key('dismiss_missing_banner_${contract.contractId}'),
                     onPressed: onAcknowledgeMissing,
-                    child: const Text('Dismiss'),
+                    child: Text(l10n.commonDismiss),
                   ),
                   const SizedBox(width: 4),
                 ],
@@ -228,6 +245,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final syncState = migrationStatus?.syncState ?? 'in_sync';
     final job = migrationStatus?.job;
@@ -248,7 +266,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Destination & Saved Files',
+                  l10n.migrationCardTitle,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -260,8 +278,8 @@ class DestinationMigrationStatusCard extends StatelessWidget {
             if (isMoving) ...[
               Text(
                 job != null && job.movableCount > 0
-                    ? 'Moving saved files • ${job.movedCount} / ${job.movableCount} moved'
-                    : 'Checking saved files against your destination rules…',
+                    ? l10n.migrationMovingProgress(job.movedCount, job.movableCount)
+                    : l10n.migrationChecking,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w500,
                     ),
@@ -277,7 +295,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
               if (job?.currentFileName != null && job!.currentFileName!.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
-                  'Moving ${job.currentFileName}…',
+                  l10n.migrationMovingFile(job.currentFileName!),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -288,14 +306,14 @@ class DestinationMigrationStatusCard extends StatelessWidget {
             ] else if (job != null && job.totalEntries > 0) ...[
               if (syncState == 'in_sync' && !hasMissing)
                 Text(
-                  'All ${job.totalEntries} saved ${job.totalEntries == 1 ? "file is" : "files are"} in the destination folder.',
+                  l10n.migrationAllInPlace(job.totalEntries),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
                 )
               else if (hasMissing)
                 Text(
-                  "Couldn't find all files locally — moved ${job.movedCount}, $missingCount couldn't be found in previous folders.",
+                  l10n.migrationMissingSummary(job.movedCount, missingCount),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: const Color(0xFFD97706),
                         fontWeight: FontWeight.w500,
@@ -314,21 +332,24 @@ class DestinationMigrationStatusCard extends StatelessWidget {
                 runSpacing: 6,
                 children: [
                   if (job.alreadyInPlaceCount > 0)
-                    MetricChip(label: 'Already in place: ${job.alreadyInPlaceCount}'),
-                  if (job.movedCount > 0) MetricChip(label: 'Moved: ${job.movedCount}'),
+                    MetricChip(
+                      label: l10n.migrationMetricInPlace(job.alreadyInPlaceCount),
+                    ),
+                  if (job.movedCount > 0)
+                    MetricChip(label: l10n.migrationMetricMoved(job.movedCount)),
                   if (job.conflictCount > 0)
                     MetricChip(
-                      label: 'Renamed to avoid overwrite: ${job.conflictCount}',
+                      label: l10n.migrationMetricRenamed(job.conflictCount),
                       color: const Color(0xFF0284C7),
                     ),
                   if (job.missingCount > 0)
                     MetricChip(
-                      label: 'Not found locally: ${job.missingCount}',
+                      label: l10n.migrationMetricMissing(job.missingCount),
                       color: const Color(0xFFD97706),
                     ),
                   if (job.unroutableCount > 0)
                     MetricChip(
-                      label: 'Skipped (missing date): ${job.unroutableCount}',
+                      label: l10n.migrationMetricSkipped(job.unroutableCount),
                       color: const Color(0xFF64748B),
                     ),
                 ],
@@ -336,7 +357,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
               if (job.conflictCount > 0) ...[
                 const SizedBox(height: 8),
                 Text(
-                  '${job.conflictCount} ${job.conflictCount == 1 ? "file was" : "files were"} renamed with a unique suffix to avoid overwriting existing files.',
+                  l10n.migrationConflictNote(job.conflictCount),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -344,7 +365,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
               ],
             ] else ...[
               Text(
-                'Verify that all saved files match your current destination folder and organization rules.',
+                l10n.migrationIdleHint,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -360,7 +381,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  _refreshSummaryText(refreshReq, peerName),
+                  _refreshSummaryText(refreshReq, peerName, l10n),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -375,14 +396,14 @@ class DestinationMigrationStatusCard extends StatelessWidget {
                     key: Key('cancel_move_${contract.contractId}'),
                     onPressed: onCancelMove,
                     icon: const Icon(Icons.close, size: 18),
-                    label: const Text('Cancel Move'),
+                    label: Text(l10n.migrationCancelMove),
                   )
                 else
                   FilledButton.tonalIcon(
                     key: Key('check_reorganize_${contract.contractId}'),
                     onPressed: onCheckAndReorganize,
                     icon: const Icon(Icons.fact_check_outlined, size: 18),
-                    label: const Text('Check & Reorganize'),
+                    label: Text(l10n.migrationCheckReorganize),
                   ),
                 // Optional Sender Refresh — strictly gated on IncludeExisting (ADR-0002 D5.1)
                 if (!isMoving &&
@@ -397,8 +418,8 @@ class DestinationMigrationStatusCard extends StatelessWidget {
                     icon: const Icon(Icons.cloud_download_outlined, size: 18),
                     label: Text(
                       (refreshReq?.isActive ?? false)
-                          ? 'Refreshing from $peerName…'
-                          : 'Request Refresh from $peerName',
+                          ? l10n.migrationRefreshingFrom(peerName)
+                          : l10n.migrationRequestRefreshFrom(peerName),
                     ),
                   ),
                 // Core-backed missing-file acknowledgement (ADR-0006 D2)
@@ -407,7 +428,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
                     key: Key('acknowledge_missing_${contract.contractId}'),
                     onPressed: onAcknowledgeMissing,
                     icon: const Icon(Icons.check_circle_outline, size: 18),
-                    label: const Text('Acknowledge & Dismiss'),
+                    label: Text(l10n.migrationAcknowledgeDismiss),
                   ),
               ],
             ),
@@ -417,7 +438,7 @@ class DestinationMigrationStatusCard extends StatelessWidget {
                 !includeExisting) ...[
               const SizedBox(height: 8),
               Text(
-                "Refresh isn't available for 'New files only' syncs.",
+                l10n.migrationRefreshUnavailable,
                 key: Key('refresh_unavailable_note_${contract.contractId}'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
@@ -430,22 +451,37 @@ class DestinationMigrationStatusCard extends StatelessWidget {
     );
   }
 
-  String _refreshSummaryText(ContractRefreshRequestRecordDto req, String peerName) {
-    if (req.status == RefreshRequestStatusDto.queuedForPeer) {
-      return 'Refresh queued for $peerName (${req.totalRequested} missing files) — will start automatically when $peerName reconnects.';
+  String _refreshSummaryText(
+    ContractRefreshRequestRecordDto req,
+    String peerName,
+    AppLocalizations l10n,
+  ) {
+    switch (req.status) {
+      case RefreshRequestStatusDto.queuedForPeer:
+        return l10n.migrationRefreshQueued(peerName, req.totalRequested);
+      case RefreshRequestStatusDto.requested:
+      case RefreshRequestStatusDto.inProgress:
+        final total =
+            req.availableOnSender > 0 ? req.availableOnSender : req.totalRequested;
+        return l10n.migrationRefreshInProgress(peerName, req.refreshedCount, total);
+      case RefreshRequestStatusDto.completed:
+        return l10n.migrationRefreshDone(req.refreshedCount, peerName);
+      case RefreshRequestStatusDto.completedPartial:
+        final notOnSender = req.unavailableOnSender + req.modifiedOnSender;
+        if (notOnSender > 0) {
+          return l10n.migrationRefreshPartial(
+            req.refreshedCount,
+            req.totalRequested,
+            notOnSender,
+            peerName,
+          );
+        }
+        return l10n.migrationRefreshDone(req.refreshedCount, peerName);
+      case RefreshRequestStatusDto.rejected:
+        return l10n.migrationRefreshCancelled;
+      case RefreshRequestStatusDto.failed:
+        return l10n.migrationRefreshFailed;
     }
-    if (req.status == RefreshRequestStatusDto.inProgress ||
-        req.status == RefreshRequestStatusDto.requested) {
-      return 'Refreshing from $peerName • ${req.refreshedCount} / ${req.availableOnSender > 0 ? req.availableOnSender : req.totalRequested} restored…';
-    }
-    if (req.status == RefreshRequestStatusDto.completed) {
-      return 'Refreshed all ${req.refreshedCount} missing files from $peerName.';
-    }
-    final notOnSender = req.unavailableOnSender + req.modifiedOnSender;
-    if (notOnSender > 0) {
-      return 'Refreshed ${req.refreshedCount} of ${req.totalRequested} missing files • $notOnSender no longer unchanged on $peerName.';
-    }
-    return 'Refresh status: ${req.status.wireValue}';
   }
 }
 

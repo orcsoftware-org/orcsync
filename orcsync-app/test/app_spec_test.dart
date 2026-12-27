@@ -389,7 +389,7 @@ void main() {
     expect(find.text('Type & Date'), findsOneWidget);
     expect(find.text('Studio Layout'), findsOneWidget);
     expect(
-      find.text('Your destination path and folder layout stay private on this device.'),
+      find.text('Your save folder and layout stay private on this device.'),
       findsOneWidget,
     );
 

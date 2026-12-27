@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// Semantic version of `orcsync-app` (synchronized with `pubspec.yaml`).
 const String kOrcsyncAppVersion = '0.5.1';
 
@@ -35,108 +37,108 @@ class ErrorTranslator {
     Object error, {
     String? peerName,
     String? folderName,
+    AppLocalizations? l10n,
   }) {
-    final peer = peerName ?? 'this device';
-    final remotePeer = peerName ?? 'the other device';
-    final folder = folderName ?? 'this folder';
+    final s = l10n ?? resolveAppLocalizations(null);
+    final peer = peerName ?? s.commonThisDevice.toLowerCase();
+    final remotePeer = peerName ?? s.commonOtherDevice;
+    final folder = folderName ?? s.commonFolder.toLowerCase();
     if (error is OrcsyncBackendException) {
       final isRemotePeerError =
           error.message.trim().toLowerCase().startsWith('remote peer:');
       switch (error.code) {
         case 'peer_unavailable':
           return FriendlyError(
-            title: "Can't reach $peer",
-            detail: 'Check that both devices are on the same Wi-Fi network.',
-            actionLabel: 'Retry',
+            title: s.errorPeerUnavailableTitle(peer),
+            detail: s.errorPeerUnavailableDetail,
+            actionLabel: s.commonRetry,
             rawCode: error.code,
           );
         case 'missing_permission':
           if (isRemotePeerError) {
             return FriendlyError(
-              title: 'Destination permission denied',
-              detail:
-                  'ORCSync on $remotePeer could not write to its destination folder (${error.message}).',
-              actionLabel: 'View Logs',
+              title: s.errorRemotePermissionTitle,
+              detail: s.errorRemotePermissionDetail(remotePeer, error.message),
+              actionLabel: s.commonViewLogs,
               rawCode: error.code,
             );
           }
           return FriendlyError(
-            title: 'Folder access needed',
-            detail: 'ORCSync no longer has permission to read $folder.',
-            actionLabel: 'Re-grant Access',
+            title: s.errorFolderAccessTitle,
+            detail: s.errorFolderAccessDetail(folder),
+            actionLabel: s.errorRegrantAccess,
             rawCode: error.code,
           );
         case 'unavailable_source':
           if (isRemotePeerError) {
             return FriendlyError(
-              title: 'Destination unavailable',
-              detail:
-                  'The destination folder on $remotePeer is not available right now.',
-              actionLabel: 'Retry',
+              title: s.errorRemoteUnavailableTitle,
+              detail: s.errorRemoteUnavailableDetail(remotePeer),
+              actionLabel: s.commonRetry,
               rawCode: error.code,
             );
           }
           return FriendlyError(
-            title: 'Folder unavailable',
-            detail: '$folder is not available right now.',
-            actionLabel: 'Retry',
+            title: s.errorFolderUnavailableTitle,
+            detail: s.errorFolderUnavailableDetail(folder),
+            actionLabel: s.commonRetry,
             rawCode: error.code,
           );
         case 'insufficient_space':
           return FriendlyError(
-            title: 'Storage full',
-            detail: 'Not enough storage space to continue syncing.',
-            actionLabel: 'Check Storage',
+            title: s.errorStorageFullTitle,
+            detail: s.errorStorageFullDetail,
+            actionLabel: s.errorCheckStorage,
             rawCode: error.code,
           );
         case 'contract_mismatch':
           return FriendlyError(
-            title: 'Sync rule out of date',
-            detail: "This sync rule no longer matches $peer's settings.",
-            actionLabel: 'View Logs',
+            title: s.errorOutOfDateTitle,
+            detail: s.errorOutOfDateDetail(peer),
+            actionLabel: s.commonViewLogs,
             rawCode: error.code,
           );
         case 'integrity_failure':
           return FriendlyError(
-            title: 'Verification failed',
-            detail: 'A file failed verification and was not saved.',
-            actionLabel: 'Retry',
+            title: s.errorIntegrityTitle,
+            detail: s.errorIntegrityDetail,
+            actionLabel: s.commonRetry,
             rawCode: error.code,
           );
         case 'unsupported_capability':
           return FriendlyError(
-            title: 'Option not supported',
-            detail: "$peer doesn't support one of the options in this sync.",
-            actionLabel: 'Adjust Options',
+            title: s.errorUnsupportedTitle,
+            detail: s.errorUnsupportedDetail(peer),
+            actionLabel: s.errorAdjustOptions,
             rawCode: error.code,
           );
         case 'revoked':
           return FriendlyError(
-            title: 'Sync stopped',
-            detail: 'This sync rule was permanently stopped on $peer.',
-            actionLabel: 'View Logs',
+            title: s.errorRevokedTitle,
+            detail: s.errorRevokedDetail(peer),
+            actionLabel: s.commonViewLogs,
             rawCode: error.code,
           );
         case 'validation_error':
           return FriendlyError(
-            title: 'Invalid input',
+            title: s.errorValidationTitle,
             detail: error.message,
-            actionLabel: 'Review',
+            actionLabel: s.commonReview,
             rawCode: error.code,
           );
         default:
           return FriendlyError(
-            title: 'Something went wrong',
+            title: s.errorGenericTitle,
             detail: error.message,
-            actionLabel: 'View Logs',
+            actionLabel: s.commonViewLogs,
             rawCode: error.code,
           );
       }
     }
     return FriendlyError(
-      title: 'Action failed',
+      title: s.errorActionFailedTitle,
       detail: error.toString(),
-      actionLabel: 'View Logs',
+      actionLabel: s.commonViewLogs,
       rawCode: 'unknown',
     );
   }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../state/app_controller.dart';
 import '../theme/orcsync_theme.dart';
@@ -102,6 +103,60 @@ List<OrganizationPresetRecordDto> resolveIncomingPresets(AppController controlle
   return live.isNotEmpty ? live : kFallbackStarterPresets;
 }
 
+OrganizationPresetRecordDto localizeBuiltInPresetForDisplay(
+  OrganizationPresetRecordDto preset,
+  AppLocalizations l10n,
+) {
+  final (
+    String defaultName,
+    String localizedName,
+    String defaultSub,
+    String localizedSub,
+  )? match = switch (preset.presetId) {
+    'preset_keep_folders' => (
+        'Keep Folders',
+        l10n.presetKeepFoldersName,
+        'Original folders',
+        l10n.presetKeepFoldersSub,
+      ),
+    'preset_by_date' => (
+        'By Date',
+        l10n.presetByDateName,
+        'Year / Month',
+        l10n.presetByDateSub,
+      ),
+    'preset_type_date' => (
+        'Type & Date',
+        l10n.presetTypeDateName,
+        'PHOTO / 2026-11',
+        l10n.presetTypeDateSub,
+      ),
+    'preset_sender_date' => (
+        'By Sender & Date',
+        l10n.presetSenderDateName,
+        'Device / Month',
+        l10n.presetSenderDateSub,
+      ),
+    _ => null,
+  };
+  if (match == null) return preset;
+  final name = preset.name == match.$1 ? match.$2 : preset.name;
+  final subtitle = preset.subtitle == match.$3 ? match.$4 : preset.subtitle;
+  if (name == preset.name && subtitle == preset.subtitle) return preset;
+  return OrganizationPresetRecordDto(
+    presetId: preset.presetId,
+    name: name,
+    subtitle: subtitle,
+    iconKey: preset.iconKey,
+    defaultDestinationRoot: preset.defaultDestinationRoot,
+    maxAcceptedFileBytes: preset.maxAcceptedFileBytes,
+    sortOrder: preset.sortOrder,
+    createdAt: preset.createdAt,
+    updatedAt: preset.updatedAt,
+    routingRule: preset.routingRule,
+  );
+}
+
 String? resolveMatchingPresetId({
   required List<OrganizationPresetRecordDto> presets,
   String? explicitPresetId,
@@ -161,6 +216,7 @@ class IncomingDestinationSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final selectedDestKey = normalizeLocationKey(destinationRoot);
     final hasSelectedOption = selectedDestKey.isNotEmpty &&
@@ -176,7 +232,7 @@ class IncomingDestinationSection extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Save destination',
+                  l10n.incomingSaveDestination,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -184,7 +240,7 @@ class IncomingDestinationSection extends StatelessWidget {
               ),
               if (onOpenFolder != null) ...[
                 IconButton(
-                  tooltip: 'Open folder in file explorer',
+                  tooltip: l10n.commonOpenFolderTooltip,
                   icon: const Icon(Icons.folder_open_outlined),
                   onPressed: onOpenFolder,
                 ),
@@ -193,7 +249,11 @@ class IncomingDestinationSection extends StatelessWidget {
               FilledButton.tonal(
                 key: changeButtonKey,
                 onPressed: onPickDestinationFolder,
-                child: Text(mustChooseSharedFolder ? 'Choose Folder' : 'Change'),
+                child: Text(
+                  mustChooseSharedFolder
+                      ? l10n.incomingChooseFolder
+                      : l10n.commonChange,
+                ),
               ),
             ],
           ),
@@ -217,7 +277,7 @@ class IncomingDestinationSection extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Choose where to save received files on this device (such as Download/ORCSync). Files are saved directly in your chosen folder, never hidden in app storage.',
+                      l10n.incomingAndroidPickHint,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
@@ -243,17 +303,17 @@ class IncomingDestinationSection extends StatelessWidget {
                     color: Color(0xFFD97706),
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Saved in app-private storage (hidden from file managers).',
-                      style: TextStyle(fontSize: 12),
+                      l10n.incomingAppPrivateNotice,
+                      style: const TextStyle(fontSize: 12),
                     ),
                   ),
                   const SizedBox(width: 8),
                   FilledButton.tonal(
                     key: const Key('move_to_shared_folder_button'),
                     onPressed: onMoveToSharedFolder,
-                    child: const Text('Move to Shared Folder'),
+                    child: Text(l10n.incomingMoveToShared),
                   ),
                 ],
               ),
@@ -268,7 +328,7 @@ class IncomingDestinationSection extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               dense: true,
               controlAffinity: ListTileControlAffinity.leading,
-              title: const Text('Set as default folder for future syncs'),
+              title: Text(l10n.incomingSetDefault),
               value: alsoSetAsDefault,
               onChanged: (v) => onAlsoSetAsDefaultChanged!(v ?? true),
             ),
@@ -286,7 +346,7 @@ class IncomingDestinationSection extends StatelessWidget {
                 child: DropdownButton<String>(
                   key: const Key('save_destination_dropdown'),
                   isExpanded: true,
-                  hint: const Text('Select a shared folder…'),
+                  hint: Text(l10n.incomingSelectFolderHint),
                   value: hasSelectedOption
                       ? selectedDestKey
                       : (mustChooseSharedFolder
@@ -302,9 +362,9 @@ class IncomingDestinationSection extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    const DropdownMenuItem<String>(
+                    DropdownMenuItem<String>(
                       value: _otherFolderSentinel,
-                      child: Text('Other folder…'),
+                      child: Text(l10n.incomingOtherFolder),
                     ),
                   ],
                   onChanged: (val) {
@@ -366,6 +426,7 @@ class IncomingOrganizationSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
 
     return OrcCard(
@@ -384,7 +445,7 @@ class IncomingOrganizationSection extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'Organize files',
+                      l10n.incomingOrganizeFiles,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -393,7 +454,7 @@ class IncomingOrganizationSection extends StatelessWidget {
                       Chip(
                         key: const Key('custom_layout_badge'),
                         avatar: Icon(Icons.tune, size: 14, color: scheme.primary),
-                        label: const Text('Custom layout'),
+                        label: Text(l10n.incomingCustomLayout),
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
                         backgroundColor:
@@ -410,7 +471,7 @@ class IncomingOrganizationSection extends StatelessWidget {
                 key: const Key('customize_organization_button'),
                 onPressed: onOpenCustomize,
                 icon: const Icon(Icons.tune, size: 17),
-                label: const Text('Customize…'),
+                label: Text(l10n.incomingCustomize),
               ),
             ],
           ),
@@ -440,7 +501,7 @@ class IncomingOrganizationSection extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Custom rules active — tapping a preset below switches from Custom.',
+                    l10n.incomingCustomActiveHint,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                           fontSize: 11,
@@ -457,7 +518,7 @@ class IncomingOrganizationSection extends StatelessWidget {
             children: [
               for (final preset in presets)
                 PresetIconCard(
-                  preset: preset,
+                  preset: localizeBuiltInPresetForDisplay(preset, l10n),
                   selected: selectedPresetId == preset.presetId,
                   onTap: () => onSelectPreset(preset),
                 ),
@@ -484,8 +545,8 @@ class IncomingOrganizationSection extends StatelessWidget {
               children: [
                 Text(
                   previewError != null
-                      ? 'Template issue'
-                      : 'Example saved file',
+                      ? l10n.incomingTemplateIssue
+                      : l10n.incomingExampleFile,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: previewError != null
@@ -517,7 +578,7 @@ class IncomingOrganizationSection extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Your destination path and folder layout stay private on this device.',
+                  l10n.incomingPrivacyNote,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -576,12 +637,15 @@ class IncomingMoreOptionsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final subtitleParts = <String>[
       if (showMaxFileSizePicker)
         maxAcceptedBytes == null
-            ? 'Unlimited file size'
-            : 'Max ${formatBytes(maxAcceptedBytes!)}',
-      shareLayoutPreview ? 'Sharing layout preview' : 'Layout private',
+            ? l10n.incomingUnlimitedSize
+            : l10n.sizeLimitMax(formatBytes(maxAcceptedBytes!)),
+      shareLayoutPreview
+          ? l10n.incomingSharingPreview
+          : l10n.incomingLayoutPrivate,
     ];
 
     return OrcCard(
@@ -593,7 +657,7 @@ class IncomingMoreOptionsSection extends StatelessWidget {
         collapsedShape: const Border(),
         initiallyExpanded: initiallyExpanded,
         onExpansionChanged: onExpansionChanged,
-        title: const Text('More options'),
+        title: Text(l10n.commonMoreOptions),
         subtitle: Text(
           subtitleParts.join(' • '),
           style: Theme.of(context).textTheme.bodySmall,
@@ -604,7 +668,7 @@ class IncomingMoreOptionsSection extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Max accepted file size',
+                l10n.incomingMaxAcceptedSize,
                 style: Theme.of(context).textTheme.labelLarge,
               ),
             ),
@@ -620,10 +684,8 @@ class IncomingMoreOptionsSection extends StatelessWidget {
           ],
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Share folder layout preview with sender'),
-            subtitle: const Text(
-              'Off by default. Useful when syncing your own phone to your home PC.',
-            ),
+            title: Text(l10n.incomingSharePreviewTitle),
+            subtitle: Text(l10n.incomingSharePreviewSubtitle),
             value: shareLayoutPreview,
             onChanged: onShareLayoutPreviewChanged,
           ),

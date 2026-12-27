@@ -8,6 +8,10 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ### [Unreleased]
 
+- **Plain-language UX copy review & EN / RU / NL localization (`orcsync-app`)**:
+  - Replaced technical jargon across all Flutter screens, widgets, and error translators (`BLAKE3 Certificate Fingerprint` → `Security code`, `UDP 42024`, `mTLS Active`, `LAN Endpoint Override`, `Compact Invite`, `IANA`, `MIME`, `provenance / multi-hop loops`, `_YYYYMMDDHHMMSS`, `for this revision`, `Tactile Industrial Utility palette`, raw wire-value leaks) with concise, plain-language copy while preserving ADR-0001 D1 terminology (zero `"Archive"` copy).
+  - Added full English (`en`), Russian (`ru`), and Dutch (`nl`) localization via `flutter_localizations` + `gen-l10n` (`orcsync-app/lib/l10n/app_{en,ru,nl}.arb`, 784 keys with 100% parity and proper ICU plural rules), wired `kOrcsyncLocalizationsDelegates` using `material_ui`'s `GlobalMaterialLocalizations.delegates` (required for non-English locales on Flutter 3.50+ `material_ui`), and added a persisted **Language** selector (`Auto | EN | RU | NL`) in Settings (`app_prefs.json` `app_locale`).
+
 ### [0.5.1] — 2026-12-26
 
 UX polish release for `orcsync-app` (`0.5.1+14`) and `orcsync-core` (`0.5.1`):

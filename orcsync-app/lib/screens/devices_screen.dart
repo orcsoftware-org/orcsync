@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../models/pairing_invite_codec.dart';
 import '../services/platform_io_service.dart';
@@ -159,12 +160,16 @@ class _DevicesScreenState extends State<DevicesScreen> {
       if (context.mounted) {
         showAppSnack(
           context,
-          'Connected directly to ${peer.effectiveDisplayName}',
+          context.l10n.devicesConnectedDirectly(peer.effectiveDisplayName),
         );
       }
     } catch (e) {
       if (context.mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -173,6 +178,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     BuildContext context,
     TrustedPeerRecordDto peer,
   ) async {
+    final l10n = context.l10n;
     final myId = controller.myDeviceId;
     final peerContracts = controller.contracts
         .where((c) =>
@@ -192,20 +198,22 @@ class _DevicesScreenState extends State<DevicesScreen> {
       builder: (ctx) => AlertDialog(
         title: Text(
           hasSyncs
-              ? 'Delete ${peer.effectiveDisplayName} and all syncs?'
-              : 'Remove ${peer.effectiveDisplayName}?',
+              ? l10n.devicesDeleteAllTitle(peer.effectiveDisplayName)
+              : l10n.devicesRemoveTitle(peer.effectiveDisplayName),
         ),
         content: Text(
           hasSyncs
-              ? 'Delete ${peer.effectiveDisplayName} and all incoming and sending syncs with it '
-                  '($incomingCount incoming, $sendingCount sending)?\n\n'
-                  'Previously saved files on disk are never deleted. You can always pair this device again later.'
-              : 'Remove this revoked device from your device list? You can always pair it again later. Previously saved files are never deleted.',
+              ? l10n.devicesDeleteAllBody(
+                  peer.effectiveDisplayName,
+                  incomingCount,
+                  sendingCount,
+                )
+              : l10n.devicesRemoveRevokedBody,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             key: const Key('confirm_delete_peer_button'),
@@ -213,7 +221,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
               backgroundColor: Theme.of(ctx).colorScheme.error,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(hasSyncs ? 'Delete Device & Syncs' : 'Remove Device'),
+            child: Text(
+              hasSyncs ? l10n.devicesDeleteAllConfirm : l10n.devicesRemoveConfirm,
+            ),
           ),
         ],
       ),
@@ -222,16 +232,21 @@ class _DevicesScreenState extends State<DevicesScreen> {
       try {
         await controller.deletePeer(peer);
         if (context.mounted) {
+          final s = context.l10n;
           showAppSnack(
             context,
             hasSyncs
-                ? 'Deleted ${peer.effectiveDisplayName} and all its syncs'
-                : 'Removed ${peer.effectiveDisplayName}',
+                ? s.devicesDeletedSnack(peer.effectiveDisplayName)
+                : s.devicesRemovedSnack(peer.effectiveDisplayName),
           );
         }
       } catch (e) {
         if (context.mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: context.l10n).detail,
+            isError: true,
+          );
         }
       }
     }
@@ -245,11 +260,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
     await controller.refreshLocalState(silent: true);
     unawaited(controller.refreshPeerReachability(discoverIfNeeded: false));
     if (context.mounted) {
+      final l10n = context.l10n;
       showAppSnack(
         context,
         found == 0
-            ? 'No nearby ORCSync devices replied on your local network (UDP 42024)'
-            : 'Found $found device(s) on your local network — checking reachability…',
+            ? l10n.devicesNoneNearby
+            : l10n.devicesFoundNearby(found),
       );
     }
   }
@@ -277,11 +293,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
     final outcome = await controller.openFolderInExplorerDetailed(dest);
     if (!context.mounted || outcome == OpenFolderOutcome.opened) return;
+    final l10n = context.l10n;
     showAppSnack(
       context,
       outcome == OpenFolderOutcome.appPrivateInaccessible
-          ? 'Files are in app-private storage. Open Sync Rule to move them to a shared folder.'
-          : 'Could not open folder (${formatReadableFolderPath(dest)})',
+          ? l10n.devicesAppPrivateSnack
+          : l10n.commonCouldNotOpenFolder(formatReadableFolderPath(dest)),
       isError: true,
     );
   }
@@ -299,7 +316,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
       }
     } catch (e) {
       if (context.mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: context.l10n).detail,
+          isError: true,
+        );
       }
     }
   }
@@ -308,11 +329,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
     try {
       final result = await controller.syncNow(contract);
       if (context.mounted) {
+        final l10n = context.l10n;
         showAppSnack(
           context,
           result.deliveriesCommitted == 0
-              ? '"${contract.mappingLabel}" is up to date'
-              : 'Synced ${result.deliveriesCommitted} file(s) for "${contract.mappingLabel}"',
+              ? l10n.devicesSyncUpToDate(contract.mappingLabel)
+              : l10n.devicesSyncedFiles(
+                  result.deliveriesCommitted,
+                  contract.mappingLabel,
+                ),
         );
       }
     } catch (e) {
@@ -322,6 +347,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
           ErrorTranslator.translate(
             e,
             peerName: controller.peerNameFor(contract.targetDeviceId),
+            l10n: context.l10n,
           ).detail,
           isError: true,
         );
@@ -377,11 +403,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
       };
 
   String _peerSubtitle(
+    AppLocalizations l10n,
     TrustedPeerRecordDto peer,
     List<ContractModel> activeContracts,
   ) {
-    if (peer.revoked) return 'Trust removed';
-    if (activeContracts.isEmpty) return 'No sync rules yet';
+    if (peer.revoked) return l10n.devicesTrustRemoved;
+    if (activeContracts.isEmpty) return l10n.devicesNoSyncRulesYet;
     final recv = activeContracts
         .where((c) => c.isTargetFor(controller.myDeviceId))
         .length;
@@ -389,10 +416,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
         .where((c) => c.isSourceFor(controller.myDeviceId))
         .length;
     final ruleBits = <String>[];
-    if (recv > 0) ruleBits.add('$recv receiving');
-    if (send > 0) ruleBits.add('$send sending');
+    if (recv > 0) ruleBits.add(l10n.devicesReceivingCount(recv));
+    if (send > 0) ruleBits.add(l10n.devicesSendingCount(send));
     final total = activeContracts.length;
-    return '$total sync rule${total == 1 ? '' : 's'}'
+    return '${l10n.commonSyncRuleCount(total)}'
         '${ruleBits.isNotEmpty ? ' • ${ruleBits.join(', ')}' : ''}';
   }
 
@@ -401,6 +428,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        final l10n = context.l10n;
         final peers = controller.peers;
         final trustedIds = peers.map((p) => p.deviceId).toSet();
         final nearbyUnpaired = controller.discoveredPeers
@@ -430,10 +458,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   children: [
                     EmptyStateView(
                       icon: Icons.devices_outlined,
-                      title: 'No paired devices yet',
-                      subtitle:
-                          'Pair another phone or computer on your local network to start sharing folders securely.',
-                      actionLabel: 'Pair Device',
+                      title: l10n.devicesEmptyTitle,
+                      subtitle: l10n.devicesEmptySubtitle,
+                      actionLabel: l10n.homePairDevice,
                       onAction: () => _openPairDevice(context),
                     ),
                     Padding(
@@ -445,8 +472,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         children: [
                           OrcButton(
                             label: controller.isDiscoveringPeers
-                                ? 'Scanning…'
-                                : 'Find Devices on Network',
+                                ? l10n.commonScanning
+                                : l10n.devicesFindOnNetwork,
                             icon: Icons.radar,
                             loading: controller.isDiscoveringPeers,
                             variant: OrcButtonVariant.steel,
@@ -458,7 +485,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           if (controller.isDirectLinkSupported)
                             OrcButton(
                               key: const Key('open_direct_link_button'),
-                              label: 'Direct Link',
+                              label: l10n.commonDirectLink,
                               icon: Icons.wifi_tethering,
                               variant: OrcButtonVariant.olive,
                               size: OrcButtonSize.sm,
@@ -496,7 +523,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '${req.peerDisplayName} wants to pair',
+                                    l10n.devicesWantsToPair(req.peerDisplayName),
                                     style: TextStyle(
                                       fontWeight: FontWeight.w700,
                                       color: t.textPrimary,
@@ -504,7 +531,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Code: ${req.sasCode}',
+                                    l10n.devicesPairCode(req.sasCode),
                                     style: OrcTypography.mono(
                                       fontSize: 12,
                                       color: t.amberText,
@@ -514,7 +541,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                               ),
                             ),
                             OrcButton(
-                              label: 'Reject',
+                              label: l10n.commonDecline,
                               variant: OrcButtonVariant.steel,
                               size: OrcButtonSize.xs,
                               onPressed: () => controller
@@ -522,7 +549,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             ),
                             const SizedBox(width: 6),
                             OrcButton(
-                              label: 'Trust',
+                              label: l10n.commonTrust,
                               variant: OrcButtonVariant.primary,
                               size: OrcButtonSize.xs,
                               onPressed: () => controller
@@ -537,7 +564,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              'TRUSTED DEVICES',
+                              l10n.devicesSectionTrusted,
                               style: TextStyle(
                                 fontSize: 11.5,
                                 letterSpacing: 0.8,
@@ -549,7 +576,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           if (controller.isDirectLinkSupported) ...[
                             OrcButton(
                               key: const Key('open_direct_link_button'),
-                              label: 'Direct Link',
+                              label: l10n.commonDirectLink,
                               icon: Icons.wifi_tethering,
                               variant: OrcButtonVariant.outline,
                               size: OrcButtonSize.xs,
@@ -560,8 +587,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           OrcButton(
                             key: const Key('find_lan_devices_button'),
                             label: controller.isDiscoveringPeers
-                                ? 'Scanning…'
-                                : 'Find on Network',
+                                ? l10n.commonScanning
+                                : l10n.devicesFindOnNetwork,
                             icon: Icons.radar,
                             loading: controller.isDiscoveringPeers,
                             variant: OrcButtonVariant.steel,
@@ -584,7 +611,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
-                          'NEARBY ON NETWORK (NOT PAIRED)',
+                          l10n.devicesSectionNearby,
                           style: TextStyle(
                             fontSize: 11.5,
                             letterSpacing: 0.8,
@@ -629,7 +656,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                               ),
                               const SizedBox(width: 8),
                               OrcButton(
-                                label: 'Pair',
+                                label: l10n.commonPair,
                                 variant: OrcButtonVariant.olive,
                                 size: OrcButtonSize.xs,
                                 onPressed: () =>
@@ -651,6 +678,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     TrustedPeerRecordDto peer,
     String? firstOnlinePeerId,
   ) {
+    final l10n = context.l10n;
     final t = context.orc;
     final reachability = controller.peerReachabilityFor(peer);
     final peerContracts = controller.contracts
@@ -724,14 +752,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             ),
                             const SizedBox(width: 8),
                             OrcPill(
-                              label: reachability.statusLabel,
+                              label: reachability.localizedStatusLabel(l10n),
                               tone: _pillToneFor(reachability.state),
                             ),
                           ],
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          _peerSubtitle(peer, peerContracts),
+                          _peerSubtitle(l10n, peer, peerContracts),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -758,7 +786,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 alignment: Alignment.centerRight,
                 child: OrcButton(
                   key: Key('peer_card_connect_direct_${peer.deviceId}'),
-                  label: 'Connect Direct',
+                  label: l10n.devicesConnectDirect,
                   icon: Icons.wifi_tethering,
                   variant: OrcButtonVariant.primary,
                   size: OrcButtonSize.xs,
@@ -780,8 +808,10 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text(
                         peer.revoked
-                            ? 'Trust revoked — no active sync rules.'
-                            : 'No active sync rules with ${peer.effectiveDisplayName} yet.',
+                            ? l10n.devicesTrustRevokedNoRules
+                            : l10n.devicesNoActiveRulesWith(
+                                peer.effectiveDisplayName,
+                              ),
                         style: TextStyle(fontSize: 12.5, color: t.textMuted),
                       ),
                     )
@@ -799,7 +829,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     children: [
                       OrcButton(
                         key: Key('peer_detail_btn_${peer.deviceId}'),
-                        label: 'Device Info & Alias',
+                        label: l10n.devicesDeviceInfo,
                         icon: Icons.tune,
                         variant: OrcButtonVariant.steel,
                         size: OrcButtonSize.xs,
@@ -808,7 +838,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       if (showDirectReconnect)
                         OrcButton(
                           key: Key('peer_card_connect_direct_${peer.deviceId}'),
-                          label: 'Connect Direct',
+                          label: l10n.devicesConnectDirect,
                           icon: Icons.wifi_tethering,
                           variant: OrcButtonVariant.primary,
                           size: OrcButtonSize.xs,
@@ -819,7 +849,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       if (!peer.revoked) ...[
                         OrcButton(
                           key: Key('peer_send_files_btn_${peer.deviceId}'),
-                          label: 'Send Files',
+                          label: l10n.devicesSendFiles,
                           icon: Icons.send_outlined,
                           variant: OrcButtonVariant.primary,
                           size: OrcButtonSize.xs,
@@ -827,7 +857,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         ),
                         OrcButton(
                           key: Key('peer_share_folder_btn_${peer.deviceId}'),
-                          label: 'Share Folder',
+                          label: l10n.devicesShareFolder,
                           icon: Icons.add,
                           variant: OrcButtonVariant.olive,
                           size: OrcButtonSize.xs,
@@ -836,7 +866,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       ] else
                         OrcButton(
                           key: Key('remove_peer_device_btn_${peer.deviceId}'),
-                          label: 'Remove Device',
+                          label: l10n.devicesRemoveConfirm,
                           icon: Icons.delete_outline,
                           variant: OrcButtonVariant.danger,
                           size: OrcButtonSize.xs,
@@ -854,6 +884,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Widget _buildRuleSubRow(BuildContext context, ContractModel contract) {
+    final l10n = context.l10n;
     final t = context.orc;
     final isIncoming = contract.isTargetFor(controller.myDeviceId);
     final isSyncing = controller.syncingContractKeys.contains(contract.key);
@@ -863,17 +894,20 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final accent = isIncoming ? t.amberBorder : t.oliveBorder;
     final committed = contract.progress?.committedCount ?? 0;
     final failed = contract.progress?.failedCount ?? 0;
-    final directionWord = isIncoming ? 'received' : 'sent';
     final hasActionButton = isPendingApproval || isIncoming || isActive;
     final hasToggle = isActive || isPaused;
 
     final statusSummary = isPendingApproval
-        ? 'Waiting for approval'
+        ? l10n.devicesWaitingApproval
         : isPaused
-            ? 'Paused • $committed files'
+            ? l10n.devicesPausedFiles(committed)
             : failed > 0
-                ? '$failed failed • $committed $directionWord'
-                : '$committed files $directionWord';
+                ? (isIncoming
+                    ? l10n.devicesFailedReceived(failed, committed)
+                    : l10n.devicesFailedSent(failed, committed))
+                : (isIncoming
+                    ? l10n.devicesFilesReceived(committed)
+                    : l10n.devicesFilesSent(committed));
 
     return SpatialAlignBox(
       direction: isIncoming
@@ -893,7 +927,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 children: [
                   if (isPendingApproval)
                     OrcButton(
-                      label: 'Review',
+                      label: l10n.commonReview,
                       variant: OrcButtonVariant.primary,
                       size: OrcButtonSize.xs,
                       onPressed: () {
@@ -909,14 +943,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     )
                   else if (isIncoming)
                     OrcButton(
-                      label: 'Open Folder',
+                      label: l10n.commonOpenFolder,
                       variant: OrcButtonVariant.steel,
                       size: OrcButtonSize.xs,
                       onPressed: () => _openContractFolder(context, contract),
                     )
                   else if (isActive)
                     OrcButton(
-                      label: failed > 0 ? 'Retry' : 'Sync Now',
+                      label: failed > 0 ? l10n.commonRetry : l10n.commonSyncNow,
                       variant: failed > 0
                           ? OrcButtonVariant.danger
                           : OrcButtonVariant.olive,
@@ -930,8 +964,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   if (hasToggle)
                     OrcSwitch(
                       value: isActive,
-                      semanticLabel:
-                          '${isActive ? 'Pause' : 'Resume'} ${contract.mappingLabel}',
+                      semanticLabel: isActive
+                          ? l10n.devicesSwitchPause(contract.mappingLabel)
+                          : l10n.devicesSwitchResume(contract.mappingLabel),
                       onChanged: (next) =>
                           _toggleContractPause(context, contract, next),
                     ),
@@ -974,6 +1009,7 @@ class _PeerRuleSubCardState extends State<_PeerRuleSubCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final t = context.orc;
     final radius = BorderRadius.circular(9);
     final accentText = widget.isIncoming ? t.amberText : t.oliveText;
@@ -1028,7 +1064,9 @@ class _PeerRuleSubCardState extends State<_PeerRuleSubCard> {
                       Row(
                         children: [
                           OrcPill(
-                            label: widget.isIncoming ? 'Receiving' : 'Sending',
+                            label: widget.isIncoming
+                                ? l10n.commonReceiving
+                                : l10n.commonSending,
                             tone: widget.isIncoming
                                 ? OrcPillTone.amber
                                 : OrcPillTone.olive,

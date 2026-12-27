@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'backend/android_core_backend.dart';
 import 'backend/desktop_ipc_backend.dart';
 import 'backend/orcsync_backend.dart';
+import 'l10n/l10n.dart';
 import 'screens/home_shell.dart';
 import 'state/app_controller.dart';
 import 'theme/orcsync_theme.dart';
@@ -76,6 +77,9 @@ class _OrcsyncAppState extends State<OrcsyncApp> {
         return MaterialApp(
           title: 'ORCSync',
           debugShowCheckedModeBanner: false,
+          locale: widget.controller.appLocale,
+          localizationsDelegates: kOrcsyncLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           themeMode: widget.controller.themeMode,
           theme: OrcTheme.light(),
           darkTheme: OrcTheme.dark(),

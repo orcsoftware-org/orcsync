@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/common_widgets.dart';
@@ -14,6 +15,7 @@ class FileTypesScreen extends StatelessWidget {
     BuildContext context, {
     FileTypeMappingRecordDto? existing,
   }) async {
+    final l10n = context.l10n;
     final isEdit = existing != null;
     final isFallback = existing?.isSystemFallback == true;
     final nameCtrl = TextEditingController(text: existing?.categoryName ?? '');
@@ -23,7 +25,7 @@ class FileTypesScreen extends StatelessWidget {
     Future<void> submit(BuildContext dialogCtx, {bool reassign = false}) async {
       final name = nameCtrl.text.trim();
       if (name.isEmpty) {
-        showAppSnack(context, 'Enter a file type name (e.g. Photos, RAW, Docs)', isError: true);
+        showAppSnack(context, l10n.fileTypesEnterName, isError: true);
         return;
       }
       final exts = isFallback
@@ -51,7 +53,7 @@ class FileTypesScreen extends StatelessWidget {
         );
         if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
         if (context.mounted) {
-          showAppSnack(context, 'Saved file type "$name"');
+          showAppSnack(context, l10n.fileTypesSavedSnack(name));
         }
       } on OrcsyncBackendException catch (e) {
         if (e.code == 'conflict' &&
@@ -61,18 +63,16 @@ class FileTypesScreen extends StatelessWidget {
           final confirmReassign = await showDialog<bool>(
             context: dialogCtx,
             builder: (c2) => AlertDialog(
-              title: const Text('Reassign existing mapping?'),
-              content: Text(
-                '${e.message}.\n\nMove it to "$name"?',
-              ),
+              title: Text(l10n.fileTypesReassignTitle),
+              content: Text(l10n.fileTypesReassignBody(e.message, name)),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(c2).pop(false),
-                  child: const Text('Cancel'),
+                  child: Text(l10n.commonCancel),
                 ),
                 FilledButton(
                   onPressed: () => Navigator.of(c2).pop(true),
-                  child: const Text('Reassign'),
+                  child: Text(l10n.fileTypesReassignButton),
                 ),
               ],
             ),
@@ -85,7 +85,11 @@ class FileTypesScreen extends StatelessWidget {
         }
       } catch (e) {
         if (context.mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: l10n).detail,
+            isError: true,
+          );
         }
       }
     }
@@ -95,8 +99,10 @@ class FileTypesScreen extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: Text(
           isFallback
-              ? 'Rename Fallback "${existing?.categoryName}"'
-              : (isEdit ? 'Edit "${existing.categoryName}"' : 'Add File Type'),
+              ? l10n.fileTypesRenameFallback(existing?.categoryName ?? '')
+              : (isEdit
+                  ? l10n.fileTypesEditTitle(existing.categoryName)
+                  : l10n.fileTypesAddTitle),
         ),
         content: SingleChildScrollView(
           child: Column(
@@ -106,10 +112,10 @@ class FileTypesScreen extends StatelessWidget {
               TextField(
                 key: const Key('file_type_name_field'),
                 controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Category name (used for {category})',
-                  hintText: 'e.g. Pictures, Movies, RAW, Docs',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: l10n.fileTypesCategoryLabel,
+                  hintText: l10n.fileTypesCategoryHint,
+                  border: const OutlineInputBorder(),
                 ),
               ),
               if (!isFallback) ...[
@@ -118,10 +124,10 @@ class FileTypesScreen extends StatelessWidget {
                   key: const Key('file_type_extensions_field'),
                   controller: extCtrl,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'File extensions',
-                    hintText: 'e.g. cr3, dng, nef, arw',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: l10n.fileTypesExtLabel,
+                    hintText: l10n.fileTypesExtHint,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -129,17 +135,15 @@ class FileTypesScreen extends StatelessWidget {
                   key: const Key('file_type_mimes_field'),
                   controller: mimeCtrl,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'MIME types or wildcards (optional)',
-                    hintText: 'e.g. image/x-canon-cr3, image/*',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: l10n.fileTypesMediaLabel,
+                    hintText: l10n.fileTypesMediaHint,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ] else ...[
                 const SizedBox(height: 10),
-                const Text(
-                  'This fallback catches any file that does not match another file type. You can rename its folder label (e.g. OTHER → Misc).',
-                ),
+                Text(l10n.fileTypesFallbackHelper),
               ],
             ],
           ),
@@ -147,12 +151,12 @@ class FileTypesScreen extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             key: const Key('save_file_type_button'),
             onPressed: () => submit(ctx),
-            child: const Text('Save'),
+            child: Text(l10n.commonSave),
           ),
         ],
       ),
@@ -160,24 +164,23 @@ class FileTypesScreen extends StatelessWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, FileTypeMappingRecordDto item) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Delete "${item.categoryName}"?'),
-        content: const Text(
-          'Files matching this type will fall back to OTHER for future syncs. Already saved files are never moved.',
-        ),
+        title: Text(l10n.fileTypesDeleteTitle(item.categoryName)),
+        content: Text(l10n.fileTypesDeleteBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
+            child: Text(l10n.commonDelete),
           ),
         ],
       ),
@@ -186,32 +189,35 @@ class FileTypesScreen extends StatelessWidget {
       try {
         await controller.deleteFileTypeMapping(item.categoryName);
         if (context.mounted) {
-          showAppSnack(context, 'Deleted "${item.categoryName}"');
+          showAppSnack(context, l10n.fileTypesDeletedSnack(item.categoryName));
         }
       } catch (e) {
         if (context.mounted) {
-          showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+          showAppSnack(
+            context,
+            ErrorTranslator.translate(e, l10n: l10n).detail,
+            isError: true,
+          );
         }
       }
     }
   }
 
   Future<void> _confirmRestoreDefaults(BuildContext context) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Restore default file types?'),
-        content: const Text(
-          'This resets PHOTO, VIDEO, AUDIO, DOCUMENT, and OTHER to defaults and removes custom file types. Already saved files are not affected.',
-        ),
+        title: Text(l10n.fileTypesRestoreTitle),
+        content: Text(l10n.fileTypesRestoreBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Restore Defaults'),
+            child: Text(l10n.commonRestoreDefaults),
           ),
         ],
       ),
@@ -219,7 +225,7 @@ class FileTypesScreen extends StatelessWidget {
     if (confirmed == true && context.mounted) {
       await controller.restoreDefaultFileTypeMappings();
       if (context.mounted) {
-        showAppSnack(context, 'Default file types restored');
+        showAppSnack(context, l10n.fileTypesRestoredSnack);
       }
     }
   }
@@ -229,17 +235,18 @@ class FileTypesScreen extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        final l10n = context.l10n;
         final items = controller.fileTypeMappings;
         final scheme = Theme.of(context).colorScheme;
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('File Types'),
+            title: Text(l10n.fileTypesTitle),
             actions: [
               TextButton.icon(
                 onPressed: () => _confirmRestoreDefaults(context),
                 icon: const Icon(Icons.restore, size: 18),
-                label: const Text('Restore Defaults'),
+                label: Text(l10n.commonRestoreDefaults),
               ),
             ],
           ),
@@ -247,7 +254,7 @@ class FileTypesScreen extends StatelessWidget {
             key: const Key('add_file_type_fab'),
             onPressed: () => _openEditor(context),
             icon: const Icon(Icons.add),
-            label: const Text('Add Type'),
+            label: Text(l10n.fileTypesAddButton),
           ),
           body: Center(
             child: ConstrainedBox(
@@ -263,7 +270,7 @@ class FileTypesScreen extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(
-                      'Assign file extensions and MIME types to category labels used by {category} in organization templates. Changes apply only to newly received files.',
+                      l10n.fileTypesIntro,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: scheme.onSurfaceVariant,
                           ),
@@ -304,7 +311,7 @@ class FileTypesScreen extends StatelessWidget {
                                 const SizedBox(width: 8),
                                 if (item.isSystemFallback)
                                   Text(
-                                    'Fallback for unmatched files',
+                                    l10n.fileTypesFallbackBadge,
                                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                           color: scheme.onSurfaceVariant,
                                         ),
@@ -312,14 +319,14 @@ class FileTypesScreen extends StatelessWidget {
                                 const Spacer(),
                                 IconButton(
                                   tooltip: item.isSystemFallback
-                                      ? 'Rename fallback ${item.categoryName}'
-                                      : 'Edit ${item.categoryName}',
+                                      ? l10n.fileTypesRenameTooltip(item.categoryName)
+                                      : l10n.fileTypesEditTooltip(item.categoryName),
                                   icon: const Icon(Icons.edit_outlined, size: 20),
                                   onPressed: () => _openEditor(context, existing: item),
                                 ),
                                 if (!item.isSystemFallback)
                                   IconButton(
-                                    tooltip: 'Delete ${item.categoryName}',
+                                    tooltip: l10n.fileTypesDeleteTooltip(item.categoryName),
                                     icon: Icon(
                                       Icons.delete_outline,
                                       size: 20,

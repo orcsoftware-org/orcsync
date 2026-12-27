@@ -41,14 +41,16 @@ extension SourceCollectionOverviewDtoX on SourceCollectionOverviewDto {
 
   String get shortLocation {
     final p = localPath ?? '';
-    if (p.isEmpty) return adapterKind;
+    if (p.isEmpty) {
+      return adapterKind == 'android_saf' ? 'Android folder' : 'Local folder';
+    }
     if (p.startsWith('content://')) {
       final decoded = Uri.decodeFull(p);
       final idx = decoded.lastIndexOf(':');
       if (idx >= 0 && idx + 1 < decoded.length) {
         return decoded.substring(idx + 1);
       }
-      return 'Android Folder';
+      return 'Android folder';
     }
     final parts = p.split('/').where((s) => s.isNotEmpty).toList();
     if (parts.length <= 2) return p;

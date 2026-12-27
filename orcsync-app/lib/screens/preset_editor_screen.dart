@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
 import '../services/platform_io_service.dart';
 import '../state/app_controller.dart';
@@ -130,12 +131,42 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
     'Asia/Tokyo',
   ];
 
+  static const String _kEmptyTemplateSentinel = '__empty_template__';
+
   static const List<(String, String, String?, String?)> _samples = [
-    ('Photo', 'DCIM/IMG_1234.jpg', '2026-11-15T14:30:00+01:00', 'image/jpeg'),
-    ('Video', 'DCIM/VID_0042.mp4', '2026-11-15T18:45:00+01:00', 'video/mp4'),
-    ('Document', 'Docs/Tickets.pdf', '2026-11-12T09:10:00+01:00', 'application/pdf'),
-    ('No date', 'Downloads/scan.png', null, 'image/png'),
+    ('photo', 'DCIM/IMG_1234.jpg', '2026-11-15T14:30:00+01:00', 'image/jpeg'),
+    ('video', 'DCIM/VID_0042.mp4', '2026-11-15T18:45:00+01:00', 'video/mp4'),
+    ('document', 'Docs/Tickets.pdf', '2026-11-12T09:10:00+01:00', 'application/pdf'),
+    ('no_date', 'Downloads/scan.png', null, 'image/png'),
   ];
+
+  String _localizedSampleLabel(AppLocalizations l10n, String key) =>
+      switch (key) {
+        'photo' => l10n.presetEditorPhoto,
+        'video' => l10n.presetEditorVideo,
+        'document' => l10n.presetEditorDocument,
+        'no_date' => l10n.presetEditorNoDate,
+        _ => key,
+      };
+
+  String _localizedIconLabel(AppLocalizations l10n, PresetIconOption opt) =>
+      switch (opt.key) {
+        'folder_copy' => l10n.iconLabelFolders,
+        'calendar_month' => l10n.iconLabelCalendar,
+        'perm_media' => l10n.iconLabelMedia,
+        'group' => l10n.iconLabelPeople,
+        'photo_camera' => l10n.iconLabelCamera,
+        'movie' => l10n.iconLabelVideo,
+        'audiotrack' => l10n.iconLabelAudio,
+        'description' => l10n.iconLabelDocuments,
+        'inventory_2' => l10n.iconLabelStorage,
+        'star' => l10n.iconLabelFavorite,
+        'home' => l10n.iconLabelHome,
+        'work' => l10n.iconLabelWork,
+        'favorite' => l10n.iconLabelFamily,
+        'sd_storage' => l10n.iconLabelDrive,
+        _ => opt.label,
+      };
 
   @override
   void initState() {
@@ -192,7 +223,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
     final tpl = _templateCtrl.text.trim();
     if (tpl.isEmpty) {
       setState(() {
-        _previewError = 'Template cannot be empty';
+        _previewError = _kEmptyTemplateSentinel;
         _samplePreviews = const [];
       });
       return;
@@ -218,7 +249,10 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
         );
         results.add((sample.$1, res.routedPath ?? res.explanation));
       } catch (e) {
-        err = ErrorTranslator.translate(e).detail;
+        err = ErrorTranslator.translate(
+          e,
+          l10n: mounted ? context.l10n : null,
+        ).detail;
         break;
       }
     }
@@ -262,16 +296,17 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
       return;
     }
     if (pickerUnavailable && !Platform.isAndroid && mounted) {
+      final l10n = context.l10n;
       final ctrl = TextEditingController(text: _destCtrl.text);
       final entered = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Destination Folder Path'),
+          title: Text(l10n.approveDestPathTitle),
           content: TextField(
             controller: ctrl,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: 'Absolute folder path (optional)',
+              labelText: l10n.presetEditorFolderPathOpt,
               hintText: Platform.isWindows
                   ? r'C:\Users\you\ORCSync\Photos'
                   : '/home/user/ORCSync/Photos',
@@ -281,11 +316,11 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('Use Path'),
+              child: Text(l10n.presetEditorUsePath),
             ),
           ],
         ),
@@ -297,30 +332,29 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
   }
 
   Future<_UnsavedEditAction?> _confirmUnsavedChanges() {
+    final l10n = context.l10n;
     return showDialog<_UnsavedEditAction>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Discard unsaved changes?'),
-        content: const Text(
-          'You have unsaved destination or organization rule edits.',
-        ),
+        title: Text(l10n.presetEditorDiscardTitle),
+        content: Text(l10n.presetEditorDiscardBody),
         actions: [
           TextButton(
             key: const Key('unsaved_keep_editing_button'),
             onPressed: () => Navigator.of(ctx).pop(_UnsavedEditAction.keepEditing),
-            child: const Text('Keep Editing'),
+            child: Text(l10n.presetEditorKeepEditing),
           ),
           TextButton(
             key: const Key('unsaved_discard_button'),
             onPressed: () => Navigator.of(ctx).pop(_UnsavedEditAction.discard),
-            child: const Text('Discard'),
+            child: Text(l10n.commonDiscard),
           ),
           FilledButton(
             key: const Key('unsaved_apply_button'),
             onPressed: _previewError != null
                 ? null
                 : () => Navigator.of(ctx).pop(_UnsavedEditAction.applyAndReturn),
-            child: const Text('Apply & Return'),
+            child: Text(l10n.presetEditorApplyReturn),
           ),
         ],
       ),
@@ -328,9 +362,10 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
   }
 
   Future<void> _submit() async {
+    final l10n = context.l10n;
     if (_previewError != null) return;
     if (_saveAsPreset && _nameCtrl.text.trim().isEmpty) {
-      showAppSnack(context, 'Enter a name for your preset', isError: true);
+      showAppSnack(context, l10n.presetEditorEnterName, isError: true);
       return;
     }
 
@@ -379,7 +414,11 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, ErrorTranslator.translate(e).detail, isError: true);
+        showAppSnack(
+          context,
+          ErrorTranslator.translate(e, l10n: l10n).detail,
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -388,13 +427,19 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final title = switch (widget.mode) {
-      PresetEditorMode.managePreset =>
-        widget.initialPreset == null ? 'New Organization Preset' : 'Edit Preset',
-      PresetEditorMode.customizeApproval => 'Customize Organization',
-      PresetEditorMode.editContractLocalPolicy => 'Edit Destination & Rules',
+      PresetEditorMode.managePreset => widget.initialPreset == null
+          ? l10n.presetEditorTitleNew
+          : l10n.presetEditorTitleEdit,
+      PresetEditorMode.customizeApproval => l10n.presetEditorTitleApprove,
+      PresetEditorMode.editContractLocalPolicy =>
+        l10n.presetEditorTitleContract,
     };
+    final previewErrorText = _previewError == _kEmptyTemplateSentinel
+        ? l10n.presetEditorEmptyTemplate
+        : _previewError;
 
     return PopScope(
       canPop: !_isDirty || _saving || _allowPop,
@@ -432,7 +477,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                       child: OutlinedButton(
                         key: const Key('cancel_preset_editor_button'),
                         onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
-                        child: const Text('Cancel'),
+                        child: Text(l10n.commonCancel),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -450,8 +495,8 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                             : const Icon(Icons.check),
                         label: Text(
                           widget.mode == PresetEditorMode.managePreset
-                              ? 'Save Preset'
-                              : 'Apply Rules',
+                              ? l10n.presetEditorSavePreset
+                              : l10n.presetEditorApplyRules,
                         ),
                       ),
                     ),
@@ -472,8 +517,8 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                   margin: const EdgeInsets.only(bottom: 14),
                   child: SwitchListTile(
                     secondary: const Icon(Icons.bookmark_add_outlined),
-                    title: const Text('Save as reusable preset'),
-                    subtitle: const Text('Add this layout to your Organization Presets'),
+                    title: Text(l10n.presetEditorSaveAsTitle),
+                    subtitle: Text(l10n.presetEditorSaveAsSub),
                     value: _saveAsPreset,
                     onChanged: (v) => setState(() => _saveAsPreset = v),
                   ),
@@ -481,7 +526,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
 
               if (_saveAsPreset) ...[
                 Text(
-                  'Preset identity',
+                  l10n.presetEditorSectionDetails,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -490,26 +535,26 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                 TextField(
                   key: const Key('preset_name_field'),
                   controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Preset name',
-                    hintText: 'e.g. Home Photo Library',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: l10n.presetEditorNameLabel,
+                    hintText: l10n.presetEditorNameHint,
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _subtitleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Short subtitle (optional)',
-                    hintText: 'e.g. Photos by month & device',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: l10n.presetEditorSubLabel,
+                    hintText: l10n.presetEditorSubHint,
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Icon',
+                  l10n.presetEditorIconLabel,
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 8),
@@ -527,7 +572,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                               ? context.orc.oliveOn
                               : context.orc.textSecondary,
                         ),
-                        label: Text(opt.label),
+                        label: Text(_localizedIconLabel(l10n, opt)),
                         selected: _iconKey == opt.key,
                         onSelected: (_) => setState(() => _iconKey = opt.key),
                       ),
@@ -539,8 +584,8 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
               // Destination folder (optional default for presets, or contract root)
               Text(
                 widget.mode == PresetEditorMode.managePreset
-                    ? 'Default destination folder (optional)'
-                    : 'Destination folder',
+                    ? l10n.presetEditorDefaultFolder
+                    : l10n.presetEditorDestFolder,
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -556,10 +601,10 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: widget.controller.requireSafTargetsOnly
-                            ? 'Shared folder (tap Browse to select)'
-                            : 'Folder path (leave empty for automatic subfolder)',
+                            ? l10n.presetEditorSafLabel
+                            : l10n.presetEditorDesktopLabel,
                         hintText: widget.controller.requireSafTargetsOnly
-                            ? 'Tap Browse to choose a shared folder'
+                            ? l10n.presetEditorSafHint
                             : (Platform.isWindows
                                 ? r'C:\Users\you\ORCSync'
                                 : '/home/user/ORCSync'),
@@ -567,7 +612,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                         isDense: true,
                         suffixIcon: _destCtrl.text.trim().isNotEmpty
                             ? IconButton(
-                                tooltip: 'Clear folder',
+                                tooltip: l10n.presetEditorClearFolder,
                                 icon: const Icon(Icons.clear, size: 18),
                                 onPressed: () => setState(() => _destCtrl.clear()),
                               )
@@ -579,7 +624,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                   FilledButton.tonalIcon(
                     onPressed: _pickDestinationFolder,
                     icon: const Icon(Icons.folder_open, size: 18),
-                    label: const Text('Browse'),
+                    label: Text(l10n.commonBrowse),
                   ),
                 ],
               ),
@@ -620,14 +665,16 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
 
               // Path & filename template
               Text(
-                'Path & filename template',
+                l10n.presetEditorSectionPattern,
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
               ),
               const SizedBox(height: 4),
               Text(
-                'Placeholders work in both folders and filenames — e.g. {yyyy}-{mm}/{peer_name}_{filename} or {category}/{stem}_{peer_name}.{ext} to avoid conflicts across phones.',
+                l10n.presetEditorPatternHint(
+                  r'{yyyy}-{mm}/{peer_name}_{filename}',
+                ),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -637,10 +684,10 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                 key: const Key('preset_template_field'),
                 controller: _templateCtrl,
                 style: const TextStyle(fontFamily: 'monospace'),
-                decoration: const InputDecoration(
-                  labelText: 'Template',
+                decoration: InputDecoration(
+                  labelText: l10n.presetEditorTemplateLabel,
                   hintText: '{rel_dir}/{filename}',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (_) => _refreshPreviews(),
@@ -653,7 +700,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: _previewError != null
+                  color: previewErrorText != null
                       ? scheme.errorContainer.withValues(alpha: 0.45)
                       : scheme.primaryContainer.withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(14),
@@ -662,15 +709,22 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _previewError != null ? 'Template issue' : 'Live multi-file preview',
+                      previewErrorText != null
+                          ? l10n.incomingTemplateIssue
+                          : l10n.presetEditorLivePreview,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: _previewError != null ? scheme.error : scheme.primary,
+                            color: previewErrorText != null
+                                ? scheme.error
+                                : scheme.primary,
                           ),
                     ),
                     const SizedBox(height: 6),
-                    if (_previewError != null)
-                      Text(_previewError!, style: TextStyle(color: scheme.error))
+                    if (previewErrorText != null)
+                      Text(
+                        previewErrorText,
+                        style: TextStyle(color: scheme.error),
+                      )
                     else
                       for (final row in _samplePreviews)
                         Padding(
@@ -681,7 +735,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
                               SizedBox(
                                 width: 72,
                                 child: Text(
-                                  '${row.$1}:',
+                                  '${_localizedSampleLabel(l10n, row.$1)}:',
                                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                         fontWeight: FontWeight.w600,
                                         color: scheme.onSurfaceVariant,
@@ -708,10 +762,10 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
               // Timezone & Fallback
               TextField(
                 controller: _tzCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Calendar timezone (IANA)',
-                  hintText: 'UTC or Europe/Berlin',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: l10n.presetEditorTimezoneLabel,
+                  hintText: l10n.presetEditorTimezoneHint,
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (_) => _refreshPreviews(),
@@ -736,10 +790,10 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
               TextField(
                 controller: _fallbackCtrl,
                 style: const TextStyle(fontFamily: 'monospace'),
-                decoration: const InputDecoration(
-                  labelText: 'Missing-date fallback template',
+                decoration: InputDecoration(
+                  labelText: l10n.presetEditorFallbackLabel,
                   hintText: '{category}/UNSORTED/{filename}',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (_) => _refreshPreviews(),
@@ -749,7 +803,7 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
               // Max file size
               if (widget.mode != PresetEditorMode.editContractLocalPolicy) ...[
                 Text(
-                  'Max accepted file size',
+                  l10n.incomingMaxAcceptedSize,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -766,8 +820,8 @@ class _PresetEditorScreenState extends State<PresetEditorScreen> {
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.category_outlined),
-                  title: const Text('Manage File Types (PHOTO, VIDEO, …)'),
-                  subtitle: const Text('Customize extension & MIME rules used by {category}'),
+                  title: Text(l10n.presetEditorManageTypes),
+                  subtitle: Text(l10n.presetEditorManageTypesSub),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
                     await Navigator.of(context).push(

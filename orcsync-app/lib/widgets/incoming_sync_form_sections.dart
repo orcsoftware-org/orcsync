@@ -512,16 +512,17 @@ class IncomingOrganizationSection extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final preset in presets)
+              for (var i = 0; i < presets.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
                 PresetIconCard(
-                  preset: localizeBuiltInPresetForDisplay(preset, l10n),
-                  selected: selectedPresetId == preset.presetId,
-                  onTap: () => onSelectPreset(preset),
+                  preset: localizeBuiltInPresetForDisplay(presets[i], l10n),
+                  selected: selectedPresetId == presets[i].presetId,
+                  onTap: () => onSelectPreset(presets[i]),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -621,8 +622,9 @@ class IncomingMoreOptionsSection extends StatelessWidget {
   final bool showMaxFileSizePicker;
   final int? maxAcceptedBytes;
   final ValueChanged<int?>? onMaxAcceptedBytesChanged;
+  final bool showShareLayoutPreview;
   final bool shareLayoutPreview;
-  final ValueChanged<bool> onShareLayoutPreviewChanged;
+  final ValueChanged<bool>? onShareLayoutPreviewChanged;
 
   const IncomingMoreOptionsSection({
     super.key,
@@ -631,8 +633,9 @@ class IncomingMoreOptionsSection extends StatelessWidget {
     this.showMaxFileSizePicker = true,
     this.maxAcceptedBytes,
     this.onMaxAcceptedBytesChanged,
-    required this.shareLayoutPreview,
-    required this.onShareLayoutPreviewChanged,
+    this.showShareLayoutPreview = true,
+    this.shareLayoutPreview = false,
+    this.onShareLayoutPreviewChanged,
   });
 
   @override
@@ -643,9 +646,10 @@ class IncomingMoreOptionsSection extends StatelessWidget {
         maxAcceptedBytes == null
             ? l10n.incomingUnlimitedSize
             : l10n.sizeLimitMax(formatBytes(maxAcceptedBytes!)),
-      shareLayoutPreview
-          ? l10n.incomingSharingPreview
-          : l10n.incomingLayoutPrivate,
+      if (showShareLayoutPreview)
+        shareLayoutPreview
+            ? l10n.incomingSharingPreview
+            : l10n.incomingLayoutPrivate,
     ];
 
     return OrcCard(
@@ -682,13 +686,15 @@ class IncomingMoreOptionsSection extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.incomingSharePreviewTitle),
-            subtitle: Text(l10n.incomingSharePreviewSubtitle),
-            value: shareLayoutPreview,
-            onChanged: onShareLayoutPreviewChanged,
-          ),
+          if (showShareLayoutPreview && onShareLayoutPreviewChanged != null)
+            SwitchListTile(
+              key: const Key('share_layout_preview_switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.incomingSharePreviewTitle),
+              subtitle: Text(l10n.incomingSharePreviewSubtitle),
+              value: shareLayoutPreview,
+              onChanged: onShareLayoutPreviewChanged,
+            ),
         ],
       ),
     );

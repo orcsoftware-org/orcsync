@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
 import '../models/orcsync_models.dart';
+import '../theme/orcsync_theme.dart';
 import '../utils/folder_display_utils.dart';
 
 class PresetIconOption {
@@ -63,7 +64,11 @@ IconData iconForPresetKey(String key) {
   return Icons.folder_copy_outlined;
 }
 
-/// Visual icon card representing an Organization Preset (Mockup A + Mockup B hybrid).
+/// Selectable full-width list row representing an Organization Preset.
+///
+/// Mirrors the readable list layout in Settings → Organization Layouts
+/// (`PresetsManagementScreen`) with Tactile v3 selection styling matching
+/// `CollisionPolicyPicker`.
 class PresetIconCard extends StatelessWidget {
   final OrganizationPresetRecordDto preset;
   final bool selected;
@@ -85,121 +90,138 @@ class PresetIconCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final borderColor = selected ? scheme.primary : scheme.outlineVariant;
-    final bgColor = selected
-        ? scheme.primaryContainer.withValues(alpha: 0.45)
-        : scheme.surface;
+    final t = context.orc;
+    final borderColor = selected
+        ? (t.isDark ? t.oliveBorder : t.oliveLip)
+        : t.borderSubtle;
+    final bgColor = selected ? t.oliveTint : t.wellBg;
     final defaultDest = preset.defaultDestinationRoot?.trim() ?? '';
 
-    final radius = BorderRadius.circular(14);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      width: 148,
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: radius,
-        border: Border.all(
-          color: borderColor,
-          width: selected ? 2 : 1,
+    final radius = BorderRadius.circular(10);
+    return Semantics(
+      selected: selected,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: radius,
+          border: Border.all(
+            color: borderColor,
+            width: selected ? 2.0 : 1.0,
+          ),
         ),
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: Key('preset_card_${preset.presetId}'),
-            onTap: onTap,
-            borderRadius: radius,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: Key('preset_card_${preset.presetId}'),
+              onTap: onTap,
+              borderRadius: radius,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: selected ? 11 : 12,
+                    vertical: selected ? 9 : 10,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? scheme.primary
-                              : scheme.primaryContainer.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                      CircleAvatar(
+                        radius: 19,
+                        backgroundColor: selected
+                            ? (t.isDark ? t.oliveMid : t.oliveTop)
+                            : scheme.primaryContainer,
                         child: Icon(
                           iconForPresetKey(preset.iconKey),
                           size: 19,
                           color: selected
-                              ? scheme.onPrimary
+                              ? t.oliveOn
                               : scheme.onPrimaryContainer,
                         ),
                       ),
-                      const Spacer(),
-                      if (selected)
-                        Icon(
-                          Icons.check_circle,
-                          size: 18,
-                          color: scheme.primary,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              preset.name,
+                              style: TextStyle(
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                fontSize: 13.5,
+                                color: t.textPrimary,
+                              ),
+                            ),
+                            if (preset.subtitle.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                preset.subtitle,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: t.textSecondary,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 2),
+                            Text(
+                              preset.template,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: OrcTypography.mono(
+                                fontSize: 11.5,
+                                color: selected
+                                    ? t.oliveText
+                                    : t.textSecondary,
+                              ),
+                            ),
+                            if (defaultDest.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.folder_outlined,
+                                    size: 13,
+                                    color: selected
+                                        ? t.oliveText
+                                        : t.textSecondary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      _shortFolderLabel(defaultDest),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: selected
+                                            ? t.oliveText
+                                            : t.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        selected
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        size: 18,
+                        color: selected ? t.oliveText : t.textMuted,
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    preset.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: selected ? scheme.primary : null,
-                        ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    preset.subtitle.isNotEmpty
-                        ? preset.subtitle
-                        : preset.template,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontSize: 11.5,
-                        ),
-                  ),
-                  if (defaultDest.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.folder_outlined,
-                          size: 12,
-                          color: selected
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            _shortFolderLabel(defaultDest),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(
-                                  color: selected
-                                      ? scheme.primary
-                                      : scheme.onSurfaceVariant,
-                                  fontSize: 10.5,
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
           ),

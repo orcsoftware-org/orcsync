@@ -740,7 +740,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeNewSync.
   ///
   /// In en, this message translates to:
-  /// **'New Sync'**
+  /// **'Send'**
   String get homeNewSync;
 
   /// No description provided for @homeDirectLinkBanner.
@@ -3060,7 +3060,7 @@ abstract class AppLocalizations {
   /// No description provided for @wizardModeContinuous.
   ///
   /// In en, this message translates to:
-  /// **'Continuous Sync'**
+  /// **'Send From'**
   String get wizardModeContinuous;
 
   /// No description provided for @wizardModeOneTime.

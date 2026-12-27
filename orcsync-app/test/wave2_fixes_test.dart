@@ -12,6 +12,8 @@ import 'package:orcsync_app/screens/preset_editor_screen.dart';
 import 'package:orcsync_app/screens/sync_screen.dart';
 import 'package:orcsync_app/services/platform_io_service.dart';
 import 'package:orcsync_app/state/app_controller.dart';
+import 'package:orcsync_app/theme/orcsync_theme.dart';
+import 'package:orcsync_app/widgets/incoming_sync_form_sections.dart';
 import 'package:orcsync_app/widgets/preset_widgets.dart';
 
 import 'helpers/fake_orcsync_backend.dart';
@@ -239,10 +241,19 @@ void main() {
         expect(find.text('/home/user/Pictures/Screenshots'), findsOneWidget);
 
         // 2. User taps the Keep Folders preset card which carries defaultDestinationRoot='/home/user/Shared'.
-        await tester.tap(find.byKey(const Key('preset_card_preset_shared_flat')));
+        final sharedPresetFinder =
+            find.byKey(const Key('preset_card_preset_shared_flat'));
+        await tester.ensureVisible(sharedPresetFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(sharedPresetFinder);
         await tester.pumpAndSettle();
 
-        // User-picked destination MUST remain preserved!
+        // Scroll back to the destination section — user-picked destination MUST remain preserved!
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('change_destination_button')),
+          -150,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('/home/user/Pictures/Screenshots'), findsOneWidget);
 
         // 3. Tap Accept & Start and verify target_approve_contract payload.
@@ -649,9 +660,11 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: Row(
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 PresetIconCard(preset: withDest, selected: false, onTap: () {}),
+                const SizedBox(height: 8),
                 PresetIconCard(preset: withoutDest, selected: true, onTap: () {}),
               ],
             ),
@@ -659,9 +672,122 @@ void main() {
         ),
       );
 
+      expect(find.text('Shared Flat'), findsOneWidget);
+      expect(find.text('Original folders'), findsOneWidget);
+      expect(find.text('{rel_dir}/{filename}'), findsOneWidget);
       expect(find.text('Shared'), findsOneWidget);
       expect(find.byIcon(Icons.folder_outlined), findsOneWidget);
+      expect(find.text('By Date'), findsOneWidget);
+      expect(find.text('Year / Month'), findsOneWidget);
+      expect(find.text('{yyyy}/{yyyy}-{mm}/{filename}'), findsOneWidget);
     });
+
+    testWidgets(
+      'IncomingOrganizationSection renders full-width stacked preset list rows with templates',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const longPreset = OrganizationPresetRecordDto(
+          presetId: 'preset_long_family',
+          name: 'Family Vacation & Holiday Saved Photos',
+          subtitle: 'Grouped by sender device and capture month',
+          iconKey: 'group',
+          defaultDestinationRoot: '/home/user/Pictures/Family',
+          sortOrder: 50,
+          createdAt: '',
+          updatedAt: '',
+          routingRule: RoutingRuleDto(
+            templateVersion: 2,
+            template: '{peer_name}/{yyyy}/{yyyy}-{mm}/{filename}',
+            primaryTimestampField: 'exif_datetime_original',
+            fallbackTimestampFields: [
+              'media_creation_time',
+              'filesystem_mtime',
+            ],
+            naiveTimestampPolicy: NaiveTimestampPolicyAssumeUtcDto(),
+            calendarTimezone: 'UTC',
+            missingMetadataPolicy: MissingMetadataPolicyRouteToFallbackDirDto(
+              value: '{peer_name}/UNSORTED/{filename}',
+            ),
+            categoryOverrides: {},
+          ),
+        );
+        final presets = [...kFallbackStarterPresets.take(2), longPreset];
+        String? selectedId = presets.first.presetId;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: OrcTheme.dark(),
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: IncomingOrganizationSection(
+                      presets: presets,
+                      selectedPresetId: selectedId,
+                      template: presets
+                          .firstWhere((p) => p.presetId == selectedId)
+                          .template,
+                      preview: null,
+                      previewError: null,
+                      onSelectPreset: (p) =>
+                          setState(() => selectedId = p.presetId),
+                      onOpenCustomize: () {},
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final firstRect = tester.getRect(
+          find.byType(PresetIconCard).at(0),
+        );
+        final secondRect = tester.getRect(
+          find.byType(PresetIconCard).at(1),
+        );
+        final thirdRect = tester.getRect(
+          find.byType(PresetIconCard).at(2),
+        );
+
+        // Stacked vertically in a full-width list (no cramped 148px wrap tiles).
+        expect(firstRect.width, greaterThan(260));
+        expect(secondRect.width, closeTo(firstRect.width, 0.5));
+        expect(secondRect.top, greaterThan(firstRect.bottom));
+        expect(thirdRect.top, greaterThan(secondRect.bottom));
+
+        // Full preset details (name, subtitle, monospace template, default folder) are readable.
+        expect(
+          find.text('Family Vacation & Holiday Saved Photos'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Grouped by sender device and capture month'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('{peer_name}/{yyyy}/{yyyy}-{mm}/{filename}'),
+          findsOneWidget,
+        );
+        expect(find.text('Family'), findsOneWidget);
+
+        // Selecting a row updates the radio indicator state.
+        await tester.ensureVisible(
+          find.byKey(const Key('preset_card_preset_long_family')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('preset_card_preset_long_family')),
+        );
+        await tester.pumpAndSettle();
+        expect(selectedId, equals('preset_long_family'));
+      },
+    );
 
     test('AppController coalesces non-silent refreshAll() during an in-flight silent poll (B5)',
         () async {

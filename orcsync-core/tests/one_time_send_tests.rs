@@ -212,7 +212,8 @@ async fn one_time_send_end_to_end_completes_on_both_peers_and_hides_from_folders
             destination_root: Some(dest_dir.to_string_lossy().to_string()),
             routing_rule: Some(keep_folders_rule()),
             preset_id: Some("preset_keep_folders".to_string()),
-            share_layout_preview_with_sender: false,
+            // Even if a caller passes true, core forces layout preview sharing OFF for one-time contracts.
+            share_layout_preview_with_sender: true,
             collision_policy: None,
             max_accepted_file_bytes: None,
         },
@@ -223,8 +224,18 @@ async fn one_time_send_end_to_end_completes_on_both_peers_and_hides_from_folders
         other => panic!("expected approved Contract, got {other:?}"),
     };
     assert_eq!(approved.state, ContractState::Active);
+    let local_policy = agent_b
+        .store()
+        .get_contract_local_routing_policy(&proposed.contract_id)
+        .await
+        .unwrap()
+        .expect("receiver local policy must exist");
+    assert!(
+        !local_policy.share_layout_preview_with_sender,
+        "one-time contracts must force share_layout_preview_with_sender = false"
+    );
 
-    // Sender was notified immediately and is now Active.
+    // Sender was notified immediately and is now Active, without any layout preview leaked.
     let sender_active = agent_a
         .store()
         .get_contract(&proposed.contract_id)
@@ -232,6 +243,7 @@ async fn one_time_send_end_to_end_completes_on_both_peers_and_hides_from_folders
         .unwrap()
         .unwrap();
     assert_eq!(sender_active.state, ContractState::Active);
+    assert_eq!(sender_active.shared_layout_preview, None);
 
     // Scan & capture pinned collection on sender, then run remote ingestion.
     let (src_col_id, _) = agent_a

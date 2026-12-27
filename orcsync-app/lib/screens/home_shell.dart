@@ -175,7 +175,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
         );
       },
-      icon: const Icon(Icons.add),
+      icon: const Icon(Icons.send_outlined),
       label: Text(l10n.homeNewSync),
     );
   }

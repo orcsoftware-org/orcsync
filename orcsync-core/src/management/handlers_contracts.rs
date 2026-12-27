@@ -163,13 +163,15 @@ impl OrcsyncAgent {
                         } else {
                             normalized.clone()
                         };
-                        self.check_same_peer_cycle_overlap(
-                            &latest.source_device_id,
-                            &effective_check_root,
-                            false,
-                            Some(&contract_id),
-                        )
-                        .await?;
+                        if !latest.one_time {
+                            self.check_same_peer_cycle_overlap(
+                                &latest.source_device_id,
+                                &effective_check_root,
+                                false,
+                                Some(&contract_id),
+                            )
+                            .await?;
+                        }
                         self.store
                             .bind_contract_local(&contract_id, None, Some(&normalized))
                             .await?;
@@ -186,12 +188,16 @@ impl OrcsyncAgent {
                     let next_preset = preset_id
                         .clone()
                         .or_else(|| existing.as_ref().and_then(|e| e.preset_id.clone()));
-                    let next_share = share_layout_preview_with_sender.unwrap_or_else(|| {
-                        existing
-                            .as_ref()
-                            .map(|e| e.share_layout_preview_with_sender)
-                            .unwrap_or(false)
-                    });
+                    let next_share = if latest.one_time {
+                        false
+                    } else {
+                        share_layout_preview_with_sender.unwrap_or_else(|| {
+                            existing
+                                .as_ref()
+                                .map(|e| e.share_layout_preview_with_sender)
+                                .unwrap_or(false)
+                        })
+                    };
                     let max_accepted_update = if clear_max_accepted_file_bytes {
                         Some(None)
                     } else if let Some(bytes) = max_accepted_file_bytes {
@@ -423,6 +429,11 @@ impl OrcsyncAgent {
                 }
 
                 let rule = routing_rule.unwrap_or_default();
+                let effective_share_layout_preview = if existing.one_time {
+                    false
+                } else {
+                    share_layout_preview_with_sender
+                };
                 let stored = {
                     let _gate = self.archive.commit_revocation_gate().lock().await;
                     cm.target_approve_contract(
@@ -430,7 +441,7 @@ impl OrcsyncAgent {
                         &concrete,
                         &rule,
                         preset_id.as_deref(),
-                        share_layout_preview_with_sender,
+                        effective_share_layout_preview,
                         collision_policy,
                         max_accepted_file_bytes,
                         actor,
@@ -451,7 +462,7 @@ impl OrcsyncAgent {
 
                 // Best-effort 1-RT push of `AcceptContract` back to source (ADR-0009 D2).
                 // If source is currently offline, source activates automatically on ReconcileContracts.
-                let shared_preview = if share_layout_preview_with_sender {
+                let shared_preview = if effective_share_layout_preview {
                     Some(rule.template.clone())
                 } else {
                     None
@@ -874,7 +885,8 @@ impl OrcsyncAgent {
         let local_contracts = self.store.list_contracts_for_peer(peer_id).await?;
         let mut local_summaries = Vec::new();
         for rec in &local_contracts {
-            let shared_layout_preview = if rec.target_device_id == local_id.metadata.device_id {
+            let shared_layout_preview =
+                if !rec.one_time && rec.target_device_id == local_id.metadata.device_id {
                 self.store
                     .get_contract_local_routing_policy(&rec.contract_id)
                     .await

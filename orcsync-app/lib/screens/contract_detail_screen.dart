@@ -134,7 +134,9 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
     final nextOverrides = Map<String, String>.from(contract.categoryOverrides);
     final nextCollision =
         contract.localPolicy?.collisionPolicy ?? CollisionPolicyDto.replace;
-    final nextShare = contract.localPolicy?.shareLayoutPreviewWithSender ?? false;
+    final nextShare = contract.oneTime
+        ? false
+        : (contract.localPolicy?.shareLayoutPreviewWithSender ?? false);
 
     void assign() {
       _destinationRoot = nextDest;
@@ -373,7 +375,8 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
         calendarTimezone: _timezone,
         fallbackTemplate: _fallbackTemplate,
         categoryOverrides: _categoryOverrides,
-        shareLayoutPreviewWithSender: _shareLayoutPreview,
+        shareLayoutPreviewWithSender:
+            contract.oneTime ? false : _shareLayoutPreview,
         collisionPolicy: _collisionPolicy,
       );
       if (!mounted) return;
@@ -760,12 +763,14 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                     )
                   : l10n.settingsDefaultFolder)
               : formatReadableFolderPath(trimmedDest);
-          final overlapCheck = controller.checkFolderOverlap(
-            folderPath: effectiveCheckDest,
-            peerDeviceId: contract.sourceDeviceId,
-            isSending: false,
-            excludeContractId: contract.contractId,
-          );
+          final overlapCheck = contract.oneTime
+              ? const FolderOverlapCheckResult.none()
+              : controller.checkFolderOverlap(
+                  folderPath: effectiveCheckDest,
+                  peerDeviceId: contract.sourceDeviceId,
+                  isSending: false,
+                  excludeContractId: contract.contractId,
+                );
 
           return Scaffold(
             appBar: AppBar(
@@ -900,28 +905,30 @@ class _ContractDetailScreenState extends State<ContractDetailScreen> {
                     ),
                     const SizedBox(height: 10),
 
-                    // Section 3 — Full Collision Policy Picker
-                    IncomingCollisionSection(
-                      value: _collisionPolicy,
-                      onChanged: (next) => setState(() {
-                        _collisionPolicy = next;
-                        _dirty = true;
-                      }),
-                    ),
-                    const SizedBox(height: 10),
+                    // Section 3 — Full Collision Policy Picker (continuous syncs only)
+                    if (!contract.oneTime) ...[
+                      IncomingCollisionSection(
+                        value: _collisionPolicy,
+                        onChanged: (next) => setState(() {
+                          _collisionPolicy = next;
+                          _dirty = true;
+                        }),
+                      ),
+                      const SizedBox(height: 10),
 
-                    // Section 4 — More options (layout preview sharing)
-                    IncomingMoreOptionsSection(
-                      initiallyExpanded: _showMoreOptions,
-                      onExpansionChanged: (v) =>
-                          setState(() => _showMoreOptions = v),
-                      showMaxFileSizePicker: false,
-                      shareLayoutPreview: _shareLayoutPreview,
-                      onShareLayoutPreviewChanged: (v) => setState(() {
-                        _shareLayoutPreview = v;
-                        _dirty = true;
-                      }),
-                    ),
+                      // Section 4 — More options (layout preview sharing)
+                      IncomingMoreOptionsSection(
+                        initiallyExpanded: _showMoreOptions,
+                        onExpansionChanged: (v) =>
+                            setState(() => _showMoreOptions = v),
+                        showMaxFileSizePicker: false,
+                        shareLayoutPreview: _shareLayoutPreview,
+                        onShareLayoutPreviewChanged: (v) => setState(() {
+                          _shareLayoutPreview = v;
+                          _dirty = true;
+                        }),
+                      ),
+                    ],
 
                     if (contract.state != 'rejected' &&
                         !contract.isExpired) ...[

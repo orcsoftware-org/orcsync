@@ -34,14 +34,16 @@ impl OrcsyncAgent {
                     .await?
                     .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "Contract not found"))?;
 
-                // Layer-1 same-peer cycle guard (ADR-0006 D4)
-                self.check_same_peer_cycle_overlap(
-                    &latest.source_device_id,
-                    &normalized,
-                    false,
-                    Some(&contract_id),
-                )
-                .await?;
+                // Layer-1 same-peer cycle guard (ADR-0006 D4; continuous syncs only)
+                if !latest.one_time {
+                    self.check_same_peer_cycle_overlap(
+                        &latest.source_device_id,
+                        &normalized,
+                        false,
+                        Some(&contract_id),
+                    )
+                    .await?;
+                }
 
                 // Serialize with active publications so in-flight commits finish cleanly before switching root
                 let any_changed = {

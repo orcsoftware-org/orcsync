@@ -370,7 +370,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get homePairDevice => 'Связать';
 
   @override
-  String get homeNewSync => 'Новая синхр.';
+  String get homeNewSync => 'Отправить';
 
   @override
   String homeDirectLinkBanner(String detail) {
@@ -1923,7 +1923,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get wizardTitleContinuous => 'Новая синхронизация';
 
   @override
-  String get wizardModeContinuous => 'Постоянная';
+  String get wizardModeContinuous => 'Отправлять из';
 
   @override
   String get wizardModeOneTime => 'Разовая отправка';

@@ -311,7 +311,8 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
         fallbackTemplate: _fallbackTemplate,
         maxAcceptedFileBytes: _maxAcceptedBytes,
         presetId: _selectedPresetId,
-        shareLayoutPreviewWithSender: _shareLayoutPreview,
+        shareLayoutPreviewWithSender:
+            widget.contract.oneTime ? false : _shareLayoutPreview,
         categoryOverrides: _categoryOverrides,
         collisionPolicy: _collisionPolicy,
       );
@@ -627,12 +628,14 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
               ),
               const SizedBox(height: 10),
 
-              // Section 3 — Same-name file collision policy picker
-              IncomingCollisionSection(
-                value: _collisionPolicy,
-                onChanged: (next) => setState(() => _collisionPolicy = next),
-              ),
-              const SizedBox(height: 10),
+              // Section 3 — Same-name file collision policy picker (continuous syncs only)
+              if (!c.oneTime) ...[
+                IncomingCollisionSection(
+                  value: _collisionPolicy,
+                  onChanged: (next) => setState(() => _collisionPolicy = next),
+                ),
+                const SizedBox(height: 10),
+              ],
 
               // Section 4 — Collapsed More options
               IncomingMoreOptionsSection(
@@ -645,9 +648,11 @@ class _ApproveContractScreenState extends State<ApproveContractScreen> {
                   _maxAcceptedBytes = v;
                   _userEditedMaxAcceptedBytes = true;
                 }),
-                shareLayoutPreview: _shareLayoutPreview,
-                onShareLayoutPreviewChanged: (v) =>
-                    setState(() => _shareLayoutPreview = v),
+                showShareLayoutPreview: !c.oneTime,
+                shareLayoutPreview: c.oneTime ? false : _shareLayoutPreview,
+                onShareLayoutPreviewChanged: c.oneTime
+                    ? null
+                    : (v) => setState(() => _shareLayoutPreview = v),
               ),
             ],
           ),

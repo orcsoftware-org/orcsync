@@ -364,7 +364,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homePairDevice => 'Pair Device';
 
   @override
-  String get homeNewSync => 'New Sync';
+  String get homeNewSync => 'Send';
 
   @override
   String homeDirectLinkBanner(String detail) {
@@ -1887,7 +1887,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wizardTitleContinuous => 'New Sync';
 
   @override
-  String get wizardModeContinuous => 'Continuous Sync';
+  String get wizardModeContinuous => 'Send From';
 
   @override
   String get wizardModeOneTime => 'Send Once';

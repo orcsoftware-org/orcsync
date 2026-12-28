@@ -80,6 +80,16 @@ class OrcsyncSyncService : Service() {
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int) {
+        releaseLocks()
+        stopSelf(startId)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        releaseLocks()
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         releaseLocks()
         super.onDestroy()
@@ -120,7 +130,7 @@ class OrcsyncSyncService : Service() {
         return builder
             .setContentTitle("ORCSync")
             .setContentText(statusText)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_orcsync)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .build()

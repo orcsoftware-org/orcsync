@@ -1902,7 +1902,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get wizardModeContinuousHint =>
-      'Synchroniseer nieuwe bestanden in een map automatisch.';
+      'Stuur nieuwe bestanden in een map automatisch.';
 
   @override
   String get wizardSectionDevice => 'Verzenden naar';
@@ -2926,6 +2926,29 @@ class AppLocalizationsNl extends AppLocalizations {
   @override
   String get settingsAboutNote =>
       'Verwijderen bij de afzender wist nooit kopieën die al zijn opgeslagen bij de ontvanger.';
+
+  @override
+  String get settingsAboutPrivacyPolicy => 'Privacybeleid';
+
+  @override
+  String get settingsAboutPrivacyPolicySub => 'orcsoftware.org/orcsync/privacy';
+
+  @override
+  String get settingsAboutWebsite => 'Website & ondersteuning';
+
+  @override
+  String get settingsAboutWebsiteSub => 'orcsoftware.org/orcsync';
+
+  @override
+  String get settingsAboutLicenses => 'Open-sourcelicenties';
+
+  @override
+  String get settingsAboutLicensesSub => 'Licenties van software van derden';
+
+  @override
+  String settingsAboutLinkCopied(String url) {
+    return 'Link gekopieerd: $url';
+  }
 
   @override
   String get suggestionPhotosVideos => 'Foto\'s & video\'s';

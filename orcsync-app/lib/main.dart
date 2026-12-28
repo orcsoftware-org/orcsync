@@ -7,11 +7,13 @@ import 'backend/desktop_ipc_backend.dart';
 import 'backend/orcsync_backend.dart';
 import 'l10n/l10n.dart';
 import 'screens/home_shell.dart';
+import 'services/oss_licenses.dart';
 import 'state/app_controller.dart';
 import 'theme/orcsync_theme.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  registerOrcsyncCoreLicenses();
   final backend = _createPlatformBackend(args);
   final fixedPort = _parsePeerPort(args);
   final controller = AppController(backend: backend);

@@ -814,6 +814,13 @@
   "settingsSectionAbout": "Over ORCSync",
   "settingsAboutVersion": "ORCSync {appVersion} • Core {coreVersion}",
   "settingsAboutNote": "Verwijderen bij de afzender wist nooit kopieën die al zijn opgeslagen bij de ontvanger.",
+  "settingsAboutPrivacyPolicy": "Privacybeleid",
+  "settingsAboutPrivacyPolicySub": "orcsoftware.org/orcsync/privacy",
+  "settingsAboutWebsite": "Website & ondersteuning",
+  "settingsAboutWebsiteSub": "orcsoftware.org/orcsync",
+  "settingsAboutLicenses": "Open-sourcelicenties",
+  "settingsAboutLicensesSub": "Licenties van software van derden",
+  "settingsAboutLinkCopied": "Link gekopieerd: {url}",
 
   "suggestionPhotosVideos": "Foto's & video's",
   "suggestionDocuments": "Documenten",

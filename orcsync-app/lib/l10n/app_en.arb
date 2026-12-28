@@ -1257,6 +1257,14 @@
     }
   },
   "settingsAboutNote": "Deleting a file on the sender never deletes copies already saved on the receiver.",
+  "settingsAboutPrivacyPolicy": "Privacy Policy",
+  "settingsAboutPrivacyPolicySub": "orcsoftware.org/orcsync/privacy",
+  "settingsAboutWebsite": "Website & Support",
+  "settingsAboutWebsiteSub": "orcsoftware.org/orcsync",
+  "settingsAboutLicenses": "Open-Source Licenses",
+  "settingsAboutLicensesSub": "Third-party software notices",
+  "settingsAboutLinkCopied": "Link copied: {url}",
+  "@settingsAboutLinkCopied": { "placeholders": { "url": { "type": "String" } } },
 
   "suggestionPhotosVideos": "Photos & Videos",
   "suggestionDocuments": "Documents",

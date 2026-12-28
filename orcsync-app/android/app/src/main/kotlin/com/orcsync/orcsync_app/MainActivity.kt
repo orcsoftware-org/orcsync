@@ -1,7 +1,6 @@
 package com.orcsync.orcsync_app
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -404,6 +403,11 @@ class MainActivity : FlutterActivity() {
                         result.success(mapOf("opened" to opened, "reason" to reason))
                     }
 
+                    "openExternalUrl" -> {
+                        val rawUrl = call.argument<String>("url")?.trim() ?: ""
+                        result.success(openExternalHttpsUrl(rawUrl))
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -753,7 +757,27 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    @SuppressLint("BatteryLife")
+    private fun openExternalHttpsUrl(rawUrl: String): Boolean {
+        if (rawUrl.isEmpty()) return false
+        val uri = try {
+            Uri.parse(rawUrl)
+        } catch (_: Exception) {
+            return false
+        }
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) {
+            return false
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun requestAndroidBackgroundPermissions() {
         // 1. Request notification permission on Android 13+ so background sync service can run visibly
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -767,18 +791,19 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
-        // 2. Request exemption from battery optimizations so Wi-Fi connect & background sync aren't killed
+        // 2. Open standard system battery settings (Play Store compliant: does not declare
+        //    restricted REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
             if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
                 try {
-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                    startActivity(intent)
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 } catch (_: Exception) {
                     try {
-                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(appDetails)
                     } catch (_: Exception) {
                     }
                 }

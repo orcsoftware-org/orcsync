@@ -3078,7 +3078,7 @@ abstract class AppLocalizations {
   /// No description provided for @wizardModeContinuousHint.
   ///
   /// In en, this message translates to:
-  /// **'Continuously sync new files from a folder.'**
+  /// **'Continuously send new files from a folder.'**
   String get wizardModeContinuousHint;
 
   /// No description provided for @wizardSectionDevice.
@@ -4772,6 +4772,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Deleting a file on the sender never deletes copies already saved on the receiver.'**
   String get settingsAboutNote;
+
+  /// No description provided for @settingsAboutPrivacyPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy Policy'**
+  String get settingsAboutPrivacyPolicy;
+
+  /// No description provided for @settingsAboutPrivacyPolicySub.
+  ///
+  /// In en, this message translates to:
+  /// **'orcsoftware.org/orcsync/privacy'**
+  String get settingsAboutPrivacyPolicySub;
+
+  /// No description provided for @settingsAboutWebsite.
+  ///
+  /// In en, this message translates to:
+  /// **'Website & Support'**
+  String get settingsAboutWebsite;
+
+  /// No description provided for @settingsAboutWebsiteSub.
+  ///
+  /// In en, this message translates to:
+  /// **'orcsoftware.org/orcsync'**
+  String get settingsAboutWebsiteSub;
+
+  /// No description provided for @settingsAboutLicenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-Source Licenses'**
+  String get settingsAboutLicenses;
+
+  /// No description provided for @settingsAboutLicensesSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Third-party software notices'**
+  String get settingsAboutLicensesSub;
+
+  /// No description provided for @settingsAboutLinkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied: {url}'**
+  String settingsAboutLinkCopied(String url);
 
   /// No description provided for @suggestionPhotosVideos.
   ///

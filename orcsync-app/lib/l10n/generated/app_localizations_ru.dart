@@ -1933,7 +1933,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get wizardModeContinuousHint =>
-      'Постоянно синхронизировать новые файлы из папки.';
+      'Постоянно отправлять новые файлы из папки.';
 
   @override
   String get wizardSectionDevice => 'Получатель';
@@ -2967,6 +2967,29 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get settingsAboutNote =>
       'Удаление файла у отправителя никогда не удаляет уже сохранённые копии у получателя.';
+
+  @override
+  String get settingsAboutPrivacyPolicy => 'Политика конфиденциальности';
+
+  @override
+  String get settingsAboutPrivacyPolicySub => 'orcsoftware.org/orcsync/privacy';
+
+  @override
+  String get settingsAboutWebsite => 'Сайт и поддержка';
+
+  @override
+  String get settingsAboutWebsiteSub => 'orcsoftware.org/orcsync';
+
+  @override
+  String get settingsAboutLicenses => 'Лицензии открытого ПО';
+
+  @override
+  String get settingsAboutLicensesSub => 'Уведомления о стороннем ПО';
+
+  @override
+  String settingsAboutLinkCopied(String url) {
+    return 'Ссылка скопирована: $url';
+  }
 
   @override
   String get suggestionPhotosVideos => 'Фото и видео';

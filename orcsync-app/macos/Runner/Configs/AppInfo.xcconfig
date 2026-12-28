@@ -8,7 +8,7 @@
 PRODUCT_NAME = ORCSync
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.orcsync.orcsyncApp
+PRODUCT_BUNDLE_IDENTIFIER = org.orcsoftware.orcsync
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 ORCSync. All rights reserved.

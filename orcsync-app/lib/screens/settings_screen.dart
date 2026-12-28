@@ -1089,27 +1089,70 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   const SizedBox(height: 18),
                   _sectionLabel(context, l10n.settingsSectionAbout),
                   OrcCard(
+                    padding: EdgeInsets.zero,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          l10n.settingsAboutVersion(
-                            kOrcsyncAppVersion,
-                            diag?.coreVersion ?? kOrcsyncAppVersion,
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.settingsAboutVersion(
+                                  kOrcsyncAppVersion,
+                                  diag?.coreVersion ?? kOrcsyncAppVersion,
+                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                l10n.settingsAboutNote,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: t.textSecondary,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
                           ),
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          l10n.settingsAboutNote,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: t.textSecondary,
-                            height: 1.4,
-                          ),
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const Key('settings_privacy_policy_tile'),
+                          leading: const Icon(Icons.privacy_tip_outlined),
+                          title: Text(l10n.settingsAboutPrivacyPolicy),
+                          subtitle: Text(l10n.settingsAboutPrivacyPolicySub),
+                          trailing: const Icon(Icons.open_in_new, size: 18),
+                          onTap: () => _openAboutLink(_privacyPolicyUrl),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const Key('settings_website_tile'),
+                          leading: const Icon(Icons.public_outlined),
+                          title: Text(l10n.settingsAboutWebsite),
+                          subtitle: Text(l10n.settingsAboutWebsiteSub),
+                          trailing: const Icon(Icons.open_in_new, size: 18),
+                          onTap: () => _openAboutLink(_websiteUrl),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const Key('settings_oss_licenses_tile'),
+                          leading: const Icon(Icons.description_outlined),
+                          title: Text(l10n.settingsAboutLicenses),
+                          subtitle: Text(l10n.settingsAboutLicensesSub),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () {
+                            showLicensePage(
+                              context: context,
+                              applicationName: 'ORCSync',
+                              applicationVersion: kOrcsyncAppVersion,
+                              applicationLegalese: '© 2026 ORCSoftware',
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -1121,6 +1164,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         );
       },
     );
+  }
+
+  static const String _privacyPolicyUrl = 'https://orcsoftware.org/orcsync/privacy/';
+  static const String _websiteUrl = 'https://orcsoftware.org/orcsync/';
+
+  Future<void> _openAboutLink(String url) async {
+    final opened = await widget.controller.platformIo.openExternalUrl(url);
+    if (!opened && mounted) {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (!mounted) return;
+      showAppSnack(context, context.l10n.settingsAboutLinkCopied(url));
+    }
   }
 
   Widget _sectionLabel(BuildContext context, String text) {

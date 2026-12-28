@@ -42,6 +42,10 @@ Compressed memory of real-world bugs already solved (do not regress them!) and t
   - `openFolderDetailed` refuses to fall back to `primary:` storage root for app-private `/data/user/...` paths, returning `app_private_inaccessible` so Flutter offers a one-tap **Move to Shared Folder** migration.
   - `ObservationEngine` caches SAF directory enumerations (`reuse_cached_enumeration`) across partial batches to avoid re-walking huge folders per batch.
   - Opening folders on Android requires the `<queries>` intent declarations in `AndroidManifest.xml` (`vnd.android.document/directory`, `vnd.android.document/root`, `resource/folder`, `ACTION_OPEN_DOCUMENT_TREE`).
+- **Google Play Store compliance (`org.orcsoftware.orcsync`)**:
+  - Do NOT re-add `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` or launch `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; open `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` instead.
+  - Keep `OrcsyncSyncService.onTimeout()` overrides for Android 14/15+ `FOREGROUND_SERVICE_TYPE_DATA_SYNC` timeout safety.
+  - Keep `defaultConfig.ndk.abiFilters` aligned with compiled `jniLibs/<abi>/liborcsync_core.so` so `flutter build appbundle` never packages Flutter engine ABIs lacking the Rust library, and keep 16 KB ELF `PT_LOAD` alignment (`-Wl,-z,max-page-size=16384`) verified in `scripts/build-android-core.sh`.
 
 ### Desktop Daemon & Transfers
 - **Windows `sync_all()` (`FlushFileBuffers`) requires write access**: Never call `file.sync_all()` on a handle opened read-only via `File::open()` — it succeeds on Linux/macOS/Android but fails on Windows with `ERROR_ACCESS_DENIED` (`PermissionDenied`). Always open with `OpenOptions::new().read(true).write(durable)` when durability flushing is requested (`LocalFilesystemTargetAdapter::verify_staging`, `AndroidSafTargetAdapter::verify_staging`).

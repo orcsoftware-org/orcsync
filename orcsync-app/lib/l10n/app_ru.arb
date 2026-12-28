@@ -814,6 +814,13 @@
   "settingsSectionAbout": "О программе",
   "settingsAboutVersion": "ORCSync {appVersion} • Ядро {coreVersion}",
   "settingsAboutNote": "Удаление файла у отправителя никогда не удаляет уже сохранённые копии у получателя.",
+  "settingsAboutPrivacyPolicy": "Политика конфиденциальности",
+  "settingsAboutPrivacyPolicySub": "orcsoftware.org/orcsync/privacy",
+  "settingsAboutWebsite": "Сайт и поддержка",
+  "settingsAboutWebsiteSub": "orcsoftware.org/orcsync",
+  "settingsAboutLicenses": "Лицензии открытого ПО",
+  "settingsAboutLicensesSub": "Уведомления о стороннем ПО",
+  "settingsAboutLinkCopied": "Ссылка скопирована: {url}",
 
   "suggestionPhotosVideos": "Фото и видео",
   "suggestionDocuments": "Документы",

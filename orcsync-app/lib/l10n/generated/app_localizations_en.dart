@@ -1897,7 +1897,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wizardModeContinuousHint =>
-      'Continuously sync new files from a folder.';
+      'Continuously send new files from a folder.';
 
   @override
   String get wizardSectionDevice => 'Send to device';
@@ -2917,6 +2917,29 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsAboutNote =>
       'Deleting a file on the sender never deletes copies already saved on the receiver.';
+
+  @override
+  String get settingsAboutPrivacyPolicy => 'Privacy Policy';
+
+  @override
+  String get settingsAboutPrivacyPolicySub => 'orcsoftware.org/orcsync/privacy';
+
+  @override
+  String get settingsAboutWebsite => 'Website & Support';
+
+  @override
+  String get settingsAboutWebsiteSub => 'orcsoftware.org/orcsync';
+
+  @override
+  String get settingsAboutLicenses => 'Open-Source Licenses';
+
+  @override
+  String get settingsAboutLicensesSub => 'Third-party software notices';
+
+  @override
+  String settingsAboutLinkCopied(String url) {
+    return 'Link copied: $url';
+  }
 
   @override
   String get suggestionPhotosVideos => 'Photos & Videos';

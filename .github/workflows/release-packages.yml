@@ -390,6 +390,55 @@ jobs:
             dist/android/ORCSync-*.apk.sha256
           if-no-files-found: error
 
+      - name: Check Play Store upload signing secrets
+        id: play-signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ORCSYNC_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ORCSYNC_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ORCSYNC_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ORCSYNC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Play Store upload keystore secrets not configured; skipping .aab build."
+          fi
+
+      - name: Build signed Play Store Android App Bundle (.aab)
+        if: steps.play-signing.outputs.enabled == 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          ORCSYNC_KEYSTORE_BASE64: ${{ secrets.ORCSYNC_KEYSTORE_BASE64 }}
+          ORCSYNC_KEYSTORE_PASSWORD: ${{ secrets.ORCSYNC_KEYSTORE_PASSWORD }}
+          ORCSYNC_KEY_ALIAS: ${{ secrets.ORCSYNC_KEY_ALIAS }}
+          ORCSYNC_KEY_PASSWORD: ${{ secrets.ORCSYNC_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/orcsync-upload-keystore.jks"
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          printf '%s' "$ORCSYNC_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          export ORCSYNC_KEYSTORE_PATH="$KEYSTORE_FILE"
+          ./scripts/build-android-core.sh --aab
+
+      - name: Verify signed Play Store AAB and checksum
+        if: steps.play-signing.outputs.enabled == 'true'
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
+          test -f "dist/android/ORCSync-${VERSION}.aab"
+          (cd dist/android && sha256sum -c "ORCSync-${VERSION}.aab.sha256")
+
+      - name: Upload Play Store AAB & R8 mapping artifact
+        if: steps.play-signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-store-android-aab
+          path: |
+            dist/android/ORCSync-*.aab
+            dist/android/ORCSync-*.aab.sha256
+            dist/android/ORCSync-*-mapping.txt
+          if-no-files-found: error
+
   release:
     name: Tag & Publish GitHub Release
     needs: [prepare, check, build-linux, build-windows, build-macos, build-android]
@@ -401,6 +450,7 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: orcsync-*
           path: dist
           merge-multiple: true
 

@@ -6,10 +6,20 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
-### [0.6.1] — 2026-12-27
+### [0.6.1] — 2026-12-28
 
-UX polish release for `orcsync-app` (`0.6.1+16`) and `orcsync-core` (`0.6.1`):
+Store Readiness Wave 1 & UX polish release for `orcsync-app` (`0.6.1+16`) and `orcsync-core` (`0.6.1`):
 
+- **Canonical App ID alignment (`org.orcsoftware.orcsync`)**:
+  - Unified application identifiers across Android (`applicationId` in `orcsync-app/android/app/build.gradle.kts`), macOS (`PRODUCT_BUNDLE_IDENTIFIER` in `AppInfo.xcconfig` & `project.pbxproj`), Linux (`APPLICATION_ID` in `linux/CMakeLists.txt`), and website config (`site/assets/js/release-config.js`, `site/README.md`).
+  - Updated `orcsync-app/pubspec.yaml` description.
+- **Google Play Store policy & build compliance (`orcsync-app`, Android, CI)**:
+  - Removed the Play-restricted `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` permission from `AndroidManifest.xml` and updated `MainActivity.kt` to open standard system battery settings (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, fallback `ACTION_APPLICATION_DETAILS_SETTINGS`).
+  - Added Android 14/15+ `onTimeout()` overrides and a monochrome vector status-bar notification icon (`ic_stat_orcsync.xml`) to `OrcsyncSyncService.kt`.
+  - Scoped Android `ndk.abiFilters` (default `arm64-v8a`, overridable via `-PorcsyncAndroidAbis`) and enabled `ndk.debugSymbolLevel = "SYMBOL_TABLE"` in release builds so Play Store `.aab` bundles stay aligned with `liborcsync_core.so` and include crash debug symbols.
+  - Added explicit `-Wl,-z,max-page-size=16384` linking + automatic 16 KB ELF `PT_LOAD` alignment verification and `--aab` / `--all` Play Store bundle packaging (`dist/android/ORCSync-<version>.aab` + `.sha256` + R8 `mapping.txt`) to `scripts/build-android-core.sh`, `Makefile` (`make android-aab`), and `.github/workflows/release-packages.yml` (activated automatically when `ORCSYNC_KEYSTORE_*` secrets are configured).
+- **In-app Legal, Privacy & Open-Source Licenses (`orcsync-app`)**:
+  - Added `PlatformIoService.openExternalUrl` (strictly `https://`-only, wired via Android `MainActivity.kt` `openExternalUrl` and desktop OS openers), `oss_licenses.dart` (`LicenseRegistry` attributions for `orcsync-core` Rust crates), and Privacy Policy, Website & Support, and Open-Source Licenses entries in **Settings → About ORCSync** across EN, RU, and NL (`store_readiness_test.dart`).
 - **Full-width Organize files preset list (`orcsync-app`)**:
   - Replaced cramped `148px` wrapped tiles in `IncomingOrganizationSection` / `PresetIconCard` (`preset_widgets.dart`, `incoming_sync_form_sections.dart`) with a readable full-width vertical list matching **Settings → Organization Layouts**, displaying the leading icon, unclipped preset name, subtitle, monospace routing template, optional default folder, and Tactile v3 Armor Olive selection highlight across both `ApproveContractScreen` and `ContractDetailScreen`.
 - **Streamlined Send-Once receiver setup & core enforcement (`orcsync-app`, `orcsync-core`)**:

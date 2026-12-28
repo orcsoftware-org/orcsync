@@ -77,6 +77,8 @@ class PlatformIoService {
       pickBackupSourceOverride;
   @visibleForTesting
   final Future<List<PickedFileResult>?> Function()? pickFilesOverride;
+  @visibleForTesting
+  final Future<bool> Function(Uri uri)? openExternalUrlOverride;
 
   PlatformIoService({
     @visibleForTesting bool Function()? isAndroidOverride,
@@ -85,6 +87,7 @@ class PlatformIoService {
     this.exportBackupOverride,
     this.pickBackupSourceOverride,
     this.pickFilesOverride,
+    this.openExternalUrlOverride,
   })  : _isAndroid = isAndroidOverride ?? (() => Platform.isAndroid),
         _getDirectoryPath = getDirectoryPathOverride ??
             (({String? confirmButtonText}) =>
@@ -508,6 +511,46 @@ class PlatformIoService {
   Future<bool> openDirectoryInFileExplorer(String pathOrUri) async {
     final outcome = await openDirectoryInFileExplorerDetailed(pathOrUri);
     return outcome == OpenFolderOutcome.opened;
+  }
+
+  /// Opens an external `https://` URL in the OS default browser.
+  /// Returns `false` if the URL is invalid/non-HTTPS or no browser handler is available.
+  Future<bool> openExternalUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || !uri.hasScheme || uri.scheme.toLowerCase() != 'https' || uri.host.isEmpty) {
+      return false;
+    }
+    if (openExternalUrlOverride != null) {
+      return openExternalUrlOverride!(uri);
+    }
+    if (_isAndroid()) {
+      try {
+        final opened = await _androidChannel.invokeMethod<bool>(
+          'openExternalUrl',
+          {'url': uri.toString()},
+        );
+        return opened == true;
+      } catch (_) {
+        return false;
+      }
+    }
+    try {
+      if (Platform.isLinux) {
+        await Process.start('xdg-open', [uri.toString()], mode: ProcessStartMode.detached);
+        return true;
+      }
+      if (Platform.isMacOS) {
+        await Process.start('open', [uri.toString()], mode: ProcessStartMode.detached);
+        return true;
+      }
+      if (Platform.isWindows) {
+        await Process.start('explorer', [uri.toString()], mode: ProcessStartMode.detached);
+        return true;
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
   }
 
   Future<bool> _openDesktopFolder(String target) async {

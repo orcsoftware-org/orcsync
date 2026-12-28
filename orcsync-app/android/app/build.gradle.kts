@@ -43,7 +43,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.orcsync.orcsync_app"
+        applicationId = "org.orcsoftware.orcsync"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
@@ -52,6 +52,15 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Keep packaged native ABIs aligned with liborcsync_core.so in src/main/jniLibs/ so
+        // Play Store .aab builds never ship Flutter engine ABIs missing the Rust core library.
+        val configuredAbis = (project.findProperty("orcsyncAndroidAbis")?.toString() ?: "arm64-v8a")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        ndk {
+            abiFilters += configuredAbis
+        }
     }
 
     signingConfigs {
@@ -70,6 +79,10 @@ android {
             // Enable R8 code shrinking and resource shrinking for release builds (ADR-0010 D7).
             isMinifyEnabled = true
             isShrinkResources = true
+            // Include native symbol tables in Play Store .aab bundles for crash symbolication.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {

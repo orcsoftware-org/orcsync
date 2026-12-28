@@ -61,3 +61,12 @@ windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Stor
 
 [dev-dependencies]
 tempfile = "=3.19.1"
+
+# Keep dev/test binaries small (15+ integration test targets + rlib/cdylib/staticlib):
+# line-tables keep file:line backtraces in orcsync-core while stripping heavy DWARF
+# debug info from third-party crates so target/debug does not balloon to tens of GB.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0

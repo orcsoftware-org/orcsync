@@ -7,7 +7,7 @@ DATA_DIR ?=
 
 CORE_BUILD_FLAGS := $(if $(filter 1 true yes,$(REBUILD)),--rebuild,)
 
-.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux linux-package windows-package macos-package android-core android-apk android-aab clean-android-core
+.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux linux-package windows-package macos-package android-core android-apk android-aab clean-android-core clean-debug
 
 help: ## Show available targets
 	@echo "ORCSync build & development targets:"
@@ -62,3 +62,6 @@ android-aab: ## Build Android native core (if stale) and signed Play Store AAB i
 
 clean-android-core: ## Remove generated Android jniLibs native binaries
 	rm -rf orcsync-app/android/app/src/main/jniLibs
+
+clean-debug: ## Remove Cargo debug/test build artifacts (keeps release daemon & Android builds)
+	rm -rf orcsync-core/target/debug

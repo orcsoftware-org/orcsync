@@ -34,12 +34,17 @@ Consult [docs/agent/architecture.md](../../docs/agent/architecture.md) and [docs
 - Keep `orcsync_core_init_android` idempotent for the same canonical `data_dir` (reuse runtime, refresh SAF bridge).
 - **Deadlock rule**: Always drop/shutdown previous `EmbeddedNodeState` *outside* the `EMBEDDED_STATE` `Mutex`.
 
-## Validation
+## Validation & Disk Hygiene
 
 ```bash
+# Prefer targeted suites during edit loops to avoid linking all 15 integration test binaries repeatedly:
+cd orcsync-core && cargo test --test <suite_name>
+# Full suite before committing:
 cd orcsync-core && cargo test
 # If daemon behavior changed:
 cd orcsync-core && cargo build --release --bin orcsync-daemon
+# Periodically reclaim stale Cargo debug/test binaries & incremental cache (keeps release/Android builds):
+make clean-debug
 ```
 
-Add or extend integration tests in `tests/spec_compliance_tests.rs`, `tests/lan_and_app_enablers.rs`, or `tests/folder_dedup_and_cleanup.rs`.
+Keep `[profile.dev] debug = "line-tables-only"` and `[profile.dev.package."*"] debug = 0` in `orcsync-core/Cargo.toml` so `target/debug` does not grow to tens of gigabytes. Add or extend integration tests in `tests/spec_compliance_tests.rs`, `tests/lan_and_app_enablers.rs`, or `tests/folder_dedup_and_cleanup.rs` rather than adding new top-level `tests/*.rs` crates unless genuinely needed (each top-level integration test file links its own full binary).

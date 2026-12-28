@@ -62,5 +62,11 @@ Compressed memory of real-world bugs already solved (do not regress them!) and t
   - **Wire IDs & symlink containment**: `define_id!` enforces `[A-Za-z0-9_-]{1,128}` at `Deserialize`; `LocalFilesystemTargetAdapter` rejects any symlink path component before publishing/renaming; `Backup` exports require a passphrase `>= 8` chars encrypted with PBKDF2-HMAC-SHA256 (`600,000` iterations, backwards-compatible import of legacy `100,000`/unencrypted bundles).
   - **Local secret & IPC hygiene**: `FileCredentialStore`, `orcsync-daemon` (`management.token`, `daemon_info.json`), and backup files are written atomically with mode `0600` before writing bytes; `DesktopIpcBackend` rejects non-loopback `ipc_addr`, verifies process name before killing PIDs, and disables CWD/parent binary search in release builds.
 
+### Build Artifacts & Disk Hygiene
+- **Preventing `orcsync-core/target/debug` bloat (50+ GB)**: `orcsync-core` builds `rlib`/`cdylib`/`staticlib` plus 15 integration test crates (`orcsync-core/tests/*.rs`), and Cargo never auto-prunes old hashed test binaries in `target/debug/deps` or stale sessions in `target/debug/incremental`.
+  - Keep `[profile.dev] debug = "line-tables-only"` and `[profile.dev.package."*"] debug = 0` in `orcsync-core/Cargo.toml` — this retains `file:line` panic backtraces while shrinking each test binary by an order of magnitude and speeding up linking.
+  - Run `make clean-debug` periodically (or whenever `orcsync-core/target/debug` exceeds a few GB) to reclaim debug/test artifacts without wiping `target/release` or Android cross-builds.
+  - Prefer targeted test runs (`cargo test --test <suite>`) during tight edit loops instead of recompiling/linking all 15 integration test binaries on every change.
+
 
 

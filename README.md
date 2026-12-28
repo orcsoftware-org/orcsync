@@ -2,8 +2,6 @@
 
 **ORCSync** is a direct, private, LAN-first peer-to-peer file sharing and synchronization system for trusted devices (**Linux desktop** and **Android**, with core architecture designed for macOS and Windows), featuring immutable receiver-organized storage and zero cloud dependencies.
 
-> **Version:** `0.3.2` — See [CHANGELOG.md](./CHANGELOG.md) for release notes and project history.
-
 ---
 
 ## Overview

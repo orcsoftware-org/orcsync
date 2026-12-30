@@ -43,6 +43,23 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_options(${TARGET} PRIVATE /EHsc)
   target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
   target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
+  # Keep x64 Windows builds compatible with older CPUs (baseline SSE2).
+  # MSVC defaults to SSE2 on x64 (and does not accept /arch:SSE2); guard against
+  # /arch:AVX* overrides and enforce baseline x86-64 on Clang / clang-cl / GCC.
+  if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND
+     (CMAKE_VS_PLATFORM_NAME STREQUAL "x64" OR
+      (NOT CMAKE_VS_PLATFORM_NAME AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$")))
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+      if(CMAKE_CXX_FLAGS MATCHES "/arch:AVX" OR CMAKE_C_FLAGS MATCHES "/arch:AVX" OR "$ENV{CL}" MATCHES "/arch:AVX")
+        message(FATAL_ERROR "Remove /arch:AVX* flags to keep x64 Windows binaries compatible with older CPUs.")
+      endif()
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
+           CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+      target_compile_options(${TARGET} PRIVATE /clang:-march=x86-64 /clang:-mtune=generic)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+      target_compile_options(${TARGET} PRIVATE -march=x86-64 -mtune=generic)
+    endif()
+  endif()
 endfunction()
 
 # Flutter library and tool build rules.

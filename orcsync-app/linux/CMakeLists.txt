@@ -44,6 +44,12 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_options(${TARGET} PRIVATE -Wall -Werror)
   target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-O3>")
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
+  # Target baseline x86-64 so Linux binaries stay compatible with pre-AVX2 CPUs
+  # (hot paths in orcsync-daemon and Flutter Skia already dispatch AVX2 via CPUID).
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND
+     CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(${TARGET} PRIVATE -march=x86-64 -mtune=generic)
+  endif()
 endfunction()
 
 # Flutter library and tool build rules.

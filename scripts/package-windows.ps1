@@ -12,6 +12,19 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+foreach ($varName in @("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")) {
+    $val = [Environment]::GetEnvironmentVariable($varName)
+    if ($val -and ($val -match 'target-cpu=(?!x86-64(?:\s|$|\x1f))\S+')) {
+        throw "$varName contains non-baseline target-cpu flags ('$val'), which breaks older x64 CPUs."
+    }
+}
+foreach ($varName in @("CL", "_CL_", "CFLAGS", "CXXFLAGS")) {
+    $val = [Environment]::GetEnvironmentVariable($varName)
+    if ($val -and ($val -match '(/arch:AVX\S*|-march=(?!x86-64(?:\s|$))\S+)')) {
+        throw "$varName contains non-baseline CPU flags ('$val'), which breaks older x64 CPUs."
+    }
+}
+
 $RootDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $CargoToml = Join-Path $RootDir "orcsync-core\Cargo.toml"
 $DaemonBin = Join-Path $RootDir "orcsync-core\target\release\orcsync-daemon.exe"

@@ -153,6 +153,13 @@ jobs:
           test -d "$PKG_DIR/lib"
           test -d "$PKG_DIR/data"
           test -f "$PKG_DIR/README.txt"
+          for elf in "$PKG_DIR/orcsync_app" "$PKG_DIR/orcsync-daemon" "$PKG_DIR"/lib/*.so; do
+            [ -e "$elf" ] || continue
+            if readelf -n "$elf" 2>/dev/null | grep -qE 'x86 ISA needed:.*x86-64-v[34]'; then
+              echo "Error: $elf requires x86-64-v3/v4 ISA in .note.gnu.property" >&2
+              exit 1
+            fi
+          done
           "$PKG_DIR/orcsync-daemon" --version
 
       - name: Upload Linux portable artifact

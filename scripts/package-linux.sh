@@ -71,6 +71,16 @@ cp -a "$BUNDLE_DIR/." "$STAGE_DIR/"
 cp -a "$DAEMON_BIN" "$STAGE_DIR/orcsync-daemon"
 chmod 755 "$STAGE_DIR/orcsync_app" "$STAGE_DIR/orcsync-daemon"
 
+if command -v readelf >/dev/null 2>&1; then
+  for elf in "$STAGE_DIR/orcsync_app" "$STAGE_DIR/orcsync-daemon" "$STAGE_DIR"/lib/*.so; do
+    [ -e "$elf" ] || continue
+    if readelf -n "$elf" 2>/dev/null | grep -qE 'x86 ISA needed:.*x86-64-v[34]'; then
+      echo "Error: $elf requires x86-64-v3/v4 ISA in .note.gnu.property, which breaks older x86_64 CPUs." >&2
+      exit 1
+    fi
+  done
+fi
+
 cat > "$STAGE_DIR/orcsync" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail

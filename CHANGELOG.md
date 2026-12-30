@@ -6,6 +6,17 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [0.6.2] — 2026-12-30
+
+Bugfix & build-portability release for `orcsync-app` (`0.6.2+17`) and `orcsync-core` (`0.6.2`):
+
+- **Older x86-64 CPU compatibility on Linux & Windows (`orcsync-app`, `scripts/`, CI)**:
+  - Forced baseline `-march=x86-64 -mtune=generic` for `x86_64`/`AMD64` builds in `orcsync-app/linux/CMakeLists.txt` so `orcsync_app` is not stamped with `x86-64-v3` ISA requirements on newer host toolchains, allowing it to run on pre-AVX2 CPUs (such as Intel Sandy Bridge) while `orcsync-daemon` and `libflutter_linux_gtk.so` continue to use runtime CPUID dispatch for AVX2/AVX-512.
+  - Added baseline `x86-64` (SSE2) compiler guards in `orcsync-app/windows/CMakeLists.txt` (rejecting `/arch:AVX*` on MSVC and enforcing `-march=x86-64 -mtune=generic` on Clang/`clang-cl`) and environment preflight checks in `scripts/package-windows.ps1`.
+  - Added `readelf -n` ELF `.note.gnu.property` verification in `scripts/package-linux.sh` and `.github/workflows/release-packages.yml` to fail packaging if any Linux bundle binary requires `x86-64-v3` or `x86-64-v4`.
+- **Flutter `3.50.4` l10n codegen refresh (`orcsync-app`)**:
+  - Regenerated `orcsync-app/lib/l10n/generated/app_localizations.dart` using `GlobalMaterialLocalizations.delegates` from `package:material_ui/material_ui.dart`.
+
 ### [0.6.1] — 2026-12-28
 
 Store Readiness Wave 1 & UX polish release for `orcsync-app` (`0.6.1+16`) and `orcsync-core` (`0.6.1`):

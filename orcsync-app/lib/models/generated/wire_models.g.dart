@@ -1336,7 +1336,7 @@ final class AgentDiagnosticsReportDto {
     required this.archiveEntriesCount,
     this.availableArchiveBytes,
     required this.certFingerprintBlake3,
-    this.coreVersion = '0.6.1',
+    this.coreVersion = '0.6.2',
     this.defaultDestinationIsAppPrivate = false,
     this.defaultDestinationIsConfigured = false,
     this.defaultDestinationRoot,
@@ -1360,7 +1360,7 @@ final class AgentDiagnosticsReportDto {
       availableArchiveBytes: (json['available_archive_bytes'] as num?)?.toInt(),
       certFingerprintBlake3: json['cert_fingerprint_blake3'].toString(),
       coreVersion: json['core_version'] == null
-          ? '0.6.1'
+          ? '0.6.2'
           : json['core_version'].toString(),
       defaultDestinationIsAppPrivate:
           json['default_destination_is_app_private'] == null

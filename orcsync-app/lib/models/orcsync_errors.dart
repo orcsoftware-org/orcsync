@@ -1,7 +1,7 @@
 import '../l10n/l10n.dart';
 
 /// Semantic version of `orcsync-app` (synchronized with `pubspec.yaml`).
-const String kOrcsyncAppVersion = '0.6.1';
+const String kOrcsyncAppVersion = '0.6.2';
 
 class OrcsyncBackendException implements Exception {
   final String code;

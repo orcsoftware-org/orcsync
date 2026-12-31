@@ -99,7 +99,9 @@ jobs:
   build-linux:
     name: Linux Portable (x86_64)
     needs: [prepare]
-    runs-on: ubuntu-latest
+    # Pin to ubuntu-24.04: ubuntu-latest (26.04) links amd64v3 Scrt1.o, which stamps
+    # x86-64-v3 into .note.gnu.property even with -march=x86-64.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

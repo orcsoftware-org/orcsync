@@ -6,6 +6,15 @@ This file tracks all major milestones, architecture changes, and bugs discovered
 
 ## Releases
 
+### [Unreleased] — Store Readiness Wave 2 (Microsoft Store MSIX Scaffolding)
+
+- **Windows MSIX packaging (`orcsync-app/windows/msix/`, `scripts/package-windows-msix.ps1`, `Makefile`, CI)**:
+  - Added `AppxManifest.xml.template` (`Windows.Desktop`, `rescap:runFullTrust`, `internetClientServer`, `privateNetworkClientServer`, EN/RU/NL languages, Tactile v3 `#141713` splash/tile color) and committed MSIX tile/logo PNG assets under `orcsync-app/windows/msix/Assets/` (StoreLogo, Square44x44 + transparent targetsize-256, Square150x150, Square310x310, Wide310x150, SplashScreen, scale-200 variants).
+  - Added `scripts/package-windows-msix.ps1` (and `make windows-msix`) to stage `orcsync_app.exe`, `orcsync-daemon.exe`, Flutter DLLs, `data/`, MSVC CRT DLLs, assets, and rendered `AppxManifest.xml` (4-part Store version ending in `.0`) and pack `dist/windows/ORCSync-<version>-windows-x64.msix` + `.sha256` via `makeappx.exe`, with optional local sideload self-signing (`-TestCertThumbprint`).
+  - Added optional Microsoft Store MSIX build/upload step in `.github/workflows/release-packages.yml`, activated automatically when `ORCSYNC_MSIX_IDENTITY_NAME`, `ORCSYNC_MSIX_PUBLISHER`, and `ORCSYNC_MSIX_PUBLISHER_DISPLAY_NAME` secrets are configured (uploaded separately as `microsoft-store-windows-msix`).
+- **Pre-init default received folder parity (`orcsync-app`)**:
+  - Added `DesktopIpcBackend.resolveDefaultArchiveDirForPlatform` so the pre-initialization fallback resolves `%USERPROFILE%\ORCSync` on Windows (matching `orcsync-core/src/bin/orcsync_daemon.rs`) and stays outside MSIX-virtualized `%LOCALAPPDATA%`.
+
 ### [0.6.2] — 2026-12-30
 
 Bugfix & build-portability release for `orcsync-app` (`0.6.2+17`) and `orcsync-core` (`0.6.2`):

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:orcsync_app/backend/desktop_ipc_backend.dart';
 import 'package:orcsync_app/main.dart';
 import 'package:orcsync_app/services/oss_licenses.dart';
 import 'package:orcsync_app/services/platform_io_service.dart';
@@ -84,6 +85,39 @@ void main() {
       expect(
         linuxCmake,
         contains('set(APPLICATION_ID "org.orcsoftware.orcsync")'),
+      );
+    });
+
+    test('DesktopIpcBackend keeps default received folder outside MSIX-virtualized LOCALAPPDATA', () {
+      expect(
+        DesktopIpcBackend.resolveDefaultArchiveDirForPlatform(
+          environment: const {
+            'LOCALAPPDATA': r'C:\Users\Alice\AppData\Local',
+            'USERPROFILE': r'C:\Users\Alice',
+          },
+          isWindows: true,
+          fallbackDataDir: r'C:\Users\Alice\AppData\Local\orcsync',
+        ),
+        r'C:\Users\Alice\ORCSync',
+      );
+      expect(
+        DesktopIpcBackend.resolveDefaultArchiveDirForPlatform(
+          environment: const {
+            'HOMEDRIVE': 'D:',
+            'HOMEPATH': r'\Users\Bob',
+          },
+          isWindows: true,
+          fallbackDataDir: r'D:\AppData\orcsync',
+        ),
+        r'D:\Users\Bob\ORCSync',
+      );
+      expect(
+        DesktopIpcBackend.resolveDefaultArchiveDirForPlatform(
+          environment: const {'HOME': '/home/alice'},
+          isWindows: false,
+          fallbackDataDir: '/home/alice/.local/share/orcsync',
+        ),
+        '/home/alice/ORCSync',
       );
     });
 

@@ -7,7 +7,7 @@ DATA_DIR ?=
 
 CORE_BUILD_FLAGS := $(if $(filter 1 true yes,$(REBUILD)),--rebuild,)
 
-.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux linux-package windows-package macos-package android-core android-apk android-aab clean-android-core clean-debug
+.PHONY: help check test test-core test-app analyze gen-contracts check-contracts daemon run-linux linux-package windows-package windows-msix macos-package android-core android-apk android-aab clean-android-core clean-debug
 
 help: ## Show available targets
 	@echo "ORCSync build & development targets:"
@@ -47,6 +47,9 @@ linux-package: ## Build portable Linux x86_64 zip bundle into dist/linux/ (optio
 
 windows-package: ## Build portable Windows x86_64 zip bundle into dist/windows/ (run on Windows; optional: REBUILD=1)
 	pwsh -File ./scripts/package-windows.ps1 $(if $(filter 1 true yes,$(REBUILD)),-Rebuild,)
+
+windows-msix: ## Build Microsoft Store MSIX package into dist/windows/ (run on Windows; requires ORCSYNC_MSIX_* env vars)
+	pwsh -File ./scripts/package-windows-msix.ps1 $(if $(filter 1 true yes,$(REBUILD)),-Rebuild,)
 
 macos-package: ## Build portable macOS universal zip bundle into dist/macos/ (run on macOS; optional: REBUILD=1)
 	./scripts/package-macos.sh $(CORE_BUILD_FLAGS)

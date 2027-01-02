@@ -259,6 +259,51 @@ jobs:
             dist/windows/ORCSync-*.zip.sha256
           if-no-files-found: error
 
+      - name: Check Microsoft Store MSIX identity secrets
+        id: msix-identity
+        shell: pwsh
+        env:
+          ID_NAME: ${{ secrets.ORCSYNC_MSIX_IDENTITY_NAME }}
+          ID_PUB: ${{ secrets.ORCSYNC_MSIX_PUBLISHER }}
+          ID_DISP: ${{ secrets.ORCSYNC_MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          if ($env:ID_NAME -and $env:ID_PUB -and $env:ID_DISP) {
+            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Microsoft Store MSIX identity secrets not configured; skipping .msix build."
+          }
+
+      - name: Build Microsoft Store MSIX package
+        if: steps.msix-identity.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          ORCSYNC_MSIX_IDENTITY_NAME: ${{ secrets.ORCSYNC_MSIX_IDENTITY_NAME }}
+          ORCSYNC_MSIX_PUBLISHER: ${{ secrets.ORCSYNC_MSIX_PUBLISHER }}
+          ORCSYNC_MSIX_PUBLISHER_DISPLAY_NAME: ${{ secrets.ORCSYNC_MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: ./scripts/package-windows-msix.ps1
+
+      - name: Verify Windows MSIX artifact and checksum
+        if: steps.msix-identity.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $msix = Get-ChildItem -Path "dist\windows\ORCSync-*.msix" | Select-Object -First 1
+          if (-not $msix) { throw "Missing Windows MSIX package" }
+          $shaLine = (Get-Content "$($msix.FullName).sha256" -Raw).Trim()
+          $expectedHash = ($shaLine -split '\s+')[0].ToLowerInvariant()
+          $actualHash = (Get-FileHash -Path $msix.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expectedHash -ne $actualHash) { throw "MSIX SHA256 mismatch: $expectedHash != $actualHash" }
+
+      - name: Upload Microsoft Store MSIX artifact
+        if: steps.msix-identity.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-windows-msix
+          path: |
+            dist/windows/ORCSync-*.msix
+            dist/windows/ORCSync-*.msix.sha256
+          if-no-files-found: error
+
   build-macos:
     name: macOS Portable (Universal)
     needs: [prepare]

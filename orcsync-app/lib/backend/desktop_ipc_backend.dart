@@ -46,7 +46,44 @@ class DesktopIpcBackend extends OrcsyncBackend {
       ? _archiveDir
       : (archiveDirOverride != null && archiveDirOverride!.trim().isNotEmpty
           ? archiveDirOverride!.trim()
-          : joinLocalFolder(dataDir, 'ORCSync'));
+          : resolveDefaultArchiveDirForPlatform(
+              environment: Platform.environment,
+              isWindows: Platform.isWindows,
+              fallbackDataDir: dataDir,
+            ));
+
+  /// Pre-initialization default received-files folder matching
+  /// `orcsync-core/src/bin/orcsync_daemon.rs` (`%USERPROFILE%\ORCSync` on Windows
+  /// so received files stay outside MSIX-virtualized `%LOCALAPPDATA%`).
+  static String resolveDefaultArchiveDirForPlatform({
+    required Map<String, String> environment,
+    required bool isWindows,
+    required String fallbackDataDir,
+  }) {
+    String? nonEmptyEnv(String key) {
+      final value = environment[key]?.trim();
+      return (value != null && value.isNotEmpty) ? value : null;
+    }
+
+    if (isWindows) {
+      final userProfile = nonEmptyEnv('USERPROFILE');
+      if (userProfile != null) {
+        final trimmed = userProfile.replaceAll(RegExp(r'[\\/]+$'), '');
+        return '$trimmed\\ORCSync';
+      }
+      final drive = nonEmptyEnv('HOMEDRIVE');
+      final homePath = nonEmptyEnv('HOMEPATH');
+      if (drive != null && homePath != null) {
+        final trimmed = '$drive$homePath'.replaceAll(RegExp(r'[\\/]+$'), '');
+        return '$trimmed\\ORCSync';
+      }
+    }
+    final home = nonEmptyEnv('HOME');
+    if (home != null) {
+      return joinLocalFolder(home, 'ORCSync');
+    }
+    return joinLocalFolder(fallbackDataDir, 'ORCSync');
+  }
 
   @override
   String get backendLabel => 'Desktop Daemon (IPC)';

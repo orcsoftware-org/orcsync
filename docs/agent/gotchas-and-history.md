@@ -46,6 +46,10 @@ Compressed memory of real-world bugs already solved (do not regress them!) and t
   - Do NOT re-add `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` or launch `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; open `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` instead.
   - Keep `OrcsyncSyncService.onTimeout()` overrides for Android 14/15+ `FOREGROUND_SERVICE_TYPE_DATA_SYNC` timeout safety.
   - Keep `defaultConfig.ndk.abiFilters` aligned with compiled `jniLibs/<abi>/liborcsync_core.so` so `flutter build appbundle` never packages Flutter engine ABIs lacking the Rust library, and keep 16 KB ELF `PT_LOAD` alignment (`-Wl,-z,max-page-size=16384`) verified in `scripts/build-android-core.sh`.
+- **Microsoft Store MSIX packaging (`orcsync-app/windows/msix/`, `scripts/package-windows-msix.ps1`)**:
+  - Received files default to `%USERPROFILE%\ORCSync` (both in `orcsync_daemon.rs` and `DesktopIpcBackend.resolveDefaultArchiveDirForPlatform`) so MSIX uninstall virtualization of `%LOCALAPPDATA%` only removes internal node state (`orcsync.db`, `credentials/`, `spool/`), never user files.
+  - Microsoft Store requires a 4-part MSIX version ending in `.0` (`x.y.z.0`); `package-windows-msix.ps1` derives it automatically from `orcsync-core/Cargo.toml`.
+  - Keep `ORCSYNC_MSIX_*` secrets distinct from public GitHub Releases (`microsoft-store-*` artifact pattern).
 
 ### Desktop Daemon & Transfers
 - **Windows `sync_all()` (`FlushFileBuffers`) requires write access**: Never call `file.sync_all()` on a handle opened read-only via `File::open()` — it succeeds on Linux/macOS/Android but fails on Windows with `ERROR_ACCESS_DENIED` (`PermissionDenied`). Always open with `OpenOptions::new().read(true).write(durable)` when durability flushing is requested (`LocalFilesystemTargetAdapter::verify_staging`, `AndroidSafTargetAdapter::verify_staging`).

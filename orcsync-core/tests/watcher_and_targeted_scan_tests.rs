@@ -554,11 +554,20 @@ async fn watcher_relays_a_to_b_to_c_promptly_with_provenance_hops() {
 
     let expected_c = dst_c.join("relayed.txt");
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut entry = None;
     while tokio::time::Instant::now() < deadline {
         if tokio::fs::try_exists(&expected_c).await.unwrap_or(false) {
-            break;
+            // `publish_staged` writes the file before `commit_archive_entry_with_collision_transition`
+            // inserts the SQLite catalog row; wait for both so we don't race the commit window.
+            let entries_c = agent_c.store().list_archive_entries().await.unwrap();
+            entry = entries_c
+                .into_iter()
+                .find(|e| e.routed_relative_path == "relayed.txt");
+            if entry.is_some() {
+                break;
+            }
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(
         tokio::fs::try_exists(&expected_c).await.unwrap_or(false),
@@ -570,11 +579,7 @@ async fn watcher_relays_a_to_b_to_c_promptly_with_provenance_hops() {
     );
 
     // Verify provenance_hops recorded both A and B on Node C (ADR-0006 cycle prevention).
-    let entries_c = agent_c.store().list_archive_entries().await.unwrap();
-    let entry = entries_c
-        .iter()
-        .find(|e| e.routed_relative_path == "relayed.txt")
-        .expect("relayed.txt entry on Node C");
+    let entry = entry.expect("relayed.txt entry committed on Node C");
     let id_a = agent_a.current_identity().await.metadata.device_id;
     let id_b = agent_b.current_identity().await.metadata.device_id;
     assert!(
